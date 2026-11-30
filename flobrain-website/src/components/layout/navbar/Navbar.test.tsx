@@ -47,7 +47,7 @@ describe("Navbar Component", () => {
       expect(screen.getByRole("link", { name: /Sign In/i })).toBeInTheDocument();
     });
 
-    const toggleButton = screen.getByRole("button");
+    const toggleButton = screen.getByRole("button", { name: /open menu/i });
     const signInLinksBefore = screen.getAllByText(/Sign In/i);
     expect(signInLinksBefore.length).toBeGreaterThanOrEqual(1);
 
@@ -63,7 +63,7 @@ describe("Navbar Component", () => {
       expect(screen.getByRole("link", { name: /Sign In/i })).toBeInTheDocument();
     });
 
-    const toggleButton = screen.getByRole("button");
+    const toggleButton = screen.getByRole("button", { name: /open menu/i });
     fireEvent.click(toggleButton);
 
     const mobileLinks = screen.getAllByText(/Sign In/i);

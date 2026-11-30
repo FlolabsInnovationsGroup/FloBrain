@@ -6,6 +6,8 @@ import React from "react";
 
 // Define mocks in vi.hoisted
 const { mockStripePromise, mockStripe, mockElements } = vi.hoisted(() => {
+  // The page only renders the Stripe form when a publishable key is set
+  process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY = "pk_test_dummy";
   const mockStripeInstance = {
     createPaymentMethod: vi.fn(),
   };

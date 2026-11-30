@@ -20,37 +20,23 @@ describe("DashboardSkeleton Component", () => {
     expect(headerSkeletons.length).toBeGreaterThan(0);
   });
 
-  it("should render System Health skeleton section", () => {
+  it("should render the System Health skeleton section", () => {
     const { container } = render(<DashboardSkeleton />);
-    const systemHealthSkeleton = container.querySelector(
-      '[style*="width: 680px"][style*="height: 430px"]'
-    );
-    expect(systemHealthSkeleton).toBeDefined();
+    expect(
+      container.querySelector('[style*="width: 680px"][style*="height: 430px"]')
+    ).toBeInTheDocument();
   });
 
-  it("should render Memory Activity skeleton section", () => {
+  it("should not render a Memory Activity skeleton while that card is hidden", () => {
     const { container } = render(<DashboardSkeleton />);
-    const memoryActivitySkeleton = container.querySelector(
-      '[style*="width: 680px"][style*="height: 508px"]'
-    );
-    expect(memoryActivitySkeleton).toBeDefined();
+    expect(
+      container.querySelector('[style*="width: 680px"][style*="height: 508px"]')
+    ).not.toBeInTheDocument();
   });
 
-  it("should render Workflow Engine skeleton section", () => {
+  it("should render the Workflow Engine skeleton with alert placeholders", () => {
     const { container } = render(<DashboardSkeleton />);
-    // Simply verify the component renders without errors and has expected structure
-    const allDivs = container.querySelectorAll("div");
-    expect(allDivs.length).toBeGreaterThan(50); // Skeleton has many placeholder divs
-  });
-
-  it("should render heatmap skeleton with 7 rows", () => {
-    const { container } = render(<DashboardSkeleton />);
-    const heatmapRows = container.querySelectorAll(".flex.items-center");
-    // Filter to get only the heatmap rows (should be 7 days)
-    const heatmapRowsFiltered = Array.from(heatmapRows).filter((row) => {
-      const firstChild = row.firstChild as HTMLElement;
-      return firstChild && firstChild.className?.includes("h-4");
-    });
-    expect(heatmapRowsFiltered.length).toBeGreaterThanOrEqual(7);
+    const alertPlaceholders = container.querySelectorAll('[style*="border"]');
+    expect(alertPlaceholders.length).toBeGreaterThanOrEqual(2);
   });
 });

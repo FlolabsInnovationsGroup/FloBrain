@@ -64,9 +64,9 @@ describe("Dashboard Page", () => {
     expect(screen.getByText("System Health")).toBeInTheDocument();
   });
 
-  it("should render MemoryActivity component", () => {
+  it("should keep MemoryActivity hidden", () => {
     renderDashboard();
-    expect(screen.getByText("Memory Activity")).toBeInTheDocument();
+    expect(screen.queryByText("Memory Activity")).not.toBeInTheDocument();
   });
 
   it("should render WorkflowEngine component", () => {

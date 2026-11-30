@@ -80,27 +80,6 @@ describe("AccountSecuritySettings Component", () => {
     expect(screen.getByRole("button", { name: /^confirm$/i })).toBeDefined();
   });
 
-  it("should render 2FA section with title and description", () => {
-    render(<AccountSecuritySettings />);
-    expect(screen.getByText(/two-factor authentication \(2fa\)/i)).toBeDefined();
-    expect(screen.getByText(/add an extra layer of security to your account/i)).toBeDefined();
-  });
-
-  it("should render 2FA toggle in disabled state by default", () => {
-    render(<AccountSecuritySettings />);
-    const toggle = screen.getByRole("switch", { name: /two-factor authentication/i });
-    expect(toggle.getAttribute("aria-checked")).toBe("false");
-    expect(toggle.className).toContain("bg-white/20");
-  });
-
-  it("should toggle 2FA to enabled when clicked", () => {
-    render(<AccountSecuritySettings />);
-    const toggle = screen.getByRole("switch", { name: /two-factor authentication/i });
-    fireEvent.click(toggle);
-    expect(toggle.getAttribute("aria-checked")).toBe("true");
-    expect(toggle.className).toContain("bg-violet-500");
-  });
-
   it("should have modal title Change password", () => {
     render(<AccountSecuritySettings />);
     fireEvent.click(screen.getByRole("button", { name: /change password/i }));

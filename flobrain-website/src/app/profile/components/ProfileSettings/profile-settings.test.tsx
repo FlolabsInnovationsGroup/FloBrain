@@ -146,7 +146,7 @@ describe("ProfileSettings Component", () => {
       expect(screen.getByRole("button", { name: /delete account/i })).toBeDefined();
     });
     const deleteButton = screen.getByRole("button", { name: /delete account/i });
-    expect(deleteButton.className).toContain("red-600");
+    expect(deleteButton.className).toContain("bg-[var(--fb-brain-error)]");
   });
 
   it("should close delete account modal when Cancel is clicked", async () => {

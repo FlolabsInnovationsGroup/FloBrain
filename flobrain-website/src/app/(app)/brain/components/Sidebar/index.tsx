@@ -119,6 +119,7 @@ export default function Sidebar({
         <h2 className="text-lg font-semibold">Chats</h2>
         <button
           onClick={onToggle}
+          aria-label="Close sidebar"
           className="p-1 hover:bg-white/10 rounded transition-colors"
         >
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
