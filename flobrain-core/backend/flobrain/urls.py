@@ -64,6 +64,7 @@ urlpatterns = [
     path("api/usage/", include("usage.urls")),
     path("", include("keys.urls")),
     path("api/projects/", include("projects.urls")),
+    path("api/time/", include("time_tracking.urls")),
     path("api/docs/", include("docs.urls")),
     path("api/calendar/", include("calendar_app.urls")),
 ] + static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

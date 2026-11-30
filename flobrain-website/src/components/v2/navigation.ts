@@ -12,6 +12,7 @@ export const MAIN_NAV_ITEMS: readonly V2NavItem[] = [
   { label: "TIME", href: "/time" },
   { label: "VAULT", href: "/vault" },
   { label: "LEADERSHIP", href: "/leadership/dashboard" },
+  { label: "MASTERCLASS", href: "/masterclass" },
 ];
 
 
