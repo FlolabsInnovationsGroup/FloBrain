@@ -4,6 +4,7 @@ export type V2NavItem = {
 };
 
 export const MAIN_NAV_ITEMS: readonly V2NavItem[] = [
+  { label: "COCKPIT", href: "/cockpit" },
   { label: "TASKS", href: "/tasks" },
   { label: "DOCS", href: "/docs" },
   { label: "CALENDAR", href: "/calendar" },

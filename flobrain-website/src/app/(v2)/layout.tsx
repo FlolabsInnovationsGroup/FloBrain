@@ -16,9 +16,11 @@ export default function V2Layout({ children }: { children: ReactNode }) {
     pathname.startsWith("/calendar") ||
     pathname.startsWith("/docs");
 
-  // AI Chat uses the 1300x750 frame layout: its own full-height sidebar, no top nav.
-  const isChat = pathname === "/chats" || pathname.startsWith("/chats/");
-  if (isChat) {
+  // AI Chat and the Member Cockpit use the 1300x750 frame layout: their own
+  // full-height sidebar, no top nav.
+  const usesWorkspaceShell =
+    pathname === "/chats" || pathname.startsWith("/chats/") || pathname === "/cockpit";
+  if (usesWorkspaceShell) {
     return <WorkspaceShell sidebar={<ChatSidebar />}>{children}</WorkspaceShell>;
   }
 

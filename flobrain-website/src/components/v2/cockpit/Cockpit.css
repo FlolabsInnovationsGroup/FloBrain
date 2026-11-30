@@ -1,0 +1,572 @@
+/*
+ * Member Cockpit (frames C10 to C12). Content 980 wide: a 632 card beside a
+ * 328 card, gap 20; rows 172, 295 and 56 high. Tokens: --fb-v2-chat-*.
+ */
+.fb-v2-cockpit-body {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 1rem;
+  min-height: 0;
+  padding-top: 0.75rem;
+  overflow-y: auto;
+}
+
+.fb-v2-cockpit-greeting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+
+.fb-v2-cockpit-hello {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 600;
+  line-height: 2rem;
+}
+
+.fb-v2-cockpit-row {
+  display: grid;
+  flex-shrink: 0;
+  grid-template-columns: minmax(0, 632fr) minmax(0, 328fr);
+  gap: 1.25rem;
+}
+
+.fb-v2-cockpit-row-stats {
+  grid-auto-rows: 10.75rem;
+}
+
+.fb-v2-cockpit-row-lists {
+  grid-auto-rows: 18.4375rem;
+}
+
+/* Card: padding 12, radius 10 */
+.fb-v2-cockpit-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+  padding: 0.75rem;
+  overflow: hidden;
+  border-radius: 0.625rem;
+  background: var(--fb-v2-chat-card);
+}
+
+.fb-v2-cockpit-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.fb-v2-cockpit-card-title {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.25rem;
+}
+
+.fb-v2-cockpit-card-sub {
+  display: block;
+  margin: 0;
+  font-size: 0.75rem;
+  line-height: 1.125rem;
+  color: var(--fb-v2-chat-muted);
+}
+
+.fb-v2-cockpit-action {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 0.375rem;
+  height: 2rem;
+  padding: 0 0.625rem;
+  border-radius: 0.5rem;
+  background: var(--fb-v2-chat-panel-bg);
+  color: var(--fb-v2-chat-text);
+  font-size: 0.75rem;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.fb-v2-cockpit-action:hover {
+  background: var(--fb-v2-chat-sidebar-bg);
+}
+
+.fb-v2-cockpit-stat {
+  display: flex;
+  align-items: baseline;
+  gap: 0.75rem;
+  margin: 0;
+}
+
+.fb-v2-cockpit-number {
+  font-size: 1.75rem;
+  font-weight: 600;
+  line-height: 2rem;
+}
+
+.fb-v2-cockpit-stat-note {
+  font-size: 0.75rem;
+  line-height: 1.125rem;
+  color: var(--fb-v2-chat-muted);
+}
+
+.fb-v2-cockpit-stat-note-lg {
+  font-size: 0.875rem;
+  line-height: 1.375rem;
+}
+
+/* Hours: stacked bar and legend */
+.fb-v2-cockpit-hours-bar {
+  display: flex;
+  gap: 2px;
+  height: 0.625rem;
+  overflow: hidden;
+  border-radius: 0.3125rem;
+  background: var(--fb-v2-chat-panel-bg);
+}
+
+.fb-v2-cockpit-seg-onboarding {
+  background: var(--fb-v2-chat-chart-1);
+}
+
+.fb-v2-cockpit-seg-masterclasses {
+  background: var(--fb-v2-chat-chart-2);
+}
+
+.fb-v2-cockpit-seg-projects {
+  background: var(--fb-v2-chat-chart-3);
+}
+
+.fb-v2-cockpit-legend {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fb-v2-cockpit-legend li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.fb-v2-cockpit-swatch {
+  flex-shrink: 0;
+  width: 0.625rem;
+  height: 0.625rem;
+  margin-top: 0.3125rem;
+  border-radius: 3px;
+}
+
+.fb-v2-cockpit-legend-name {
+  display: block;
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.25rem;
+}
+
+.fb-v2-cockpit-legend-value {
+  display: block;
+  font-size: 0.75rem;
+  line-height: 1.125rem;
+  color: var(--fb-v2-chat-muted);
+}
+
+/* Weekly target: one segment per task */
+.fb-v2-cockpit-target {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.fb-v2-cockpit-target span {
+  height: 0.625rem;
+  border-radius: 3px;
+  background: var(--fb-v2-chat-panel-bg);
+}
+
+.fb-v2-cockpit-target span[data-done="true"] {
+  background: var(--fb-v2-chat-accent);
+}
+
+.fb-v2-cockpit-target-empty {
+  height: 0.625rem;
+  border: 1px dashed var(--fb-v2-chat-dashed);
+  border-radius: 3px;
+}
+
+.fb-v2-cockpit-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  margin-top: auto;
+}
+
+.fb-v2-cockpit-foot-title {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.25rem;
+}
+
+/* Current tasks: rows 44 high */
+.fb-v2-cockpit-tasks,
+.fb-v2-cockpit-teams {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fb-v2-cockpit-tasks li {
+  border-bottom: 1px solid var(--fb-v2-chat-border);
+}
+
+.fb-v2-cockpit-task,
+.fb-v2-cockpit-team-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  height: 2.75rem;
+  margin: 0 -0.5rem;
+  padding: 0 0.5rem;
+  border-radius: 0.5rem;
+  color: var(--fb-v2-chat-text);
+  text-decoration: none;
+}
+
+.fb-v2-cockpit-task:hover,
+.fb-v2-cockpit-team-row:hover {
+  background: var(--fb-v2-chat-card-hover);
+}
+
+.fb-v2-cockpit-task-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.fb-v2-cockpit-task-text > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fb-v2-cockpit-task-title {
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.25rem;
+}
+
+/* Deadline chip: h 24, radius 6 */
+.fb-v2-cockpit-chip {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 0.375rem;
+  height: 1.5rem;
+  padding: 0 0.5rem;
+  border: 1px solid var(--fb-v2-chat-chip-border);
+  border-radius: 0.375rem;
+  color: var(--fb-v2-chat-muted);
+  font-size: 0.75rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.fb-v2-cockpit-chip[data-kind="overdue"] {
+  border-color: var(--fb-v2-chat-error);
+  color: var(--fb-v2-chat-error-text);
+}
+
+.fb-v2-cockpit-chip[data-kind="today"] {
+  border-color: var(--fb-v2-chat-warn);
+  color: var(--fb-v2-chat-warn-text);
+}
+
+/* Team */
+.fb-v2-cockpit-team-block {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.fb-v2-cockpit-label {
+  margin: 0 0 0.25rem;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  line-height: 1rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--fb-v2-chat-muted);
+}
+
+.fb-v2-cockpit-lead {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.fb-v2-cockpit-avatar {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 999px;
+  background: var(--fb-v2-chat-raised);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.fb-v2-cockpit-lead-name {
+  display: block;
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.25rem;
+}
+
+.fb-v2-cockpit-primary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  height: 2rem;
+  padding: 0 1rem;
+  border-radius: 0.5rem;
+  background: var(--fb-v2-chat-accent);
+  color: var(--fb-v2-chat-on-accent);
+  font-size: 0.875rem;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.fb-v2-cockpit-primary:hover {
+  background: var(--fb-v2-chat-accent-hover);
+}
+
+.fb-v2-cockpit-rule {
+  flex-shrink: 0;
+  width: 100%;
+  height: 1px;
+  margin: 0;
+  border: 0;
+  background: var(--fb-v2-chat-border);
+}
+
+.fb-v2-cockpit-teams {
+  gap: 0.125rem;
+}
+
+/* Module shortcuts: 5 tiles, 56 high, gap 12 */
+.fb-v2-cockpit-modules {
+  display: grid;
+  flex-shrink: 0;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.fb-v2-cockpit-module {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  height: 3.5rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.625rem;
+  background: var(--fb-v2-chat-card);
+  color: var(--fb-v2-chat-text);
+  text-decoration: none;
+}
+
+.fb-v2-cockpit-module:hover {
+  background: var(--fb-v2-chat-card-hover);
+}
+
+.fb-v2-cockpit-module-icon {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 0.5rem;
+  background: var(--fb-v2-chat-panel-bg);
+}
+
+.fb-v2-cockpit-module-title {
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.25rem;
+}
+
+/* Empty blocks */
+.fb-v2-cockpit-empty {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  text-align: center;
+}
+
+.fb-v2-cockpit-empty-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 0.625rem;
+  background: var(--fb-v2-chat-panel-bg);
+}
+
+.fb-v2-cockpit-empty-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.5rem;
+}
+
+.fb-v2-cockpit-empty-text {
+  max-width: 22.5rem;
+  margin: 0;
+  font-size: 0.75rem;
+  line-height: 1.125rem;
+  color: var(--fb-v2-chat-muted);
+}
+
+/* Loading skeletons */
+.fb-v2-cockpit-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+  padding-top: 0.25rem;
+}
+
+.fb-v2-cockpit-bone {
+  display: block;
+  flex-shrink: 0;
+  border-radius: 0.375rem;
+  background: var(--fb-v2-chat-raised);
+}
+
+.fb-v2-cockpit-bone-number {
+  width: 7.5rem;
+  height: 1.75rem;
+}
+
+.fb-v2-cockpit-bone-bar {
+  width: 100%;
+  height: 0.625rem;
+}
+
+.fb-v2-cockpit-bone-row {
+  display: flex;
+  gap: 1.5rem;
+}
+
+.fb-v2-cockpit-bone-legend {
+  width: 10rem;
+  height: 2rem;
+}
+
+.fb-v2-cockpit-bone-line {
+  width: 70%;
+  height: 0.875rem;
+}
+
+.fb-v2-cockpit-bone-stack {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.375rem;
+  min-width: 0;
+}
+
+.fb-v2-cockpit-bone-title {
+  width: 16rem;
+  max-width: 100%;
+  height: 0.875rem;
+}
+
+.fb-v2-cockpit-bone-meta {
+  width: 10rem;
+  height: 0.625rem;
+}
+
+.fb-v2-cockpit-bone-chip {
+  width: 6rem;
+  height: 1.5rem;
+}
+
+.fb-v2-cockpit-bone-avatar {
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 999px;
+}
+
+.fb-v2-cockpit-bone-button {
+  width: 100%;
+  height: 2rem;
+}
+
+.fb-v2-cockpit-task-skeleton {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 2.75rem;
+  border-bottom: 1px solid var(--fb-v2-chat-border);
+}
+
+.fb-v2-cockpit-skeleton:has(.fb-v2-cockpit-task-skeleton) {
+  gap: 0;
+}
+
+.fb-v2-cockpit-action:focus-visible,
+.fb-v2-cockpit-task:focus-visible,
+.fb-v2-cockpit-team-row:focus-visible,
+.fb-v2-cockpit-primary:focus-visible,
+.fb-v2-cockpit-module:focus-visible {
+  outline: 2px solid var(--fb-v2-chat-accent);
+  outline-offset: 2px;
+}
+
+@media (max-width: 899px) {
+  .fb-v2-cockpit-body {
+    flex: 1 0 auto;
+    overflow: visible;
+  }
+
+  .fb-v2-cockpit-row,
+  .fb-v2-cockpit-row-stats,
+  .fb-v2-cockpit-row-lists {
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: auto;
+  }
+
+  .fb-v2-cockpit-row-lists .fb-v2-cockpit-card {
+    min-height: 18.4375rem;
+  }
+
+  .fb-v2-cockpit-legend {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.5rem;
+  }
+
+  .fb-v2-cockpit-modules {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .fb-v2-cockpit-card-head {
+    flex-wrap: wrap;
+  }
+}
