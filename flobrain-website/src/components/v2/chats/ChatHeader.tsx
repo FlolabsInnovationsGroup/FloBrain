@@ -1,7 +1,9 @@
+import type { ReactNode } from "react";
+
 type ChatHeaderProps = {
   title: string;
   subtitle: string;
-  workspace?: string;
+  workspace?: ReactNode;
 };
 
 export function ChatHeader({ title, subtitle, workspace = "Private workspace" }: ChatHeaderProps) {
