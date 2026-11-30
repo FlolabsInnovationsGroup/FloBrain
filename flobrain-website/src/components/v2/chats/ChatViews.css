@@ -211,8 +211,28 @@
   padding: 1.25rem 1rem;
 }
 
+/*
+ * Design frame is 1300x750. On desktop the chat fills the space under the V2
+ * top nav and never grows the page; the thread scrolls inside the panel so
+ * the composer stays in view.
+ */
+@media (min-width: 1100px) {
+  .fb-v2-chat {
+    flex: 1 1 0;
+    min-height: 0;
+  }
+
+  .fb-v2-chat-body {
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+  }
+}
+
 .fb-v2-chat-body-center {
   justify-content: center;
+  /* Don't cut off the top when the welcome is taller than the panel. */
+  justify-content: safe center;
 }
 
 .fb-v2-chat-kicker {
@@ -905,4 +925,10 @@
   padding: 0.375rem 0.5rem;
   border: 1px solid var(--fb-v2-chat-border);
   text-align: left;
+}
+
+.fb-v2-chat-thread-end {
+  height: 0;
+  margin-top: -1.75rem;
+  list-style: none;
 }

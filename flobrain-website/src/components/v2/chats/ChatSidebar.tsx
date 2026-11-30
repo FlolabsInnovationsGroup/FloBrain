@@ -87,9 +87,8 @@ export function ChatSidebar() {
 
   return (
     <div className="fb-v2-chat-sidebar">
-      <Link href="/chats" className="fb-v2-chat-brand">
-        <Hand size={20} aria-hidden="true" />
-        FloBrain
+      <Link href="/chats" className="fb-v2-chat-brand" aria-label="FloBrain">
+        <Hand size={24} aria-hidden="true" />
       </Link>
 
       <nav className="fb-v2-chat-nav" aria-label="Chat">

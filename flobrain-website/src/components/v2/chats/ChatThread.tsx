@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { ArrowRight, Check, Copy, FileText, ThumbsUp } from "lucide-react";
@@ -101,6 +101,12 @@ function AssistantMessage({
 }
 
 export function ChatThread({ messages, pending = false, onFollowUp }: ChatThreadProps) {
+  const endRef = useRef<HTMLLIElement>(null);
+  // The thread scrolls inside the chat panel, so keep the newest message in view.
+  useEffect(() => {
+    endRef.current?.scrollIntoView?.({ block: "end" });
+  }, [messages.length, pending]);
+
   return (
     <ol className="fb-v2-chat-thread" aria-live="polite">
       {messages.map((message) =>
@@ -129,6 +135,7 @@ export function ChatThread({ messages, pending = false, onFollowUp }: ChatThread
           FloBrain is thinking…
         </li>
       ) : null}
+      <li ref={endRef} aria-hidden="true" className="fb-v2-chat-thread-end" />
     </ol>
   );
 }
