@@ -54,6 +54,26 @@ const activities = [
     details: 'Created Project "Flohealth"',
     duration: "32 Mins",
   },
+  {
+    id: 6,
+    time: "10:24 - 10:40 AM",
+    date: "May 29, 2026",
+    user: "Diogo Sela",
+    role: "Intern",
+    type: "Created Project",
+    details: 'Created Project "Flohealth"',
+    duration: "32 Mins",
+  },
+  {
+    id: 7,
+    time: "10:24 - 10:40 AM",
+    date: "May 29, 2026",
+    user: "Claudia",
+    role: "Intern",
+    type: "Created Project",
+    details: 'Created Project "Flohealth"',
+    duration: "32 Mins",
+  },
 ];
 
 export default function LeadershipActivityLogPanel() {
