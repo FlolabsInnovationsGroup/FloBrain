@@ -6,11 +6,17 @@ import { usePathname } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import {
+  Calendar,
+  CheckSquare,
   ChevronDown,
   CircleHelp,
+  Clock,
+  FileText,
   Hand,
+  House,
   LayoutGrid,
-  MessageCircle,
+  Lock,
+  MessageSquare,
   Plus,
   Search,
   Users,
@@ -21,9 +27,19 @@ import { sortChatsNewestFirst } from "./chatTime";
 import "./ChatViews.css";
 
 const NAV_ITEMS = [
-  { label: "Chats", href: "/chats", icon: MessageCircle },
+  { label: "Chats", href: "/chats", icon: MessageSquare },
   { label: "Team rooms", href: "/chats/rooms", icon: Users },
   { label: "Quick prompts", href: "/chats/prompts", icon: LayoutGrid },
+] as const;
+
+/** The sidebar replaces the V2 top nav on these frames, so it links to every module. */
+const WORKSPACE_ITEMS = [
+  { label: "Cockpit", href: "/cockpit", icon: House },
+  { label: "Tasks", href: "/tasks", icon: CheckSquare },
+  { label: "Docs", href: "/docs", icon: FileText },
+  { label: "Calendar", href: "/calendar", icon: Calendar },
+  { label: "Time", href: "/time", icon: Clock },
+  { label: "Vault", href: "/vault", icon: Lock },
 ] as const;
 
 /**
@@ -64,7 +80,7 @@ export function ChatSidebar() {
   let recentStatus: React.ReactNode = null;
   if (!authLoading && !isAuthenticated) {
     recentStatus = (
-      <li className="fb-v2-chat-eyebrow">
+      <li className="fb-v2-chat-recent-note">
         <Link href="/signin" className="fb-v2-chat-inline-link">
           Sign in
         </Link>{" "}
@@ -78,28 +94,32 @@ export function ChatSidebar() {
       </li>
     );
   } else if (chatsQuery.isError) {
-    recentStatus = <li className="fb-v2-chat-eyebrow">Couldn&apos;t load chats</li>;
+    recentStatus = <li className="fb-v2-chat-recent-note">Couldn&apos;t load chats</li>;
   } else if (recent.length === 0) {
     recentStatus = (
-      <li className="fb-v2-chat-eyebrow">{normalized ? "No chats match" : "No chats yet"}</li>
+      <li className="fb-v2-chat-recent-note">{normalized ? "No chats match" : "No chats yet"}</li>
     );
   }
 
   return (
     <div className="fb-v2-chat-sidebar">
       <Link href="/chats" className="fb-v2-chat-brand" aria-label="FloBrain">
-        <Hand size={24} aria-hidden="true" />
+        <Hand size={22} strokeWidth={1.75} aria-hidden="true" />
       </Link>
 
-      <nav className="fb-v2-chat-nav" aria-label="Chat">
-        <Link
-          href="/chats"
-          className="fb-v2-chat-nav-link fb-v2-chat-new"
-          aria-current={pathname === "/chats" ? "page" : undefined}
-        >
-          <Plus size={16} aria-hidden="true" />
-          New chat
-        </Link>
+      <Link
+        href="/chats"
+        className="fb-v2-chat-nav-link fb-v2-chat-new"
+        aria-current={pathname === "/chats" ? "page" : undefined}
+      >
+        <Plus size={16} strokeWidth={1.75} aria-hidden="true" />
+        New chat
+      </Link>
+
+      <nav className="fb-v2-chat-group" aria-labelledby="fb-v2-chat-ai-label">
+        <p id="fb-v2-chat-ai-label" className="fb-v2-chat-eyebrow">
+          AI Chat
+        </p>
         {NAV_ITEMS.map(({ label, href, icon: Icon }) => (
           <Link
             key={href}
@@ -107,7 +127,7 @@ export function ChatSidebar() {
             className="fb-v2-chat-nav-link"
             aria-current={isChatNavActive(href, pathname) ? "page" : undefined}
           >
-            <Icon size={16} aria-hidden="true" />
+            <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
             {label}
           </Link>
         ))}
@@ -115,7 +135,29 @@ export function ChatSidebar() {
 
       <hr className="fb-v2-chat-rule" />
 
-      <section aria-labelledby="fb-v2-chat-recent-label">
+      <nav className="fb-v2-chat-group" aria-labelledby="fb-v2-chat-ws-label">
+        <p id="fb-v2-chat-ws-label" className="fb-v2-chat-eyebrow">
+          Workspace
+        </p>
+        {WORKSPACE_ITEMS.map(({ label, href, icon: Icon }) => (
+          <Link
+            key={href}
+            href={href}
+            className="fb-v2-chat-nav-link"
+            aria-current={pathname === href || pathname.startsWith(`${href}/`) ? "page" : undefined}
+          >
+            <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
+            {label}
+          </Link>
+        ))}
+      </nav>
+
+      <hr className="fb-v2-chat-rule" />
+
+      <section
+        className="fb-v2-chat-group fb-v2-chat-recent-section"
+        aria-labelledby="fb-v2-chat-recent-label"
+      >
         <p id="fb-v2-chat-recent-label" className="fb-v2-chat-eyebrow">
           Recent chats
         </p>
@@ -124,7 +166,7 @@ export function ChatSidebar() {
             <li key={chat.id}>
               <Link
                 href={`/chats/${chat.id}`}
-                className="fb-v2-chat-nav-link"
+                className="fb-v2-chat-nav-link fb-v2-chat-nav-small"
                 aria-current={pathname === `/chats/${chat.id}` ? "page" : undefined}
               >
                 {chat.title}
@@ -133,34 +175,34 @@ export function ChatSidebar() {
           ))}
           {recentStatus}
         </ul>
+        <label className="fb-v2-chat-search">
+          <Search size={16} strokeWidth={1.75} aria-hidden="true" />
+          <span className="sr-only">Search chats</span>
+          <input
+            type="search"
+            placeholder="Search chats"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+        </label>
       </section>
 
-      <label className="fb-v2-chat-search">
-        <Search size={16} aria-hidden="true" />
-        <span className="sr-only">Search chats</span>
-        <input
-          type="search"
-          placeholder="Search chats"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-        />
-      </label>
-
       <div className="fb-v2-chat-sidebar-footer">
-        <button type="button" className="fb-v2-chat-nav-link">
-          <CircleHelp size={16} aria-hidden="true" />
+        <button type="button" className="fb-v2-chat-nav-link fb-v2-chat-nav-small">
+          <CircleHelp size={16} strokeWidth={1.75} aria-hidden="true" />
           Help &amp; shortcuts
         </button>
+        <hr className="fb-v2-chat-rule" />
         <div className="fb-v2-chat-profile">
-          <div>
-            <p className="fb-v2-chat-profile-name">
+          <span className="fb-v2-chat-profile-text">
+            <span className="fb-v2-chat-profile-name">
               {profileQuery.data?.fullName || (isAuthenticated ? "Your account" : "Guest")}
-            </p>
-            <p className="fb-v2-chat-profile-plan">
+            </span>
+            <span className="fb-v2-chat-profile-plan">
               {isAuthenticated ? "Signed in" : "Not signed in"}
-            </p>
-          </div>
-          <ChevronDown size={16} aria-hidden="true" />
+            </span>
+          </span>
+          <ChevronDown size={16} strokeWidth={1.75} aria-hidden="true" />
         </div>
       </div>
     </div>

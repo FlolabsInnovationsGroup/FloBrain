@@ -73,7 +73,11 @@ function AssistantMessage({
       ) : null}
       <div className="fb-v2-chat-actions">
         <button type="button" className="fb-v2-chat-tool" onClick={copy}>
-          {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
+          {copied ? (
+            <Check size={16} strokeWidth={1.75} aria-hidden="true" />
+          ) : (
+            <Copy size={16} strokeWidth={1.75} aria-hidden="true" />
+          )}
           {copied ? "Copied" : "Copy"}
         </button>
         <button
@@ -82,7 +86,7 @@ function AssistantMessage({
           aria-pressed={helpful}
           onClick={() => setHelpful((value) => !value)}
         >
-          <ThumbsUp size={14} aria-hidden="true" />
+          <ThumbsUp size={16} strokeWidth={1.75} aria-hidden="true" />
           Helpful
         </button>
         {content?.followUp && onFollowUp ? (
@@ -131,8 +135,15 @@ export function ChatThread({ messages, pending = false, onFollowUp }: ChatThread
       )}
       {pending ? (
         <li className="fb-v2-chat-loading" role="status">
-          <span className="fb-v2-chat-loading-dot animate-pulse" aria-hidden="true" />
-          FloBrain is thinking…
+          <p className="fb-v2-chat-author">FloBrain</p>
+          <span className="fb-v2-chat-loading-row">
+            <span className="fb-v2-chat-loading-dots" aria-hidden="true">
+              <span className="fb-v2-chat-loading-dot animate-pulse" />
+              <span className="fb-v2-chat-loading-dot animate-pulse" />
+              <span className="fb-v2-chat-loading-dot animate-pulse" />
+            </span>
+            Thinking…
+          </span>
         </li>
       ) : null}
       <li ref={endRef} aria-hidden="true" className="fb-v2-chat-thread-end" />

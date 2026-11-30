@@ -50,12 +50,12 @@ describe("DocumentUploadScreen", () => {
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
 
     expect(screen.getByText("Summarize the key points.")).toBeInTheDocument();
-    expect(screen.getByText("FloBrain is thinking…")).toBeInTheDocument();
+    expect(screen.getByText("Thinking…")).toBeInTheDocument();
 
     act(() => {
       vi.advanceTimersByTime(MOCK_REPLY_DELAY_MS);
     });
-    expect(screen.queryByText("FloBrain is thinking…")).not.toBeInTheDocument();
+    expect(screen.queryByText("Thinking…")).not.toBeInTheDocument();
     expect(screen.getByText(/FloBrain received "Design_Brief.pdf"/)).toBeInTheDocument();
   });
 

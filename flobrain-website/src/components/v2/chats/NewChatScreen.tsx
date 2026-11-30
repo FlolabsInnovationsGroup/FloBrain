@@ -45,7 +45,7 @@ export function NewChatScreen({ initialPrompt }: { initialPrompt?: string }) {
                   className="fb-v2-chat-card"
                   onClick={() => send(suggestion.prompt)}
                 >
-                  <Icon size={16} aria-hidden="true" />
+                  <Icon size={20} strokeWidth={1.75} aria-hidden="true" />
                   <span className="fb-v2-chat-card-title">{suggestion.title}</span>
                   <span className="fb-v2-chat-card-text">{suggestion.description}</span>
                   <ArrowRight size={14} className="fb-v2-chat-card-arrow" aria-hidden="true" />

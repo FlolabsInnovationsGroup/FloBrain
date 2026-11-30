@@ -373,6 +373,17 @@
   --fb-v2-chat-accent-hover: #1e4fd7;
   --fb-v2-chat-on-accent: #ffffff;
   --fb-v2-chat-recording: #dc2626;
+  --fb-v2-chat-composer-border: #c4c4c4;
+  --fb-v2-chat-inset: #ecebe9;
+  --fb-v2-chat-disabled-text: #737373;
+  --fb-v2-chat-error: #dc2626;
+  --fb-v2-chat-error-text: #b91c1c;
+  --fb-v2-chat-chip-border: #a3a3a3;
+  --fb-v2-chat-warn: #d97706;
+  --fb-v2-chat-warn-text: #92400e;
+  --fb-v2-chat-chart-1: #4a4a4a;
+  --fb-v2-chat-chart-2: #9db5ff;
+  --fb-v2-chat-chart-3: #2962ff;
 
   --color-brain: #9333ea;
   --color-memory: #1a0a2e;
@@ -736,12 +747,24 @@
   --fb-v2-chat-border: #5e5d5d;
   --fb-v2-chat-dashed: #8a8888;
   --fb-v2-chat-text: #ffffff;
-  --fb-v2-chat-muted: #d6d5d5;
-  --fb-v2-chat-subtle: #b9b9b9;
+  /* Secondary text #e6e6e6 and labels #d4d4d4 pass WCAG AA on the chat surfaces. */
+  --fb-v2-chat-muted: #e6e6e6;
+  --fb-v2-chat-subtle: #d4d4d4;
   --fb-v2-chat-accent: #2962ff;
   --fb-v2-chat-accent-hover: #1e4fd7;
   --fb-v2-chat-on-accent: #ffffff;
-  --fb-v2-chat-recording: #ef4444;
+  --fb-v2-chat-recording: #ff6b5e;
+  --fb-v2-chat-composer-border: #747373;
+  --fb-v2-chat-inset: #5a5858;
+  --fb-v2-chat-disabled-text: #a8a7a7;
+  --fb-v2-chat-error: #ff8a80;
+  --fb-v2-chat-error-text: #ffd7d2;
+  --fb-v2-chat-chip-border: #7a7979;
+  --fb-v2-chat-warn: #f5b84a;
+  --fb-v2-chat-warn-text: #ffdfa3;
+  --fb-v2-chat-chart-1: #ffffff;
+  --fb-v2-chat-chart-2: #9db5ff;
+  --fb-v2-chat-chart-3: #2962ff;
 
   --color-brain: #a855f7;
   --color-memory: #000000;
@@ -863,12 +886,24 @@ html:not(.light):not(.dark) {
   --fb-v2-chat-border: #5e5d5d;
   --fb-v2-chat-dashed: #8a8888;
   --fb-v2-chat-text: #ffffff;
-  --fb-v2-chat-muted: #d6d5d5;
-  --fb-v2-chat-subtle: #b9b9b9;
+  /* Secondary text #e6e6e6 and labels #d4d4d4 pass WCAG AA on the chat surfaces. */
+  --fb-v2-chat-muted: #e6e6e6;
+  --fb-v2-chat-subtle: #d4d4d4;
   --fb-v2-chat-accent: #2962ff;
   --fb-v2-chat-accent-hover: #1e4fd7;
   --fb-v2-chat-on-accent: #ffffff;
-  --fb-v2-chat-recording: #ef4444;
+  --fb-v2-chat-recording: #ff6b5e;
+  --fb-v2-chat-composer-border: #747373;
+  --fb-v2-chat-inset: #5a5858;
+  --fb-v2-chat-disabled-text: #a8a7a7;
+  --fb-v2-chat-error: #ff8a80;
+  --fb-v2-chat-error-text: #ffd7d2;
+  --fb-v2-chat-chip-border: #7a7979;
+  --fb-v2-chat-warn: #f5b84a;
+  --fb-v2-chat-warn-text: #ffdfa3;
+  --fb-v2-chat-chart-1: #ffffff;
+  --fb-v2-chat-chart-2: #9db5ff;
+  --fb-v2-chat-chart-3: #2962ff;
 }
 
 body {

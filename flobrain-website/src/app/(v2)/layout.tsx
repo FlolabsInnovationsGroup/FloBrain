@@ -2,6 +2,7 @@
 
 import { usePathname } from "next/navigation";
 import { PageStructure } from "@/components/v2/PageStructure";
+import { WorkspaceShell } from "@/components/v2/WorkspaceShell";
 import { ChatSidebar } from "@/components/v2/chats/ChatSidebar";
 import type { ReactNode } from "react";
 import { ProjectLeftPanel } from "./leadership/projects/components/ProjectLeftPanel";
@@ -15,13 +16,15 @@ export default function V2Layout({ children }: { children: ReactNode }) {
     pathname.startsWith("/calendar") ||
     pathname.startsWith("/docs");
 
-  const showChatSidebar = pathname === "/chats" || pathname.startsWith("/chats/");
+  // AI Chat uses the 1300x750 frame layout: its own full-height sidebar, no top nav.
+  const isChat = pathname === "/chats" || pathname.startsWith("/chats/");
+  if (isChat) {
+    return <WorkspaceShell sidebar={<ChatSidebar />}>{children}</WorkspaceShell>;
+  }
 
   return (
     <PageStructure
-      leftPanel={
-        showChatSidebar ? <ChatSidebar /> : showSidebars ? <ProjectLeftPanel /> : undefined
-      }
+      leftPanel={showSidebars ? <ProjectLeftPanel /> : undefined}
       rightPanel={showSidebars ? <ProjectRightPanel /> : undefined}
     >
       {children}

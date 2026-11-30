@@ -100,7 +100,7 @@ export function ChatComposer({
             onClick={onAttach}
             disabled={recording || disabled}
           >
-            <Paperclip size={14} aria-hidden="true" />
+            <Paperclip size={16} strokeWidth={1.75} aria-hidden="true" />
             Attach
           </button>
           <button
@@ -112,9 +112,9 @@ export function ChatComposer({
             disabled={disabled}
           >
             {recording ? (
-              <Square size={14} aria-hidden="true" />
+              <Square size={16} strokeWidth={1.75} aria-hidden="true" />
             ) : (
-              <Mic size={14} aria-hidden="true" />
+              <Mic size={16} strokeWidth={1.75} aria-hidden="true" />
             )}
           </button>
           <label htmlFor={modelId} className="sr-only">
@@ -133,7 +133,7 @@ export function ChatComposer({
             ))}
           </select>
           <button type="submit" className="fb-v2-chat-send" aria-label="Send" disabled={!canSend}>
-            <ArrowUp size={14} aria-hidden="true" />
+            <ArrowUp size={16} strokeWidth={2} aria-hidden="true" />
           </button>
         </div>
       </form>

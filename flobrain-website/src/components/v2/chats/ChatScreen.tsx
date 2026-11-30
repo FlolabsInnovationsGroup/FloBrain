@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
-import { RotateCw } from "lucide-react";
+import { AlertCircle, RotateCw } from "lucide-react";
 import { ChatComposer, type ComposerSubmission } from "./ChatComposer";
 import { ChatHeader } from "./ChatHeader";
 import { ChatThread } from "./ChatThread";
@@ -88,11 +88,15 @@ export function ChatScreen({
         {body}
         {sendError ? (
           <div className="fb-v2-chat-error-row" role="alert">
-            <span>{sendError}</span>
-            <button type="button" className="fb-v2-chat-tool" onClick={retry}>
-              <RotateCw size={14} aria-hidden="true" />
-              Retry
-            </button>
+            <AlertCircle size={20} strokeWidth={1.75} aria-hidden="true" />
+            <div className="fb-v2-chat-error-body">
+              <p className="fb-v2-chat-error-title">FloBrain couldn&apos;t answer this time</p>
+              <p className="fb-v2-chat-error-text">{sendError}</p>
+              <button type="button" className="fb-v2-chat-btn" onClick={retry}>
+                <RotateCw size={14} aria-hidden="true" />
+                Retry
+              </button>
+            </div>
           </div>
         ) : null}
         {notice ? (
