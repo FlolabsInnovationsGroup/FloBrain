@@ -84,6 +84,7 @@ INSTALLED_APPS = [
     "docs",
     "calendar_app",
     "chat",
+    "time_tracking",
 ]
 
 MIDDLEWARE = [
@@ -170,6 +171,23 @@ TIME_ZONE = "UTC"
 USE_I18N = True
 
 USE_TZ = True
+
+# Time tracking reports (time_tracking app). A report week starts on
+# WEEK_START_DAY at midnight in REPORT_TIMEZONE. WEEK_START_DAY is a weekday
+# name ("monday" ... "sunday") or a number 0-6 with Monday = 0.
+_WEEKDAY_NAMES = [
+    "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+]
+_week_start_raw = os.environ.get("WEEK_START_DAY", "monday").strip().lower()
+if _week_start_raw in _WEEKDAY_NAMES:
+    WEEK_START_DAY = _WEEKDAY_NAMES.index(_week_start_raw)
+elif _week_start_raw.isdigit() and int(_week_start_raw) <= 6:
+    WEEK_START_DAY = int(_week_start_raw)
+else:
+    raise ImproperlyConfigured(
+        "WEEK_START_DAY must be a weekday name (monday..sunday) or 0-6."
+    )
+REPORT_TIMEZONE = os.environ.get("REPORT_TIMEZONE", "UTC")
 
 
 # Static files (CSS, JavaScript, Images)
