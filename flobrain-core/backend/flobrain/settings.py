@@ -1,3 +1,4 @@
+
 """
 Django settings for flobrain project.
 
@@ -13,6 +14,7 @@ https://docs.djangoproject.com/en/5.2/ref/settings/
 import os
 from pathlib import Path
 
+from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -23,9 +25,23 @@ load_dotenv(BASE_DIR / ".env")
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/
 
-SECRET_KEY = os.environ.get("SECRET_KEY", "django-insecure-local-development-only")
-
+# DEBUG must be known before SECRET_KEY, because whether a missing SECRET_KEY is
+# fatal depends on it: convenient (insecure) fallback in local dev, hard failure
+# in anything that runs with DEBUG=False (CI, staging, production).
 DEBUG = os.environ.get("DEBUG", "False") == "True"
+
+SECRET_KEY = os.environ.get("SECRET_KEY")
+if not SECRET_KEY:
+    if DEBUG:
+        # Local development only. Never reached when DEBUG=False.
+        SECRET_KEY = "django-insecure-local-development-only"
+    else:
+        # Fail fast and loud rather than silently booting with a guessable key.
+        raise ImproperlyConfigured(
+            "SECRET_KEY environment variable is required when DEBUG=False "
+            "(production/staging/CI). Set it in the environment or .env file; "
+            "see .env.example."
+        )
 
 # Avoid W042 on models that don't define an explicit primary key (e.g. UserGroup, UserRole)
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
@@ -40,6 +56,7 @@ CSRF_TRUSTED_ORIGINS = [
 # Application definition
 
 INSTALLED_APPS = [
+    "daphne",
     "django.contrib.admin",
     "django.contrib.auth",
     "django.contrib.contenttypes",
@@ -50,6 +67,9 @@ INSTALLED_APPS = [
     "rest_framework",
     "drf_spectacular",
     "rest_framework.authtoken",
+
+    "channels",
+
     "users",
     "memory",
     "dashboard",
@@ -57,6 +77,14 @@ INSTALLED_APPS = [
     "model_registry",
     "contact",
     "teams",
+    "tasks",
+    "usage",
+    "keys",
+    "projects",
+    "docs",
+    "calendar_app",
+    "chat",
+    "time_tracking",
 ]
 
 MIDDLEWARE = [
@@ -88,6 +116,7 @@ TEMPLATES = [
 ]
 
 WSGI_APPLICATION = "flobrain.wsgi.application"
+ASGI_APPLICATION = "flobrain.asgi.application"
 
 
 # Database
@@ -112,6 +141,7 @@ else:
             "PORT": os.environ.get("DB_PORT", "5432"),
         }
     }
+
 # Password validation
 # https://docs.djangoproject.com/en/5.2/ref/settings/#auth-password-validators
 
@@ -142,14 +172,108 @@ USE_I18N = True
 
 USE_TZ = True
 
+# Time tracking reports (time_tracking app). A report week starts on
+# WEEK_START_DAY at midnight in REPORT_TIMEZONE. WEEK_START_DAY is a weekday
+# name ("monday" ... "sunday") or a number 0-6 with Monday = 0.
+_WEEKDAY_NAMES = [
+    "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+]
+_week_start_raw = os.environ.get("WEEK_START_DAY", "monday").strip().lower()
+if _week_start_raw in _WEEKDAY_NAMES:
+    WEEK_START_DAY = _WEEKDAY_NAMES.index(_week_start_raw)
+elif _week_start_raw.isdigit() and int(_week_start_raw) <= 6:
+    WEEK_START_DAY = int(_week_start_raw)
+else:
+    raise ImproperlyConfigured(
+        "WEEK_START_DAY must be a weekday name (monday..sunday) or 0-6."
+    )
+REPORT_TIMEZONE = os.environ.get("REPORT_TIMEZONE", "UTC")
+
 
 # Static files (CSS, JavaScript, Images)
 # https://docs.djangoproject.com/en/5.2/howto/static-files/
 
 STATIC_URL = "static/"
 
-# CORS: allow frontend (Next.js) to call this API
-CORS_ALLOW_ALL_ORIGINS = True
+MEDIA_URL = "/media/"
+MEDIA_ROOT = BASE_DIR / "media"
+
+# CORS: allow only the confirmed frontend origin(s) to call this API.
+# Team-confirmed (see backend security report): the only approved origin right
+# now is https://flobrain.ai. Do NOT add www/staging/other origins without a
+# separate confirmation - CORS_ALLOWED_ORIGINS below is env-driven precisely so
+# that can happen later without another code change.
+CORS_ALLOW_ALL_ORIGINS = False
+
+# Comma-separated list of allowed origins, e.g.
+#   CORS_ALLOWED_ORIGINS=https://flobrain.ai
+# Production/staging env files must only ever list confirmed origins - never
+# localhost. Local development adds localhost separately below, only when
+# DEBUG=True, so a misconfigured production env can't accidentally inherit a
+# dev-only origin.
+_cors_env_origins = [
+    o.strip()
+    for o in os.environ.get("CORS_ALLOWED_ORIGINS", "").split(",")
+    if o.strip()
+]
+CORS_ALLOWED_ORIGINS = _cors_env_origins
+if DEBUG:
+    # Dev-only convenience for the local Next.js frontend; never present when
+    # DEBUG=False, so this can't leak into a production CORS_ALLOWED_ORIGINS.
+    CORS_ALLOWED_ORIGINS = list(
+        dict.fromkeys(
+            _cors_env_origins + ["http://localhost:3000", "http://127.0.0.1:3000"]
+        )
+    )
+
+# --- AWS Application Load Balancer / HTTPS ---
+# Confirmed architecture: clients -> ALB (TLS terminated on the ALB's HTTPS
+# listener, cert attached there) -> Django over plain HTTP. Django itself never
+# terminates TLS and never directly sees an HTTPS connection.
+#
+# Everything below defaults to the OFF/safe state and must be opted into via
+# environment variables only after DevOps confirms the items in the backend
+# security report (ALB always sets X-Forwarded-Proto on forwarded requests;
+# Django is not reachable except through the ALB; the target group health
+# check is exempt from any HTTPS redirect). Flipping SECURE_SSL_REDIRECT on
+# without that confirmation can create a redirect loop and fail ALB health
+# checks, because Django cannot tell a request was HTTPS without
+# SECURE_PROXY_SSL_HEADER, and health-check probes do not necessarily carry
+# that header at all.
+#
+# TRUST_ALB_FORWARDED_PROTO: set to "True" only once DevOps confirms the ALB
+# (and nothing else reachable from outside it) sets X-Forwarded-Proto on every
+# request forwarded to this service.
+if os.environ.get("TRUST_ALB_FORWARDED_PROTO", "False") == "True":
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+
+# USE_X_FORWARDED_HOST: only relevant if the ALB (or something in front of it,
+# e.g. CloudFront) rewrites Host; off by default to avoid trusting a header we
+# have not confirmed is set exclusively by trusted infrastructure.
+USE_X_FORWARDED_HOST = os.environ.get("USE_X_FORWARDED_HOST", "False") == "True"
+
+# SECURE_SSL_REDIRECT: off by default. Only enable once TRUST_ALB_FORWARDED_PROTO
+# is confirmed safe AND the ALB health check path/behaviour has been verified to
+# not be affected (see backend security report "AWS ALB compatibility review").
+SECURE_SSL_REDIRECT = os.environ.get("SECURE_SSL_REDIRECT", "False") == "True"
+
+# HSTS: meaningless/risky to enable before SECURE_SSL_REDIRECT is safely on, so
+# this defaults to 0 (disabled). Do not enable HSTS preload without DevOps
+# sign-off; it is very hard to safely reverse once browsers have cached it.
+SECURE_HSTS_SECONDS = int(os.environ.get("SECURE_HSTS_SECONDS", "0"))
+SECURE_HSTS_INCLUDE_SUBDOMAINS = (
+    os.environ.get("SECURE_HSTS_INCLUDE_SUBDOMAINS", "False") == "True"
+)
+SECURE_HSTS_PRELOAD = os.environ.get("SECURE_HSTS_PRELOAD", "False") == "True"
+
+# Cookies: unlike SECURE_SSL_REDIRECT, these are safe to default on whenever
+# DEBUG is False, independent of whether Django trusts the forwarded-proto
+# header above - they only instruct the browser never to send the cookie over
+# a plain-HTTP connection, and real end users only ever reach this app over the
+# ALB's HTTPS listener. Both remain overridable via env for any environment
+# that genuinely needs otherwise (e.g. an internal non-TLS staging box).
+SESSION_COOKIE_SECURE = os.environ.get("SESSION_COOKIE_SECURE", str(not DEBUG)) == "True"
+CSRF_COOKIE_SECURE = os.environ.get("CSRF_COOKIE_SECURE", str(not DEBUG)) == "True"
 
 # REST framework
 REST_FRAMEWORK = {
@@ -188,6 +312,23 @@ MULTIMODAL_SERVICE_URL = os.environ.get(
 MULTIMODAL_API_KEY = os.environ.get("MULTIMODAL_API_KEY", "")
 MULTIMODAL_SERVICE_TIMEOUT = int(os.environ.get("MULTIMODAL_SERVICE_TIMEOUT", "60"))
 
+# M2 credentialed LLM path (B-7). Set USE_CREDENTIALED_LLM=true to route
+# requests through /invoke instead of /process.
+USE_CREDENTIALED_LLM = os.environ.get("USE_CREDENTIALED_LLM", "false").lower() == "true"
+
+# Shared secret the multimodal service sends when calling internal endpoints.
+# Generate: python -c "import secrets; print(secrets.token_urlsafe(32))"
+MULTIMODAL_SERVICE_SECRET = os.environ.get("MULTIMODAL_SERVICE_SECRET", "")
+
+# ES256 private key (PEM) used to sign request tokens (B-1).
+# Generate: see keys/token_service.py docstring.
+CREDENTIAL_JWT_PRIVATE_KEY = os.environ.get("CREDENTIAL_JWT_PRIVATE_KEY", "")
+CREDENTIAL_JWT_KID = os.environ.get("CREDENTIAL_JWT_KID", "key-1")
+
+# AES-256-GCM key for encrypting stored API keys (B-3).
+# Generate: python -c "import secrets,base64; print(base64.urlsafe_b64encode(secrets.token_bytes(32)).decode())"
+CREDENTIAL_ENCRYPTION_KEY = os.environ.get("CREDENTIAL_ENCRYPTION_KEY", "")
+
 # Memory stores. Clients are created on first use, never at import.
 MEMORY_VECTOR_DB_PATH = os.environ.get("MEMORY_VECTOR_DB_PATH", "/app/vector_db")
 # Versioned collection embedded server-side; the legacy "flobrain_associative_memory"
@@ -217,3 +358,35 @@ MEMORY_TOKENIZER = os.environ.get("MEMORY_TOKENIZER", "estimate")
 MEMORY_COLD_STORAGE_ENABLED = os.environ.get("MEMORY_COLD_STORAGE_ENABLED", "False") == "True"
 MEMORY_COLD_STORAGE_BUCKET = os.environ.get("S3_VAULT_BUCKET", "flobrain-cold-vault")
 MEMORY_COLD_STORAGE_KEY = os.environ.get("AES_MASTER_KEY", "")
+
+
+# Django Channels - Redis Configuration
+CHANNEL_LAYERS = {
+    "default": {
+        "BACKEND": "channels_redis.core.RedisChannelLayer",
+        "CONFIG": {
+            "hosts": [
+                os.environ.get(
+                    "REDIS_URL",
+                    "redis://redis:6379/0",
+                )
+],
+        },
+    },
+}
+
+# Celery Configuration
+CELERY_BROKER_URL = os.environ.get(
+    "CELERY_BROKER_URL",
+    os.environ.get("REDIS_URL", "redis://redis:6379/0"),
+)
+
+CELERY_RESULT_BACKEND = os.environ.get(
+    "CELERY_RESULT_BACKEND",
+    "redis://redis:6379/1",
+)
+
+CELERY_ACCEPT_CONTENT = ["json"]
+CELERY_TASK_SERIALIZER = "json"
+CELERY_RESULT_SERIALIZER = "json"
+CELERY_TIMEZONE = TIME_ZONE

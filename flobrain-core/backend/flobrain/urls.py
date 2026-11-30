@@ -15,6 +15,9 @@ Including another URLconf
     2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
 """
 
+
+from django.conf import settings
+from django.conf.urls.static import static
 from django.contrib import admin
 from django.urls import include, path
 
@@ -35,19 +38,22 @@ urlpatterns = [
     path("", include("model_registry.urls")),
     path("", include("contact.urls")),
 
+    # Personal Kanban task routes
+    path("api/tasks/", include("tasks.urls")),
+    path("api/reports/", include("tasks.report_urls")),
+    path("api/chat/", include("chat.urls")),
+
     # Swagger / API docs
     path(
         "api/schema/",
         SpectacularAPIView.as_view(),
         name="schema"
     ),
-
     path(
         "api/swagger/",
         SpectacularSwaggerView.as_view(url_name="schema"),
         name="swagger-ui"
     ),
-
     path(
         "api/redoc/",
         SpectacularRedocView.as_view(url_name="schema"),
@@ -55,4 +61,10 @@ urlpatterns = [
     ),
 
     path("api/teams/", include("teams.urls")),
-]
+    path("api/usage/", include("usage.urls")),
+    path("", include("keys.urls")),
+    path("api/projects/", include("projects.urls")),
+    path("api/time/", include("time_tracking.urls")),
+    path("api/docs/", include("docs.urls")),
+    path("api/calendar/", include("calendar_app.urls")),
+] + static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
