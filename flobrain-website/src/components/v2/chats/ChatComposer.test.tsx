@@ -49,8 +49,8 @@ describe("ChatComposer", () => {
   it("sends the chosen model", () => {
     const onSend = vi.fn();
     render(<ChatComposer onSend={onSend} initialValue="Plan my week" />);
-    fireEvent.change(screen.getByLabelText("Model"), { target: { value: "claude" } });
+    fireEvent.change(screen.getByLabelText("Model"), { target: { value: "auto" } });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
-    expect(onSend).toHaveBeenCalledWith({ kind: "text", text: "Plan my week", model: "claude" });
+    expect(onSend).toHaveBeenCalledWith({ kind: "text", text: "Plan my week", model: "auto" });
   });
 });

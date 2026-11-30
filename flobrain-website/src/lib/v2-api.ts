@@ -4,6 +4,7 @@
  */
 
 import { apiClient } from "./axios";
+import type { BrainChatApi, BrainChatDetailApi } from "./api";
 
 // ─── Backend response types ───────────────────────────────────────────────────
 
@@ -126,6 +127,9 @@ export const v2Keys = {
   attachments: ["v2", "docs", "attachments"] as const,
   calendarEvents: ["v2", "calendar", "events"] as const,
   todos: ["v2", "calendar", "todos"] as const,
+  chats: ["v2", "chats"] as const,
+  chat: (id: string | number) => ["v2", "chats", String(id)] as const,
+  profile: ["v2", "profile"] as const,
 };
 
 // ─── Fetch functions ──────────────────────────────────────────────────────────
@@ -191,4 +195,37 @@ export function formatIsoDate(isoDate: string | null): string {
   if (!isoDate) return "—";
   const d = new Date(isoDate.replace(/-/g, "/"));
   return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+}
+
+// ─── AI chat (same saved-chat API as the V1 /brain page) ──────────────────────
+
+export async function fetchChats(): Promise<BrainChatApi[]> {
+  const r = await apiClient.get<BrainChatApi[]>("/api/brain/chats/");
+  return r.data;
+}
+
+export async function fetchChat(id: string | number): Promise<BrainChatDetailApi> {
+  const r = await apiClient.get<BrainChatDetailApi>(`/api/brain/chats/${id}/`);
+  return r.data;
+}
+
+export async function createChat(title: string): Promise<BrainChatDetailApi> {
+  const r = await apiClient.post<BrainChatDetailApi>("/api/brain/chats/", { title });
+  return r.data;
+}
+
+export async function sendChatMessage(
+  id: string | number,
+  text: string
+): Promise<BrainChatDetailApi> {
+  const r = await apiClient.post<BrainChatDetailApi>(`/api/brain/chats/${id}/send/`, {
+    text,
+    image: "",
+  });
+  return r.data;
+}
+
+export async function fetchProfileName(): Promise<{ fullName: string }> {
+  const r = await apiClient.get<{ fullName: string }>("/api/profile/");
+  return r.data;
 }

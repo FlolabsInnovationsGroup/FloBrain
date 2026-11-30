@@ -6,6 +6,7 @@ import { ArrowRight, BookOpen, ClipboardList, FileText, Lightbulb, Search } from
 import { ChatScreen } from "./ChatScreen";
 import type { PromptCategory } from "./chatTypes";
 import { mockQuickPrompts, quickPromptFilters } from "./mockChats";
+import { useChatSession } from "./useChatSession";
 
 type FilterValue = (typeof quickPromptFilters)[number]["value"];
 
@@ -29,11 +30,14 @@ export function QuickPromptsScreen() {
   const [filter, setFilter] = useState<FilterValue>("all");
   const [query, setQuery] = useState("");
   const prompts = filterQuickPrompts(filter, query);
+  // Typing here starts a real chat, like New chat.
+  const session = useChatSession();
 
   return (
     <ChatScreen
       title="Quick prompts"
       subtitle="A little help getting started"
+      session={session}
       renderWelcome={() => (
         <>
           <p className="fb-v2-chat-lede">Choose a prompt, add your details, and make it yours.</p>

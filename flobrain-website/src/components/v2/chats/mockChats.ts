@@ -1,37 +1,15 @@
-import type {
-  AssistantContent,
-  ChatConversation,
-  ChatModelOption,
-  ChatSummary,
-  ChatUser,
-  QuickPrompt,
-  TeamRoom,
-} from "./chatTypes";
+import type { AssistantContent, ChatModelOption, QuickPrompt, TeamRoom } from "./chatTypes";
 
 /**
- * Mock data for the V2 chat flow. The pages are not wired to the chat API yet;
- * swap these for TanStack Query calls through src/lib/api.ts when the backend lands.
+ * Static content for the V2 chat flow: suggestion cards, quick prompts and the
+ * team room, which has no AI chat API yet. Saved chats come from the backend.
  */
 
-export const mockChatUser: ChatUser = {
-  name: "Chilo Cynthia",
-  firstName: "Chilo Cynthia",
-  plan: "Free plan",
-};
-
-export const mockRecentChats: ChatSummary[] = [
-  { id: "benefits-of-ux-design", title: "Benefits of UX design" },
-  { id: "website-launch-plan", title: "Website launch plan" },
-  { id: "summarize-design-notes", title: "Summarize design notes" },
-];
-
-/** "Auto" is the default in every frame; the rest follow feature 3 (choose an LLM). */
-export const mockModelOptions: ChatModelOption[] = [
-  { value: "auto", label: "Auto" },
-  { value: "claude", label: "Claude" },
-  { value: "gpt", label: "GPT" },
-  { value: "gemini", label: "Gemini" },
-];
+/**
+ * Only "Auto" until the backend exposes the models from the user's API keys
+ * (Features & Requirements V2, features 3 and 19). The send API takes no model yet.
+ */
+export const mockModelOptions: ChatModelOption[] = [{ value: "auto", label: "Auto" }];
 
 export const newChatSuggestions = [
   {
@@ -94,70 +72,6 @@ export const mockQuickPrompts: QuickPrompt[] = [
     prompt: "Create a step-by-step project plan with clear priorities and milestones.",
   },
 ];
-
-const uxAnswer: AssistantContent = {
-  heading: "Good design makes life easier.",
-  paragraphs: [
-    "UI is how a product looks. UX is how it works and feels.",
-    "Together, they help people get things done with less effort.",
-  ],
-  points: [
-    {
-      title: "Less confusion",
-      body: "Clear labels and familiar patterns help people find their way.",
-    },
-    {
-      title: "More confidence",
-      body: "Consistent feedback makes every next step feel predictable.",
-    },
-    {
-      title: "Better results",
-      body: "A simpler journey helps people complete what they came to do.",
-    },
-  ],
-  followUp: "How can I improve my website's UX?",
-};
-
-function hoursAgo(hours: number): string {
-  return new Date(Date.now() - hours * 60 * 60 * 1000).toISOString();
-}
-
-export function getMockConversation(id: string): ChatConversation | undefined {
-  const summary = mockRecentChats.find((chat) => chat.id === id);
-  if (!summary) return undefined;
-
-  if (id === "benefits-of-ux-design") {
-    return {
-      ...summary,
-      messages: [
-        {
-          id: "m1",
-          author: "user",
-          sentAt: hoursAgo(2),
-          text: "What are the benefits of UI/UX design?",
-        },
-        { id: "m2", author: "assistant", sentAt: hoursAgo(2), content: uxAnswer },
-      ],
-    };
-  }
-
-  return {
-    ...summary,
-    messages: [
-      { id: "m1", author: "user", sentAt: hoursAgo(30), text: summary.title },
-      {
-        id: "m2",
-        author: "assistant",
-        sentAt: hoursAgo(30),
-        content: {
-          paragraphs: [
-            "This is a saved sample conversation. Real history will load here once chats are connected to the backend.",
-          ],
-        },
-      },
-    ],
-  };
-}
 
 /**
  * Placeholder reply shown after the loading state, until the AI chat API is connected.

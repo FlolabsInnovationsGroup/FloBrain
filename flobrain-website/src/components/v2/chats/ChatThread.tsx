@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import { ArrowRight, Check, Copy, FileText, ThumbsUp } from "lucide-react";
 import type { AssistantContent, ChatMessage } from "./chatTypes";
 import { formatMessageTime } from "./chatTime";
@@ -29,12 +31,13 @@ function AssistantMessage({
   const [copied, setCopied] = useState(false);
   const [helpful, setHelpful] = useState(false);
   const content = message.content;
-  if (!content) return null;
+  const markdown = message.markdown;
+  if (!content && markdown === undefined) return null;
 
   async function copy() {
-    if (!content) return;
+    const text = content ? contentAsText(content) : (markdown ?? "");
     try {
-      await navigator.clipboard.writeText(contentAsText(content));
+      await navigator.clipboard.writeText(text);
       setCopied(true);
     } catch {
       setCopied(false);
@@ -46,11 +49,16 @@ function AssistantMessage({
       <p className="fb-v2-chat-author">
         FloBrain <span className="fb-v2-chat-time">· {formatMessageTime(message.sentAt)}</span>
       </p>
-      {content.heading ? <h3 className="fb-v2-chat-answer-heading">{content.heading}</h3> : null}
-      {content.paragraphs.map((paragraph) => (
+      {markdown !== undefined ? (
+        <div className="fb-v2-chat-markdown">
+          <ReactMarkdown remarkPlugins={[remarkGfm]}>{markdown}</ReactMarkdown>
+        </div>
+      ) : null}
+      {content?.heading ? <h3 className="fb-v2-chat-answer-heading">{content.heading}</h3> : null}
+      {content?.paragraphs.map((paragraph) => (
         <p key={paragraph}>{paragraph}</p>
       ))}
-      {content.points?.length ? (
+      {content?.points?.length ? (
         <ol className="fb-v2-chat-points">
           {content.points.map((point, index) => (
             <li key={point.title} className="fb-v2-chat-point">
@@ -77,7 +85,7 @@ function AssistantMessage({
           <ThumbsUp size={14} aria-hidden="true" />
           Helpful
         </button>
-        {content.followUp && onFollowUp ? (
+        {content?.followUp && onFollowUp ? (
           <button
             type="button"
             className="fb-v2-chat-followup"

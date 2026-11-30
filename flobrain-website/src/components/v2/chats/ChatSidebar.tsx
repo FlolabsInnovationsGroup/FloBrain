@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import type React from "react";
 import { usePathname } from "next/navigation";
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import {
   ChevronDown,
@@ -13,7 +15,9 @@ import {
   Search,
   Users,
 } from "lucide-react";
-import { mockChatUser, mockRecentChats } from "./mockChats";
+import { useAuth } from "@/contexts/AuthContext";
+import { fetchChats, fetchProfileName, v2Keys } from "@/lib/v2-api";
+import { sortChatsNewestFirst } from "./chatTime";
 import "./ChatViews.css";
 
 const NAV_ITEMS = [
@@ -40,10 +44,46 @@ export function isChatNavActive(href: string, pathname: string): boolean {
 export function ChatSidebar() {
   const pathname = usePathname();
   const [query, setQuery] = useState("");
+  const { isAuthenticated, isLoading: authLoading } = useAuth();
+  const chatsQuery = useQuery({
+    queryKey: v2Keys.chats,
+    queryFn: fetchChats,
+    enabled: isAuthenticated,
+  });
+  const profileQuery = useQuery({
+    queryKey: v2Keys.profile,
+    queryFn: fetchProfileName,
+    enabled: isAuthenticated,
+  });
   const normalized = query.trim().toLowerCase();
+  const chats = sortChatsNewestFirst(chatsQuery.data ?? []);
   const recent = normalized
-    ? mockRecentChats.filter((chat) => chat.title.toLowerCase().includes(normalized))
-    : mockRecentChats;
+    ? chats.filter((chat) => chat.title.toLowerCase().includes(normalized))
+    : chats;
+
+  let recentStatus: React.ReactNode = null;
+  if (!authLoading && !isAuthenticated) {
+    recentStatus = (
+      <li className="fb-v2-chat-eyebrow">
+        <Link href="/signin" className="fb-v2-chat-inline-link">
+          Sign in
+        </Link>{" "}
+        to see your chats
+      </li>
+    );
+  } else if (chatsQuery.isLoading || authLoading) {
+    recentStatus = (
+      <li aria-busy="true">
+        <div className="fb-v2-chat-skeleton fb-v2-chat-skeleton-line animate-pulse" />
+      </li>
+    );
+  } else if (chatsQuery.isError) {
+    recentStatus = <li className="fb-v2-chat-eyebrow">Couldn&apos;t load chats</li>;
+  } else if (recent.length === 0) {
+    recentStatus = (
+      <li className="fb-v2-chat-eyebrow">{normalized ? "No chats match" : "No chats yet"}</li>
+    );
+  }
 
   return (
     <div className="fb-v2-chat-sidebar">
@@ -92,7 +132,7 @@ export function ChatSidebar() {
               </Link>
             </li>
           ))}
-          {recent.length === 0 ? <li className="fb-v2-chat-eyebrow">No chats match</li> : null}
+          {recentStatus}
         </ul>
       </section>
 
@@ -114,8 +154,12 @@ export function ChatSidebar() {
         </button>
         <div className="fb-v2-chat-profile">
           <div>
-            <p className="fb-v2-chat-profile-name">{mockChatUser.name}</p>
-            <p className="fb-v2-chat-profile-plan">{mockChatUser.plan}</p>
+            <p className="fb-v2-chat-profile-name">
+              {profileQuery.data?.fullName || (isAuthenticated ? "Your account" : "Guest")}
+            </p>
+            <p className="fb-v2-chat-profile-plan">
+              {isAuthenticated ? "Signed in" : "Not signed in"}
+            </p>
           </div>
           <ChevronDown size={16} aria-hidden="true" />
         </div>

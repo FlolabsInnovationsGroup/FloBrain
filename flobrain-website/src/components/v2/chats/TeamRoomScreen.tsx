@@ -4,10 +4,15 @@ import { ArrowRight, ClipboardCheck, FileText, Info } from "lucide-react";
 import Link from "next/link";
 import { ChatScreen } from "./ChatScreen";
 import type { TeamRoom } from "./chatTypes";
+import { useMockSession } from "./useMockChat";
 
+/** The backend has no room AI chat yet, so this room still uses sample data and replies. */
 export function TeamRoomScreen({ room }: { room: TeamRoom }) {
+  const session = useMockSession();
   return (
     <ChatScreen
+      session={session}
+      acceptsAudio
       title={room.name}
       subtitle={`Team room · ${room.members.length} members`}
       workspace="Team workspace"

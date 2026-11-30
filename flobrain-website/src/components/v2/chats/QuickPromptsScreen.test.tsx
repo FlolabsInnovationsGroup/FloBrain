@@ -1,4 +1,6 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { describe, expect, it } from "vitest";
 import { QuickPromptsScreen, filterQuickPrompts } from "./QuickPromptsScreen";
 
@@ -10,9 +12,13 @@ describe("filterQuickPrompts", () => {
   });
 });
 
+function renderWithQuery(ui: ReactNode) {
+  return render(<QueryClientProvider client={new QueryClient()}>{ui}</QueryClientProvider>);
+}
+
 describe("QuickPromptsScreen", () => {
   it("renders the four prompts and filters with the chips", () => {
-    render(<QuickPromptsScreen />);
+    renderWithQuery(<QuickPromptsScreen />);
     expect(screen.getAllByRole("link")).toHaveLength(4);
 
     fireEvent.click(screen.getByRole("button", { name: "Planning" }));
@@ -28,7 +34,7 @@ describe("QuickPromptsScreen", () => {
   });
 
   it("shows an empty message when nothing matches", () => {
-    render(<QuickPromptsScreen />);
+    renderWithQuery(<QuickPromptsScreen />);
     fireEvent.change(screen.getByLabelText("Search prompts"), { target: { value: "zzz" } });
     expect(screen.getByText("No prompts match your search.")).toBeInTheDocument();
   });

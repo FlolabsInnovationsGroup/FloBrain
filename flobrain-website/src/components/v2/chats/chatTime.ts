@@ -23,3 +23,10 @@ export function formatMessageTime(sentAt: string | Date, now: Date = new Date())
   }
   return sent.toLocaleDateString();
 }
+
+/** Newest first, matching the V1 /brain sidebar. */
+export function sortChatsNewestFirst<T extends { timestamp: string }>(chats: T[]): T[] {
+  return [...chats].sort(
+    (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
+  );
+}

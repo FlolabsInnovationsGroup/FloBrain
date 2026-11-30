@@ -1,15 +1,17 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import { RotateCw } from "lucide-react";
 import { ChatComposer, type ComposerSubmission } from "./ChatComposer";
 import { ChatHeader } from "./ChatHeader";
 import { ChatThread } from "./ChatThread";
-import type { ChatMessage } from "./chatTypes";
-import { useMockChat } from "./useMockChat";
+import type { ChatSessionState } from "./useChatSession";
 import "./ChatViews.css";
 
 export const VOICE_PROMPT_LABEL = "Voice prompt";
+export const VOICE_NOT_READY_MESSAGE =
+  "Voice prompts aren't connected yet. Type your question instead.";
 
 export function submissionText(submission: ComposerSubmission): string {
   return submission.kind === "audio" ? VOICE_PROMPT_LABEL : submission.text;
@@ -20,8 +22,10 @@ type ChatScreenProps = {
   subtitle: string;
   workspace?: string;
   composerPlaceholder?: string;
-  initialMessages?: ChatMessage[];
   initialPrompt?: string;
+  session: ChatSessionState;
+  /** Live chats can't take audio yet; mock screens can. */
+  acceptsAudio?: boolean;
   /** Shown while the thread is empty; receives `send` so cards can start the chat. */
   renderWelcome?: (send: (text: string) => void) => ReactNode;
 };
@@ -32,34 +36,76 @@ export function ChatScreen({
   subtitle,
   workspace,
   composerPlaceholder,
-  initialMessages = [],
   initialPrompt,
+  session,
+  acceptsAudio = false,
   renderWelcome,
 }: ChatScreenProps) {
   const router = useRouter();
-  const { messages, pending, send } = useMockChat(initialMessages);
-  const sendText = (text: string) => send({ text });
+  const [notice, setNotice] = useState<string | null>(null);
+  const { messages, loading, loadError, pending, sendError, send, retry } = session;
   const started = messages.length > 0;
+
+  function handleSend(submission: ComposerSubmission) {
+    if (submission.kind === "audio" && !acceptsAudio) {
+      setNotice(VOICE_NOT_READY_MESSAGE);
+      return;
+    }
+    setNotice(null);
+    send(submissionText(submission));
+  }
+
+  let body: ReactNode;
+  if (loading) {
+    body = (
+      <div className="fb-v2-chat-thread" aria-busy="true">
+        <div className="fb-v2-chat-skeleton animate-pulse" />
+        <div className="fb-v2-chat-skeleton fb-v2-chat-skeleton-wide animate-pulse" />
+      </div>
+    );
+  } else if (loadError) {
+    body = (
+      <p className="fb-v2-chat-error" role="alert">
+        {loadError}
+      </p>
+    );
+  } else if (started) {
+    body = <ChatThread messages={messages} pending={pending} onFollowUp={send} />;
+  } else {
+    body = renderWelcome?.(send);
+  }
 
   return (
     <div className="fb-v2-chat">
-      <ChatHeader
-        title={title}
-        subtitle={started && !initialMessages.length ? "Chat · Saved automatically" : subtitle}
-        workspace={workspace}
-      />
-      <div className={started ? "fb-v2-chat-body" : "fb-v2-chat-body fb-v2-chat-body-center"}>
-        {started ? (
-          <ChatThread messages={messages} pending={pending} onFollowUp={sendText} />
-        ) : (
-          renderWelcome?.(sendText)
-        )}
+      <ChatHeader title={title} subtitle={subtitle} workspace={workspace} />
+      <div
+        className={
+          started || loading || loadError
+            ? "fb-v2-chat-body"
+            : "fb-v2-chat-body fb-v2-chat-body-center"
+        }
+      >
+        {body}
+        {sendError ? (
+          <div className="fb-v2-chat-error-row" role="alert">
+            <span>{sendError}</span>
+            <button type="button" className="fb-v2-chat-tool" onClick={retry}>
+              <RotateCw size={14} aria-hidden="true" />
+              Retry
+            </button>
+          </div>
+        ) : null}
+        {notice ? (
+          <p className="fb-v2-chat-error" role="status">
+            {notice}
+          </p>
+        ) : null}
       </div>
       <ChatComposer
         placeholder={composerPlaceholder}
         initialValue={initialPrompt}
-        disabled={pending}
-        onSend={(submission) => sendText(submissionText(submission))}
+        disabled={pending || loading}
+        onSend={handleSend}
         onAttach={() => router.push("/chats/document")}
       />
     </div>

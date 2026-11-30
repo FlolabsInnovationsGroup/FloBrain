@@ -25,6 +25,8 @@ export type ChatMessage = {
   sentAt: string;
   text?: string;
   content?: AssistantContent;
+  /** Assistant reply text from the API, rendered as Markdown. */
+  markdown?: string;
   attachment?: ChatAttachment;
 };
 

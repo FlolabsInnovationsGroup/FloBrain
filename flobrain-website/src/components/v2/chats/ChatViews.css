@@ -799,3 +799,110 @@
 .fb-v2-chat-notice-tight {
   margin: 0.75rem 0 0;
 }
+
+/* ─── Live chat states ─── */
+.fb-v2-chat-skeleton {
+  width: 60%;
+  height: 2.5rem;
+  border-radius: 0.375rem;
+  background: var(--fb-v2-chat-card);
+}
+
+.fb-v2-chat-skeleton-wide {
+  width: 100%;
+  height: 6rem;
+}
+
+.fb-v2-chat-skeleton-line {
+  height: 1.75rem;
+  margin: 0.25rem 0;
+  border-radius: 0.25rem;
+  background: var(--fb-v2-chat-card);
+}
+
+.fb-v2-chat-error-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--fb-v2-chat-border);
+  border-radius: 0.375rem;
+  font-size: 0.75rem;
+  color: var(--fb-v2-chat-recording);
+}
+
+.fb-v2-chat-inline-link {
+  color: var(--fb-v2-chat-accent);
+  text-decoration: underline;
+}
+
+/* Markdown answers from the live API */
+.fb-v2-chat-markdown {
+  font-size: 0.8125rem;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.fb-v2-chat-markdown > * + * {
+  margin-top: 0.625rem;
+}
+
+.fb-v2-chat-markdown h1,
+.fb-v2-chat-markdown h2,
+.fb-v2-chat-markdown h3 {
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.fb-v2-chat-markdown ul,
+.fb-v2-chat-markdown ol {
+  padding-left: 1.25rem;
+}
+
+.fb-v2-chat-markdown ul {
+  list-style: disc;
+}
+
+.fb-v2-chat-markdown ol {
+  list-style: decimal;
+}
+
+.fb-v2-chat-markdown a {
+  color: var(--fb-v2-chat-accent);
+  text-decoration: underline;
+}
+
+.fb-v2-chat-markdown code {
+  padding: 0.0625rem 0.25rem;
+  border-radius: 0.25rem;
+  background: var(--fb-v2-chat-raised);
+  font-size: 0.75rem;
+}
+
+.fb-v2-chat-markdown pre {
+  padding: 0.75rem;
+  overflow-x: auto;
+  border-radius: 0.375rem;
+  background: var(--fb-v2-chat-raised);
+}
+
+.fb-v2-chat-markdown pre code {
+  padding: 0;
+  background: transparent;
+}
+
+.fb-v2-chat-markdown table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.75rem;
+}
+
+.fb-v2-chat-markdown th,
+.fb-v2-chat-markdown td {
+  padding: 0.375rem 0.5rem;
+  border: 1px solid var(--fb-v2-chat-border);
+  text-align: left;
+}
