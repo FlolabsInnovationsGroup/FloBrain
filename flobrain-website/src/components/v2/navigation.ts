@@ -58,6 +58,18 @@ export function isV2ShellRoute(pathname: string): boolean {
   return MAIN_NAV_ITEMS.some((item) => isPathActive(item.href, pathname));
 }
 
+/**
+ * Routes whose V2 shell shows the shared left (chat) and right (timer/buddies)
+ * sidebars: every Leadership route, plus Calendar and Docs.
+ */
+export function showShellSidebars(pathname: string): boolean {
+  return (
+    isLeadershipSection(pathname) ||
+    isPathActive("/calendar", pathname) ||
+    isPathActive("/docs", pathname)
+  );
+}
+
 /** Dashboard, View Teams, and View Interns show the leadership search field. */
 export function showLeadershipSearch(pathname: string): boolean {
   return (

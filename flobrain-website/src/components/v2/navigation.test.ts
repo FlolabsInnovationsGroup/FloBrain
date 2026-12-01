@@ -4,7 +4,37 @@ import {
   isMainNavActive,
   isV2ShellRoute,
   showLeadershipSearch,
+  showShellSidebars,
 } from "./navigation";
+
+describe("V2 shell sidebars", () => {
+  it("shows the shared sidebars on every Leadership route, Calendar and Docs", () => {
+    for (const path of [
+      "/leadership",
+      "/leadership/dashboard",
+      "/leadership/interns",
+      "/leadership/teams",
+      "/leadership/teams/abc",
+      "/leadership/teams/new",
+      "/leadership/projects",
+      "/leadership/projects/new",
+      "/leadership/tasks",
+      "/leadership/tasks/t-1",
+      "/leadership/scorecard",
+      "/leadership/activity",
+      "/calendar",
+      "/docs",
+    ]) {
+      expect(showShellSidebars(path), path).toBe(true);
+    }
+  });
+
+  it("hides them elsewhere", () => {
+    expect(showShellSidebars("/tasks")).toBe(false);
+    expect(showShellSidebars("/chats")).toBe(false);
+    expect(showShellSidebars("/leadership-preview")).toBe(false);
+  });
+});
 
 describe("V2 navigation active state", () => {
   it("marks the matching primary item and keeps Leadership active on nested routes", () => {
