@@ -3,6 +3,7 @@ import { usePathname } from "next/navigation";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import CreateTeamPage from "@/app/(v2)/leadership/teams/new/page";
 import CreateTeamForm from "./CreateTeamForm";
+import { renderWithProviders } from "@/test/render";
 import { PageStructure } from "../PageStructure";
 
 function field(label: string, value: string) {
@@ -18,7 +19,7 @@ function membersInput() {
 }
 
 function renderRoute() {
-  return render(
+  return renderWithProviders(
     <PageStructure>
       <CreateTeamPage />
     </PageStructure>
@@ -65,18 +66,18 @@ describe("Create Team page in the V2 shell", () => {
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Create Team");
     expect(screen.getAllByRole("link", { name: "Create Team" })).toHaveLength(1);
     expect(screen.getAllByRole("navigation", { name: "Leadership" })).toHaveLength(1);
-    expect(screen.queryByRole("banner")).not.toBeInTheDocument();
+    expect(screen.getAllByRole("banner")).toHaveLength(1);
+    expect(screen.getByRole("banner")).toHaveClass("fb-v2-topbar");
   });
 
   it("keeps Leadership, Teams and Create Team selected without search", () => {
     renderRoute();
 
-    expect(screen.getByRole("link", { name: "LEADERSHIP" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "LEAD CONTROLS" })).toHaveAttribute(
       "aria-current",
       "page"
     );
     expect(screen.getByRole("link", { name: "TEAMS" })).toHaveAttribute("aria-current", "page");
-    expect(screen.getByRole("link", { name: "DASHBOARD" })).not.toHaveAttribute("aria-current");
     const createTeam = screen.getByRole("link", { name: "Create Team" });
     expect(createTeam).toHaveAttribute("href", "/leadership/teams/new");
     expect(createTeam).toHaveAttribute("aria-current", "page");

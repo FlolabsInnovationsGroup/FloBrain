@@ -1,48 +1,19 @@
 import { describe, expect, it } from "vitest";
 import {
+  workspaceTabLabel,
   isLeadershipNavActive,
-  isMainNavActive,
+  isSidebarNavActive,
   isV2ShellRoute,
   showLeadershipSearch,
-  showShellSidebars,
 } from "./navigation";
-
-describe("V2 shell sidebars", () => {
-  it("shows the shared sidebars on every Leadership route, Calendar and Docs", () => {
-    for (const path of [
-      "/leadership",
-      "/leadership/dashboard",
-      "/leadership/interns",
-      "/leadership/teams",
-      "/leadership/teams/abc",
-      "/leadership/teams/new",
-      "/leadership/projects",
-      "/leadership/projects/new",
-      "/leadership/tasks",
-      "/leadership/tasks/t-1",
-      "/leadership/scorecard",
-      "/leadership/activity",
-      "/calendar",
-      "/docs",
-    ]) {
-      expect(showShellSidebars(path), path).toBe(true);
-    }
-  });
-
-  it("hides them elsewhere", () => {
-    expect(showShellSidebars("/tasks")).toBe(false);
-    expect(showShellSidebars("/chats")).toBe(false);
-    expect(showShellSidebars("/leadership-preview")).toBe(false);
-  });
-});
 
 describe("V2 navigation active state", () => {
   it("marks the matching primary item and keeps Leadership active on nested routes", () => {
-    expect(isMainNavActive("/leadership/dashboard", "/leadership/teams")).toBe(true);
-    expect(isMainNavActive("/leadership/dashboard", "/leadership/dashboard")).toBe(true);
-    expect(isMainNavActive("/tasks", "/leadership/teams")).toBe(false);
-    expect(isMainNavActive("/docs", "/docs")).toBe(true);
-    expect(isMainNavActive("/tasks", "/tasks/later")).toBe(true);
+    expect(isSidebarNavActive("/leadership/dashboard", "/leadership/teams")).toBe(true);
+    expect(isSidebarNavActive("/leadership/dashboard", "/leadership/dashboard")).toBe(true);
+    expect(isSidebarNavActive("/tasks", "/leadership/teams")).toBe(false);
+    expect(isSidebarNavActive("/docs", "/docs")).toBe(true);
+    expect(isSidebarNavActive("/tasks", "/tasks/later")).toBe(true);
 
   });
 
@@ -71,9 +42,16 @@ describe("V2 navigation active state", () => {
     expect(isV2ShellRoute("/leadership/projects/new")).toBe(true);
     expect(isV2ShellRoute("/leadership/tasks/new")).toBe(true);
     expect(isV2ShellRoute("/tasks")).toBe(true);
+    expect(isV2ShellRoute("/meetings")).toBe(true);
+    expect(isV2ShellRoute("/masterclass")).toBe(true);
 
     expect(isV2ShellRoute("/")).toBe(false);
     expect(isV2ShellRoute("/dashboard")).toBe(false);
   });
-});
 
+  it("titles the workspace tab after the current section", () => {
+    expect(workspaceTabLabel("/leadership/activity")).toBe("Leadership");
+    expect(workspaceTabLabel("/docs")).toBe("Flo-Docs");
+    expect(workspaceTabLabel("/intern-dashboard")).toBe("Intern Dashboard");
+  });
+});

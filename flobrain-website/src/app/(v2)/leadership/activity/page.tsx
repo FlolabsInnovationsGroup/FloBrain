@@ -1,11 +1,10 @@
 import type { Metadata } from "next";
-import { ActivityLogsView } from "./ActivityLogsView";
+import LeadershipActivityLogPanel from "@/components/v2/LeadershipActivityLogPanel";
 
 export const metadata: Metadata = {
-  title: "Activity Logs",
-  description: "Time and activity across FloBrain interns, projects and teams.",
+  title: "Team Activity",
 };
 
 export default function LeadershipActivityPage() {
-  return <ActivityLogsView />;
+  return <LeadershipActivityLogPanel />;
 }
