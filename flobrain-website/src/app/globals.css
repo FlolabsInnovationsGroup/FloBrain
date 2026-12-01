@@ -2005,7 +2005,8 @@ body {
 
 /* Data colours shared by the preview and the V2 route. */
 .fb-v2-preview,
-.fb-v2-dashboard {
+.fb-v2-dashboard,
+.fb-v2-activity {
   --fb-v2-table-header: #292929;
   --fb-v2-table-column: #626060;
   --fb-v2-table-hover: #747171;
@@ -2020,7 +2021,8 @@ body {
 }
 
 .light .fb-v2-preview,
-.light .fb-v2-dashboard {
+.light .fb-v2-dashboard,
+.light .fb-v2-activity {
   --fb-v2-table-header: #e4e2e2;
   --fb-v2-table-column: #f1efef;
   --fb-v2-table-hover: #dfe6f5;
@@ -2052,6 +2054,285 @@ body {
 }
 @container fb-v2-dashboard (max-width: 22rem) {
   .fb-v2-dashboard .fb-v2-metrics { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Leadership Time & Activity Log, inside the V2 shell (/leadership/activity). */
+.fb-v2-activity {
+  container: fb-v2-activity / inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+  min-width: 0;
+}
+.fb-v2-activity-body { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.fb-v2-activity-title {
+  margin: 0;
+  color: var(--fb-v2-heading);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.fb-v2-activity-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.fb-v2-activity-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 92px;
+  padding: 14px 12px;
+  border: 1.5px solid var(--fb-v2-text-muted);
+  border-radius: 6px;
+  background: var(--fb-v2-surface);
+  text-align: center;
+}
+.fb-v2-activity-card-label {
+  margin: 0;
+  color: var(--fb-v2-heading);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+.fb-v2-activity-card-value {
+  margin: 0;
+  color: var(--fb-v2-heading);
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.fb-v2-activity-card-desc { margin: 0; color: var(--fb-v2-text-muted); font-size: 10px; }
+.fb-v2-activity-filters {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  padding: 12px 0;
+  border-block: 1px solid var(--fb-v2-divider);
+}
+.fb-v2-activity-filter { position: relative; justify-self: center; max-width: 100%; }
+.fb-v2-activity-filter select {
+  appearance: none;
+  /* Shrink to the selected label so the chevron sits next to the text. */
+  field-sizing: content;
+  width: auto;
+  max-width: 100%;
+  padding: 6px 26px 6px 10px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--fb-v2-text);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.fb-v2-activity-filter select:hover { border-color: var(--fb-v2-border); }
+.fb-v2-activity-filter select[data-active="true"] { border-color: var(--fb-v2-input-border); background: var(--fb-v2-surface-raised); }
+.fb-v2-activity-filter select:focus-visible { outline: 2px solid var(--fb-v2-focus-ring); outline-offset: 2px; }
+.fb-v2-activity-filter option { background: var(--fb-v2-surface); color: var(--fb-v2-text); }
+.fb-v2-activity-filter-icon {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  transform: translateY(-50%);
+  color: var(--fb-v2-text-muted);
+  pointer-events: none;
+}
+.fb-v2-activity-table-scroll {
+  max-height: min(60vh, 34rem);
+  overflow: auto;
+  border: 1px solid var(--fb-v2-table-header);
+  border-radius: 4px;
+  overscroll-behavior: contain;
+}
+.fb-v2-activity-table-scroll:focus-visible { outline: 2px solid var(--fb-v2-focus-ring); outline-offset: 3px; }
+.fb-v2-activity-table {
+  width: 100%;
+  min-width: 680px;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 11px;
+  text-align: left;
+}
+.fb-v2-activity-col-time { width: 19%; }
+.fb-v2-activity-col-user { width: 18%; }
+.fb-v2-activity-col-type { width: 18%; }
+.fb-v2-activity-col-spent { width: 14%; }
+.fb-v2-activity-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 10px 12px;
+  border-right: 1px solid var(--fb-v2-border);
+  background: var(--fb-v2-table-header);
+  color: var(--fb-v2-heading);
+  font-size: 10px;
+  font-weight: 600;
+  text-align: center;
+  text-transform: uppercase;
+}
+.fb-v2-activity-table td {
+  height: 3.75rem;
+  padding: 10px 12px;
+  border-top: 1px solid var(--fb-v2-table-header);
+  border-right: 1px solid var(--fb-v2-table-header);
+  color: var(--fb-v2-text);
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+}
+.fb-v2-activity-table :is(th, td):last-child { border-right: 0; }
+.fb-v2-activity-table tbody tr:hover td { background: var(--fb-v2-surface-raised); }
+.fb-v2-activity-strong { color: var(--fb-v2-heading); font-weight: 600; }
+.fb-v2-activity-time { color: var(--fb-v2-heading); }
+.fb-v2-activity-secondary { display: block; margin-top: 4px; color: var(--fb-v2-text-muted); font-size: 10px; }
+.fb-v2-activity-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  color: var(--fb-v2-text-muted);
+  font-size: 10px;
+}
+.fb-v2-activity-pagination p { margin: 0; }
+.fb-v2-activity-pages { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.fb-v2-activity-page-gap { padding-inline: 4px; color: var(--fb-v2-text-muted); }
+.fb-v2-activity-page-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--fb-v2-text);
+  font-size: 10px;
+  cursor: pointer;
+}
+.fb-v2-activity-page-btn:hover:not(:disabled) { background: var(--fb-v2-surface-raised); }
+.fb-v2-activity-page-btn[aria-current="page"] {
+  color: var(--fb-v2-heading);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.fb-v2-activity-page-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.fb-v2-activity-page-btn:focus-visible { outline: 2px solid var(--fb-v2-focus-ring); outline-offset: 2px; }
+.fb-v2-activity-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 40px 16px;
+  border: 1px dashed var(--fb-v2-border);
+  border-radius: 6px;
+  text-align: center;
+}
+.fb-v2-activity-empty-icon { color: var(--fb-v2-text-muted); }
+.fb-v2-activity-empty-title { margin: 0; color: var(--fb-v2-heading); font-size: 13px; font-weight: 600; }
+.fb-v2-activity-empty-desc { max-width: 28rem; margin: 0 0 4px; color: var(--fb-v2-text-muted); font-size: 12px; }
+.fb-v2-activity-empty[data-tone="error"] :is(.fb-v2-activity-empty-icon, .fb-v2-activity-empty-title) { color: var(--fb-v2-error); }
+.fb-v2-activity-skeleton-bar { display: block; border-radius: 4px; background: var(--fb-v2-surface-raised); }
+.fb-v2-activity-skeleton-head { height: 34px; background: var(--fb-v2-table-header); }
+.fb-v2-activity-skeleton-row {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 16px;
+  align-items: center;
+  height: 3.75rem;
+  padding-inline: 12px;
+  border-top: 1px solid var(--fb-v2-border);
+}
+/* The center column is narrower than the viewport, so the grids follow its width. */
+@container fb-v2-activity (max-width: 40rem) {
+  .fb-v2-activity-summary { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .fb-v2-activity-card { min-height: 0; }
+  .fb-v2-activity-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container fb-v2-activity (max-width: 22rem) {
+  .fb-v2-activity-filters { grid-template-columns: minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fb-v2-activity .animate-pulse { animation: none; }
+}
+/*
+ * Desktop: the activity page fits the viewport with no page scrollbar.
+ * The shell is pinned to the window height and only the table scrolls, so the
+ * heading, cards, filters and pagination stay in view. Stacked (narrow) and
+ * very short layouts keep normal page scrolling.
+ */
+@media (min-width: 1100px) and (min-height: 640px) {
+  .fb-v2-shell:has(.fb-v2-activity) {
+    height: 100dvh;
+    min-height: 0;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .fb-v2-shell:has(.fb-v2-activity) :is(.fb-v2-center, .fb-v2-content) { min-height: 0; }
+  .fb-v2-activity,
+  .fb-v2-activity-body { flex: 1 1 auto; min-height: 0; }
+  .fb-v2-activity-table-scroll { flex: 0 1 auto; min-height: 8rem; max-height: none; }
+}
+
+/*
+ * Create Project page (/leadership/projects/new). Builds on the Create Task form
+ * styles (.fb-v2-task-*, components/v2/tasks/CreateTaskForm.css), which load
+ * after this file, so each override below is one step more specific.
+ */
+.fb-v2-task-textarea.fb-v2-project-description { min-height: 3.75rem; }
+/* Unselected dropdowns read like the text placeholders (10px in the design). */
+.fb-v2-project-form .fb-v2-task-select select:has(option[value=""]:checked) { font-size: 0.625rem; }
+/* Status tones for the backend's project statuses. */
+.fb-v2-project-form .fb-v2-task-status .fb-v2-task-input[data-tone="on_track"] { border-color: var(--fb-v2-task-success); }
+.fb-v2-project-form .fb-v2-task-status .fb-v2-task-input[data-tone="at_risk"] { border-color: var(--fb-v2-task-warning); }
+.fb-v2-project-form .fb-v2-task-status .fb-v2-task-input[data-tone="completed"] { border-color: var(--fb-v2-task-accent); }
+/* Create Project is a filled blue button in the design (Create Task's is outlined). */
+.fb-v2-task-btn.fb-v2-project-submit {
+  background: var(--fb-v2-accent);
+  border-color: var(--fb-v2-accent);
+  color: var(--fb-v2-on-accent);
+}
+.fb-v2-task-btn.fb-v2-project-submit:hover:not(:disabled) {
+  background: var(--fb-v2-accent-hover);
+  border-color: var(--fb-v2-accent-hover);
+  color: var(--fb-v2-on-accent);
+}
+.fb-v2-task-btn.fb-v2-project-submit:disabled { cursor: progress; opacity: 0.7; }
+/*
+ * Desktop: fit the window with no page scrollbar. The form card takes the
+ * height left under the nav and scrolls inside, instead of Create Task's fixed
+ * 593px. Stacked (narrow) and very short layouts keep normal page scrolling.
+ */
+@media (min-width: 1100px) and (min-height: 640px) {
+  .fb-v2-shell:has(.fb-v2-project-form) {
+    height: 100dvh;
+    min-height: 0;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .fb-v2-shell:has(.fb-v2-project-form) :is(.fb-v2-center, .fb-v2-content) { min-height: 0; }
+  .fb-v2-content .fb-v2-task-page:has(.fb-v2-project-form) {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+  }
+  /* Stretch (Create Task uses flex-start) so the card is the row's height and scrolls. */
+  .fb-v2-content .fb-v2-task-create-row:has(.fb-v2-project-form) {
+    align-items: stretch;
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+  .fb-v2-task-create-row:has(.fb-v2-project-form) .fb-v2-task-card.fb-v2-design-scroll-viewport,
+  .fb-v2-task-create-row:has(.fb-v2-project-form) .fb-v2-design-scroll-rail {
+    height: auto;
+    max-height: none;
+  }
+  .fb-v2-task-create-row:has(.fb-v2-project-form) .fb-v2-design-scroll-rail { align-self: stretch; }
 }
 
 /* Leadership preview experiment: scoped so V1 routes keep their existing styles. */
