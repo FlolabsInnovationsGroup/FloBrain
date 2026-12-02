@@ -78,6 +78,7 @@ INSTALLED_APPS = [
     "projects",
     "docs",
     "calendar_app",
+    "webchat",
 ]
 
 MIDDLEWARE = [
