@@ -3,14 +3,6 @@
 import Link from "next/link";
 import { CREATE_ACTION_ITEMS, isPathActive } from "./navigation";
 
-type LeadershipToolbarProps = {
-  pathname: string;
-  showSearch?: boolean;
-  searchValue: string;
-  onSearchChange: (value: string) => void;
-  onSearchSubmit: () => void;
-};
-
 function SearchIcon() {
   return (
     <svg
@@ -29,17 +21,8 @@ function SearchIcon() {
   );
 }
 
-/**
- * Leadership action row under the secondary nav.
- * Search appears on Dashboard, Teams, and Interns only.
- */
-export function LeadershipToolbar({
-  pathname,
-  showSearch = false,
-  searchValue,
-  onSearchChange,
-  onSearchSubmit,
-}: LeadershipToolbarProps) {
+/** Create Team / Project / Task buttons on the right of the leadership tab row. */
+export function LeadershipToolbar({ pathname }: { pathname: string }) {
   return (
     <div className="fb-v2-toolbar">
       <div className="fb-v2-create-actions">
@@ -59,28 +42,39 @@ export function LeadershipToolbar({
           );
         })}
       </div>
+    </div>
+  );
+}
 
-      {showSearch ? (
-        <label className="fb-v2-search">
-          <span className="sr-only">Search by name</span>
-          <span className="fb-v2-search-icon">
-            <SearchIcon />
-          </span>
-          <input
-            type="search"
-            className="fb-v2-search-input"
-            placeholder="Search by name"
-            autoComplete="off"
-            value={searchValue}
-            onChange={(event) => onSearchChange(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.nativeEvent.isComposing) return;
-              if (event.key === "Enter") onSearchSubmit();
-              if (event.key === "Escape") onSearchChange("");
-            }}
-          />
-        </label>
-      ) : null}
+type LeadershipSearchProps = {
+  value: string;
+  onChange: (value: string) => void;
+  onSubmit: () => void;
+};
+
+/** "Search by name" field shown above Dashboard, Teams, and Interns content. */
+export function LeadershipSearch({ value, onChange, onSubmit }: LeadershipSearchProps) {
+  return (
+    <div className="fb-v2-search-row">
+      <label className="fb-v2-search">
+        <span className="sr-only">Search by name</span>
+        <span className="fb-v2-search-icon">
+          <SearchIcon />
+        </span>
+        <input
+          type="search"
+          className="fb-v2-search-input"
+          placeholder="Search by name"
+          autoComplete="off"
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing) return;
+            if (event.key === "Enter") onSubmit();
+            if (event.key === "Escape") onChange("");
+          }}
+        />
+      </label>
     </div>
   );
 }

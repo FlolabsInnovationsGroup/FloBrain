@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { Play } from "lucide-react";
 
@@ -14,7 +14,7 @@ const buddyColors = [
   "#ef4444",
 ];
 
-export function ProjectRightPanel() {
+export function LeadershipRightSidebar() {
   return (
     <div
       className="flex h-full min-h-[600px] flex-col gap-5 p-3"

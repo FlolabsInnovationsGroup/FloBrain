@@ -56,6 +56,20 @@ export type ProjectApi = {
   target_date: string | null;
 };
 
+/** Stored values of projects.Project.status. */
+export type ProjectStatusApi = "on_track" | "at_risk" | "completed";
+
+/** Body of POST /api/projects/ (team leads only). */
+export type CreateProjectPayload = {
+  name: string;
+  team_id: number;
+  /** User UUID of the project manager. */
+  team_lead_id: string | null;
+  status: ProjectStatusApi;
+  /** YYYY-MM-DD */
+  target_date: string | null;
+};
+
 export type TaskBoardApi = {
   id: number;
   name: string;
@@ -147,6 +161,11 @@ export async function fetchInterns(): Promise<InternApi[]> {
 
 export async function fetchProjects(): Promise<ProjectApi[]> {
   const r = await apiClient.get<ProjectApi[]>("/api/projects/");
+  return r.data;
+}
+
+export async function createProject(payload: CreateProjectPayload): Promise<ProjectApi> {
+  const r = await apiClient.post<ProjectApi>("/api/projects/", payload);
   return r.data;
 }
 

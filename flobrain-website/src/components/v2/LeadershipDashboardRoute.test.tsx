@@ -3,12 +3,13 @@ import { usePathname } from "next/navigation";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import LeadershipDashboardPage from "@/app/(v2)/leadership/dashboard/page";
 import LeadershipPreview from "@/app/leadership-preview/page";
+import { renderWithProviders } from "@/test/render";
 import { PageStructure } from "./PageStructure";
 
 const scrollIntoView = vi.fn();
 
 function renderRoute() {
-  return render(
+  return renderWithProviders(
     <PageStructure>
       <LeadershipDashboardPage />
     </PageStructure>,
@@ -64,7 +65,9 @@ describe("Leadership Dashboard in the V2 shell", () => {
     expect(document.querySelector(".fb-v2-preview")).not.toBeInTheDocument();
     expect(document.querySelector(".fb-v2-lead-panel")).not.toBeInTheDocument();
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
-    expect(screen.queryByRole("banner")).not.toBeInTheDocument();
+    // Only the V2 top bar, never the V1 navbar.
+    expect(screen.getAllByRole("banner")).toHaveLength(1);
+    expect(screen.getByRole("banner")).toHaveClass("fb-v2-topbar");
   });
 
   it("uses only the shared create links and search", () => {
@@ -108,8 +111,9 @@ describe("Leadership Dashboard in the V2 shell", () => {
   it("keeps Leadership and Dashboard selected in the shared navigation", () => {
     renderRoute();
 
-    expect(screen.getByRole("link", { name: "LEADERSHIP" })).toHaveAttribute("aria-current", "page");
-    expect(screen.getByRole("link", { name: "DASHBOARD" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: "LEAD CONTROLS" })).toHaveAttribute("aria-current", "page");
+    const tabs = within(screen.getByRole("navigation", { name: "Leadership" }));
+    for (const link of tabs.getAllByRole("link")) expect(link).not.toHaveAttribute("aria-current");
   });
 
   it("filters teams, interns and milestones from the shared search", () => {
@@ -162,7 +166,7 @@ describe("Shared search on other V2 routes", () => {
   it("stays typable on Teams and Interns with nothing to jump to", () => {
     for (const path of ["/leadership/teams", "/leadership/interns"]) {
       vi.mocked(usePathname).mockReturnValue(path);
-      const { unmount } = render(<PageStructure />);
+      const { unmount } = renderWithProviders(<PageStructure />);
       const search = screen.getByRole("searchbox");
 
       searchFor("Frontend");
@@ -176,7 +180,7 @@ describe("Shared search on other V2 routes", () => {
   });
 
   it("clears the query when the route changes", () => {
-    const { rerender } = render(<PageStructure />);
+    const { rerender } = renderWithProviders(<PageStructure />);
     searchFor("Frontend");
 
     vi.mocked(usePathname).mockReturnValue("/leadership/teams");
@@ -187,7 +191,7 @@ describe("Shared search on other V2 routes", () => {
 
   it("stays hidden on routes without search", () => {
     vi.mocked(usePathname).mockReturnValue("/leadership/projects");
-    render(<PageStructure />);
+    renderWithProviders(<PageStructure />);
 
     expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
   });
