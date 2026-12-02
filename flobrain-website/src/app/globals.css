@@ -358,6 +358,7 @@
   --fb-v2-error: #dc2626;
   --fb-v2-error-subtle: rgba(220, 38, 38, 0.12);
   --fb-v2-inactive: #737373;
+  --fb-masterclass-notion-link: #6ea8ff;
 
   --color-brain: #9333ea;
   --color-memory: #1a0a2e;
@@ -712,6 +713,7 @@
   --fb-v2-error: #ef4444;
   --fb-v2-error-subtle: rgba(239, 68, 68, 0.12);
   --fb-v2-inactive: #a3a1a1;
+  --fb-masterclass-notion-link: #6ea8ff;
 
   --color-brain: #a855f7;
   --color-memory: #000000;
@@ -824,6 +826,7 @@ html:not(.light):not(.dark) {
   --fb-v2-error: #ef4444;
   --fb-v2-error-subtle: rgba(239, 68, 68, 0.12);
   --fb-v2-inactive: #a3a1a1;
+  --fb-masterclass-notion-link: #6ea8ff;
 }
 
 body {

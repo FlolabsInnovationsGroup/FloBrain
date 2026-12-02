@@ -41,6 +41,7 @@ urlpatterns = [
     # Personal Kanban task routes
     path("api/tasks/", include("tasks.urls")),
     path("api/reports/", include("tasks.report_urls")),
+    path("api/chat/", include("chat.urls")),
 
     # Swagger / API docs
     path(
@@ -63,6 +64,7 @@ urlpatterns = [
     path("api/usage/", include("usage.urls")),
     path("", include("keys.urls")),
     path("api/projects/", include("projects.urls")),
+    path("api/time/", include("time_tracking.urls")),
     path("api/docs/", include("docs.urls")),
     path("api/calendar/", include("calendar_app.urls")),
     path("", include("webchat.urls")),
