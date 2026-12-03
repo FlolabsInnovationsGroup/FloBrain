@@ -20,12 +20,12 @@ describe("V2 layout", () => {
     renderWithProviders(
       <V2Layout>
         <p>Page content</p>
-      </V2Layout>,
+      </V2Layout>
     );
 
     expect(screen.getByText("Page content")).toBeInTheDocument();
     expect(screen.getByRole("complementary", { name: "Sidebar" })).toBeInTheDocument();
-    expect(screen.getByRole("complementary", { name: "Quick tools" })).toBeInTheDocument();
+    expect(screen.getByRole("complementary", { name: "AI buddies" })).toBeInTheDocument();
     expect(screen.queryByRole("complementary", { name: "Left panel" })).not.toBeInTheDocument();
     expect(screen.queryByRole("complementary", { name: "Right panel" })).not.toBeInTheDocument();
     expect(screen.queryByText("Chat Rooms")).not.toBeInTheDocument();

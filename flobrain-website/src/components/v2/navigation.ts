@@ -1,12 +1,16 @@
 export type V2NavItem = {
   label: string;
   href: string;
+  /** Stacked lines, matching the narrow menu in the shell design. */
+  lines?: readonly string[];
+  /** Brighter label, as drawn for CHAT AI. */
+  emphasis?: boolean;
 };
 
-/** Left sidebar (global V2 navigation). */
+/** Left sidebar (global V2 navigation). Labels match the shell tool bar. */
 export const SIDEBAR_NAV_ITEMS: readonly V2NavItem[] = [
-  { label: "LEAD CONTROLS", href: "/leadership/dashboard" },
-  { label: "INTERN DASHBOARD", href: "/intern-dashboard" },
+  { label: "LEAD CONTROLS", lines: ["LEAD", "CONTROLS"], href: "/leadership/dashboard" },
+  { label: "INTERN DASHBOARD", lines: ["INTERN", "DASHBOARD"], href: "/intern-dashboard" },
   { label: "TASKS", href: "/tasks" },
   { label: "FLO-DOCS", href: "/docs" },
   { label: "CALENDAR", href: "/calendar" },
@@ -14,9 +18,9 @@ export const SIDEBAR_NAV_ITEMS: readonly V2NavItem[] = [
   { label: "FLO-CHAT", href: "/chats" },
   { label: "FLO-MEETINGS", href: "/meetings" },
   { label: "FLO-VAULT", href: "/vault" },
-  { label: "AI BUDDIES", href: "/ai-buddies" },
-  { label: "MASTERCLASS", href: "/masterclass" },
+  { label: "CHAT AI", href: "/ai-buddies", emphasis: true },
   { label: "LEADERBOARD", href: "/leaderboard" },
+  { label: "MASTER-CLASSES", href: "/masterclass" },
 ];
 
 /** Folder tabs inside the Lead Controls panel. The dashboard is reached via LEAD CONTROLS. */
@@ -73,6 +77,7 @@ export function showLeadershipSearch(pathname: string): boolean {
 /** Title shown on the workspace tab above the center panel. */
 export function workspaceTabLabel(pathname: string): string {
   if (isLeadershipSection(pathname)) return "Leadership";
+  if (isPathActive("/masterclass", pathname)) return "Masterclass";
   const item = SIDEBAR_NAV_ITEMS.find((nav) => isPathActive(nav.href, pathname));
   if (!item) return "FloBrain";
   return item.label

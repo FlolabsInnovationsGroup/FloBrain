@@ -18,20 +18,20 @@ describe("PageStructure", () => {
     expect(screen.getByRole("link", { name: "TEAMS" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("link", { name: "TEAM ACTIVITY" })).toHaveAttribute(
       "href",
-      "/leadership/activity",
+      "/leadership/activity"
     );
     expect(document.querySelector("[data-slot='actions']")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Create Team" })).toHaveAttribute(
       "href",
-      "/leadership/teams/new",
+      "/leadership/teams/new"
     );
     expect(screen.getByRole("link", { name: "Create Project" })).toHaveAttribute(
       "href",
-      "/leadership/projects/new",
+      "/leadership/projects/new"
     );
     expect(screen.getByRole("link", { name: "Create Task" })).toHaveAttribute(
       "href",
-      "/leadership/tasks/new",
+      "/leadership/tasks/new"
     );
     expect(screen.getByPlaceholderText("Search by name")).toBeInTheDocument();
     expect(screen.getByText("Leadership")).toBeInTheDocument();
@@ -42,12 +42,24 @@ describe("PageStructure", () => {
 
     expect(screen.getByRole("textbox", { name: "Search the portal" })).toBeInTheDocument();
     expect(screen.getByRole("timer")).toHaveTextContent("00:00:00");
-    for (const label of ["INTERN DASHBOARD", "FLO-DOCS", "FLO-MEETINGS", "MASTERCLASS", "LEADERBOARD"]) {
+    for (const label of [
+      "INTERN DASHBOARD",
+      "FLO-DOCS",
+      "FLO-MEETINGS",
+      "CHAT AI",
+      "LEADERBOARD",
+      "MASTER-CLASSES",
+    ]) {
       expect(screen.getByRole("link", { name: label })).toBeInTheDocument();
     }
+    expect(screen.getByRole("link", { name: "MASTER-CLASSES" })).toHaveAttribute(
+      "href",
+      "/masterclass"
+    );
     expect(screen.getByText("TOOLS")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/settings");
-    expect(screen.getByRole("complementary", { name: "Quick tools" })).toBeInTheDocument();
+    expect(screen.getByRole("complementary", { name: "AI buddies" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Intern Buddy" })).toBeInTheDocument();
   });
 
   it("runs the top bar timer", () => {
@@ -88,25 +100,32 @@ describe("PageStructure", () => {
     const { rerender } = render(
       <PageStructure leftPanel={<p>Left slot</p>} rightPanel={<p>Right slot</p>}>
         <p>Main slot</p>
-      </PageStructure>,
+      </PageStructure>
     );
 
     expect(screen.getByText("Main slot")).toBeInTheDocument();
-    expect(screen.getByRole("complementary", { name: "Left panel" })).toHaveTextContent("Left slot");
-    expect(screen.getByRole("complementary", { name: "Right panel" })).toHaveTextContent("Right slot");
+    expect(screen.getByRole("complementary", { name: "Left panel" })).toHaveTextContent(
+      "Left slot"
+    );
+    expect(screen.getByRole("complementary", { name: "Right panel" })).toHaveTextContent(
+      "Right slot"
+    );
 
     rerender(<PageStructure>Main slot</PageStructure>);
     expect(document.querySelector("[data-slot='left-panel']")).not.toBeInTheDocument();
     expect(document.querySelector("[data-slot='right-panel']")).not.toBeInTheDocument();
   });
 
-  it("widens the quick-tools rail with the toggle", () => {
+  it("opens the existing AI buddies panel from the rail", () => {
     render(<PageStructure />);
 
-    const rail = screen.getByRole("complementary", { name: "Quick tools" });
-    fireEvent.click(screen.getByRole("button", { name: "Expand quick tools" }));
+    const rail = screen.getByRole("complementary", { name: "AI buddies" });
+    fireEvent.click(screen.getByRole("button", { name: "Expand AI buddies" }));
     expect(rail).toHaveAttribute("data-expanded", "true");
-    expect(screen.getByRole("button", { name: "Collapse quick tools" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Collapse AI buddies" })).toBeInTheDocument();
+    expect(screen.getByText("Buddies - AI Agents")).toBeInTheDocument();
+    expect(screen.getByText("Tap a Buddy to route chat.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Intern Buddy" })).not.toBeInTheDocument();
   });
 
   it("marks the create action link active on its route", () => {
@@ -114,13 +133,13 @@ describe("PageStructure", () => {
     render(
       <PageStructure>
         <p>Main slot</p>
-      </PageStructure>,
+      </PageStructure>
     );
 
     expect(screen.getByText("Main slot")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Create Project" })).toHaveAttribute(
       "aria-current",
-      "page",
+      "page"
     );
     expect(screen.getByRole("link", { name: "Create Team" })).not.toHaveAttribute("aria-current");
     expect(screen.queryByPlaceholderText("Search by name")).not.toBeInTheDocument();

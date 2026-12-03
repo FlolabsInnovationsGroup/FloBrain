@@ -1,15 +1,8 @@
 "use client";
 
-import { CircleHelp, Settings } from "lucide-react";
 import Link from "next/link";
-import { SiClaude, SiFigma, SiGithub } from "react-icons/si";
+import { ShellImage } from "./ShellImage";
 import { SIDEBAR_NAV_ITEMS, isSidebarNavActive } from "./navigation";
-
-const TOOL_LINKS = [
-  { label: "Figma", href: "https://www.figma.com", Icon: SiFigma },
-  { label: "Claude", href: "https://claude.ai", Icon: SiClaude },
-  { label: "GitHub", href: "https://github.com", Icon: SiGithub },
-] as const;
 
 type V2SidebarProps = {
   currentPath: string;
@@ -27,13 +20,26 @@ export function V2Sidebar({ currentPath, onNavigate }: V2SidebarProps) {
               <li key={item.href}>
                 <Link
                   href={item.href}
-                  className="fb-v2-sidebar-link"
+                  className={
+                    item.emphasis
+                      ? "fb-v2-sidebar-link fb-v2-sidebar-link-emphasis"
+                      : "fb-v2-sidebar-link"
+                  }
+                  aria-label={item.lines ? item.label : undefined}
                   aria-current={isActive ? "page" : undefined}
                   prefetch
                   scroll={false}
                   onPointerDown={() => onNavigate(item.href)}
                 >
-                  {item.label}
+                  {item.lines ? (
+                    <span className="fb-v2-sidebar-lines">
+                      {item.lines.map((line) => (
+                        <span key={line}>{line}</span>
+                      ))}
+                    </span>
+                  ) : (
+                    item.label
+                  )}
                 </Link>
               </li>
             );
@@ -43,36 +49,30 @@ export function V2Sidebar({ currentPath, onNavigate }: V2SidebarProps) {
 
       <div className="fb-v2-sidebar-tools">
         <p className="fb-v2-sidebar-heading">TOOLS</p>
-        <ul className="fb-v2-sidebar-tool-list">
-          {TOOL_LINKS.map(({ label, href, Icon }) => (
-            <li key={label}>
-              <a
-                href={href}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="fb-v2-sidebar-icon-link"
-                aria-label={`Open ${label}`}
-                title={label}
-              >
-                <Icon size={16} aria-hidden="true" />
-              </a>
-            </li>
-          ))}
-        </ul>
-      </div>
-
-      <div className="fb-v2-sidebar-footer">
-        <Link href="/contact" className="fb-v2-sidebar-icon-link" aria-label="Help" title="Help">
-          <CircleHelp size={18} aria-hidden="true" />
-        </Link>
-        <Link
-          href="/settings"
-          className="fb-v2-sidebar-icon-link"
-          aria-label="Settings"
-          title="Settings"
-        >
-          <Settings size={18} aria-hidden="true" />
-        </Link>
+        <div className="fb-v2-sidebar-tool-split">
+          <div className="fb-v2-sidebar-tool-col">
+            <ShellImage
+              className="fb-v2-icon"
+              src="/v2/shell/tools-icons.svg"
+              width={20}
+              height={82}
+            />
+          </div>
+          <div className="fb-v2-sidebar-tool-col" />
+        </div>
+        <div className="fb-v2-sidebar-footer">
+          <Link href="/contact" className="fb-v2-sidebar-icon-link" aria-label="Help" title="Help">
+            <ShellImage className="fb-v2-icon" src="/v2/shell/help.svg" width={24} height={24} />
+          </Link>
+          <Link
+            href="/settings"
+            className="fb-v2-sidebar-icon-link"
+            aria-label="Settings"
+            title="Settings"
+          >
+            <ShellImage className="fb-v2-icon" src="/v2/shell/settings.svg" width={24} height={24} />
+          </Link>
+        </div>
       </div>
     </aside>
   );

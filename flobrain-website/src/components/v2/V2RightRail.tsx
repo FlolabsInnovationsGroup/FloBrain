@@ -1,73 +1,78 @@
 "use client";
 
-import {
-  ChevronLeft,
-  ChevronRight,
-  CodeXml,
-  Coins,
-  Database,
-  FilePenLine,
-  GraduationCap,
-  HeartPulse,
-  Orbit,
-  Scale,
-  Scan,
-  SquarePlay,
-  ZoomIn,
-} from "lucide-react";
 import { useState } from "react";
+import { ShellImage } from "./ShellImage";
+import { LeadershipRightSidebar } from "./sidebars/LeadershipRightSidebar";
 
-// Quick-access tools. Placeholders until each tool has its own panel.
-const RAIL_ITEMS = [
-  { label: "Masterclass", Icon: GraduationCap },
-  { label: "Wellbeing", Icon: HeartPulse },
-  { label: "Explore", Icon: Orbit },
-  { label: "Focus mode", Icon: Scan },
-  { label: "Media", Icon: SquarePlay },
-  { label: "Decisions", Icon: Scale },
-  { label: "Code", Icon: CodeXml },
-  { label: "Budget", Icon: Coins },
-  { label: "Notes", Icon: FilePenLine },
-  { label: "Storage", Icon: Database },
-  { label: "Zoom", Icon: ZoomIn },
+const TILE = { src: "/v2/shell/buddy-intern.svg", width: 25.7812, height: 27.7241 } as const;
+
+/** Icon order matches the collapsed buddies column. */
+const BUDDIES = [
+  { label: "Intern Buddy", src: "/v2/shell/glyph-intern.svg", width: 12.4754, height: 9.27539 },
+  { label: "Health Buddy", src: "/v2/shell/glyph-health.svg", width: 15, height: 15 },
+  { label: "Space Buddy", src: "/v2/shell/glyph-space.svg", width: 15, height: 15 },
+  { label: "Design Buddy", src: "/v2/shell/glyph-design.svg", width: 15, height: 15 },
+  { label: "Video Editing Buddy", src: "/v2/shell/glyph-video.svg", width: 15, height: 15 },
+  { label: "Legal Buddy", src: "/v2/shell/glyph-legal.svg", width: 15, height: 15 },
+  { label: "Developer Buddy", src: "/v2/shell/glyph-developer.svg", width: 15, height: 15 },
+  { label: "Finance Buddy", src: "/v2/shell/glyph-finance.svg", width: 15, height: 15 },
+  { label: "Content Creation Buddy", src: "/v2/shell/glyph-content.svg", width: 15, height: 15 },
+  { label: "Data Buddy", src: "/v2/shell/glyph-data.svg", width: 15, height: 15 },
+  { label: "Research Buddy", src: "/v2/shell/glyph-research.svg", width: 15, height: 15 },
 ] as const;
 
-/** Narrow quick-tools column; the toggle widens it to show labels. */
+/**
+ * Collapsed AI buddies rail. Expanding it reveals the existing buddies panel.
+ */
 export function V2RightRail() {
   const [expanded, setExpanded] = useState(false);
-  const ToggleIcon = expanded ? ChevronRight : ChevronLeft;
 
   return (
     <aside
       className="fb-v2-rail"
       data-expanded={expanded ? "true" : undefined}
-      aria-label="Quick tools"
+      aria-label="AI buddies"
     >
       <div className="fb-v2-rail-head">
         <button
           type="button"
           className="fb-v2-rail-toggle"
           aria-expanded={expanded}
-          aria-label={expanded ? "Collapse quick tools" : "Expand quick tools"}
+          aria-label={expanded ? "Collapse AI buddies" : "Expand AI buddies"}
           onClick={() => setExpanded((value) => !value)}
         >
-          <ToggleIcon size={16} strokeWidth={2.5} aria-hidden="true" />
+          <ShellImage src="/v2/shell/rail-toggle.svg" width={22.875} height={24} />
         </button>
       </div>
 
-      <ul className="fb-v2-rail-list">
-        {RAIL_ITEMS.map(({ label, Icon }) => (
-          <li key={label}>
-            <button type="button" className="fb-v2-rail-btn" title={label} aria-label={label}>
-              <span className="fb-v2-rail-icon">
-                <Icon size={15} aria-hidden="true" />
-                <span className="fb-v2-rail-dot" aria-hidden="true" />
-              </span>
-              <span className="fb-v2-rail-label">{label}</span>
-            </button>
-          </li>
-        ))}
-      </ul>
+      {expanded ? (
+        <div className="fb-v2-rail-expanded">
+          <LeadershipRightSidebar buddiesOnly />
+        </div>
+      ) : (
+        <ul className="fb-v2-rail-list">
+          {BUDDIES.map((buddy) => (
+            <li key={buddy.label}>
+              <button
+                type="button"
+                className="fb-v2-rail-btn"
+                title={buddy.label}
+                aria-label={buddy.label}
+              >
+                <span className="fb-v2-buddy-tile">
+                  <ShellImage src={TILE.src} width={TILE.width} height={TILE.height} />
+                  <ShellImage
+                    className="fb-v2-buddy-glyph fb-v2-icon"
+                    src={buddy.src}
+                    width={buddy.width}
+                    height={buddy.height}
+                  />
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
     </aside>
   );
 }
