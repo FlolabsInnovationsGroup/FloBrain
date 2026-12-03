@@ -1,8 +1,17 @@
+
 from django.db import models
 
 
 class CalendarEvent(models.Model):
     title = models.CharField(max_length=255)
+    event_type = models.CharField(
+        max_length=10,
+        choices=[
+            ("life", "Life"),
+            ("work", "Work"),
+        ],
+        default="work",
+    )
     date = models.DateField(db_index=True)
     start_time = models.TimeField()
     end_time = models.TimeField()

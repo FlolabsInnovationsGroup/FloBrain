@@ -33,6 +33,15 @@ class CalendarEventListCreateView(APIView):
 
         date_param = request.query_params.get("date")
         month_param = request.query_params.get("month")
+        event_type_param = request.query_params.get("event_type")
+
+        if event_type_param:
+            if event_type_param not in ["life", "work"]:
+                return Response(
+                    {"detail": "event_type must be either 'life' or 'work'."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            events = events.filter(event_type=event_type_param)
 
         if date_param:
             events = events.filter(date=date_param)
