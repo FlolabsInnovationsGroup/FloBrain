@@ -1,27 +1,26 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { Pause, Play, Search, Square } from "lucide-react";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { getAccessToken } from "@/contexts/AuthContext";
 import { api } from "@/lib/api";
 
-const dateFormatter = new Intl.DateTimeFormat("en-US", {
-  weekday: "short",
-  month: "short",
-  day: "numeric",
-  year: "numeric",
-});
-const timeFormatter = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" });
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
 
 function subscribeToClock(onChange: () => void) {
   const id = window.setInterval(onChange, 15_000);
   return () => window.clearInterval(id);
 }
 
+/** "Sun, Nov 22, 2026 · 2:49 PM" — the portal header format. */
 function readClock() {
   const now = new Date();
-  return `${dateFormatter.format(now)} · ${timeFormatter.format(now)}`;
+  let hours = now.getHours();
+  const suffix = hours >= 12 ? "PM" : "AM";
+  hours = hours % 12 || 12;
+  const minutes = String(now.getMinutes()).padStart(2, "0");
+  return `${WEEKDAYS[now.getDay()]}, ${MONTHS[now.getMonth()]} ${now.getDate()}, ${now.getFullYear()} · ${hours}:${minutes} ${suffix}`;
 }
 
 /** Empty on the server so the clock never causes a hydration mismatch. */
@@ -71,6 +70,20 @@ function useStopwatch() {
   };
 }
 
+type ProfileName = {
+  fullName?: string | null;
+  full_name?: string | null;
+  username?: string | null;
+  name?: string | null;
+};
+
+/** Header name from the signed-in profile. The portal frame shows a name when none is loaded. */
+function displayName(profile: ProfileName | null | undefined) {
+  const value = profile?.fullName || profile?.full_name || profile?.username || profile?.name;
+  const trimmed = value?.trim();
+  return trimmed || "Ceren Genc";
+}
+
 export function V2TopBar() {
   const clock = useClockLabel();
   const timer = useStopwatch();
@@ -83,7 +96,7 @@ export function V2TopBar() {
   return (
     <header className="fb-v2-topbar">
       <div className="fb-v2-topbar-user">
-        {profile?.fullName ? <p className="fb-v2-topbar-name">{profile.fullName}</p> : null}
+        <p className="fb-v2-topbar-name">{displayName(profile)}</p>
         <p className="fb-v2-topbar-date">{clock}</p>
       </div>
 
@@ -92,11 +105,31 @@ export function V2TopBar() {
         className="fb-v2-portal-search"
         onSubmit={(event) => event.preventDefault()}
       >
-        <Search size={16} aria-hidden="true" className="fb-v2-portal-search-icon" />
+        <img
+          className="fb-v2-portal-search-field"
+          src="/v2/shell/search-field.svg"
+          width={617.74}
+          height={41}
+          alt=""
+        />
+        <img
+          className="fb-v2-portal-search-icon"
+          src="/v2/shell/search-icon.svg"
+          width={14.8159}
+          height={13.6}
+          alt=""
+        />
+        <img
+          className="fb-v2-portal-search-handle"
+          src="/v2/shell/search-handle.svg"
+          width={7.10662}
+          height={6.60001}
+          alt=""
+        />
         <input
           type="text"
           className="fb-v2-portal-search-input"
-          placeholder="Search the portal..."
+          placeholder="Search the portal…"
           aria-label="Search the portal"
           autoComplete="off"
         />
@@ -110,18 +143,23 @@ export function V2TopBar() {
           aria-pressed={timer.running}
           onClick={timer.start}
         >
-          <Play size={14} fill="currentColor" aria-hidden="true" />
+          <img className="fb-v2-timer-bg" src="/v2/shell/timer-play-bg.svg" width={35.2423} height={30} alt="" />
+          <img className="fb-v2-timer-play-glyph" src="/v2/shell/timer-play.svg" width={10.9119} height={17} alt="" />
         </button>
-        <button
-          type="button"
-          className="fb-v2-timer-btn"
-          aria-label="Pause timer"
-          onClick={timer.pause}
-        >
-          <Pause size={14} fill="currentColor" aria-hidden="true" />
+        <button type="button" className="fb-v2-timer-btn fb-v2-timer-btn-pause" aria-label="Pause timer" onClick={timer.pause}>
+          <img className="fb-v2-timer-bg" src="/v2/shell/timer-btn-bg.svg" width={36.2423} height={31} alt="" />
+          <img className="fb-v2-timer-pause-bar fb-v2-icon" src="/v2/shell/timer-pause.svg" width={4.40529} height={16} alt="" />
+          <img
+            className="fb-v2-timer-pause-bar fb-v2-timer-pause-bar-2 fb-v2-icon"
+            src="/v2/shell/timer-pause.svg"
+            width={4.40529}
+            height={16}
+            alt=""
+          />
         </button>
-        <button type="button" className="fb-v2-timer-btn" aria-label="Stop timer" onClick={timer.stop}>
-          <Square size={12} fill="currentColor" aria-hidden="true" />
+        <button type="button" className="fb-v2-timer-btn fb-v2-timer-btn-stop" aria-label="Stop timer" onClick={timer.stop}>
+          <img className="fb-v2-timer-bg" src="/v2/shell/timer-btn-bg.svg" width={36.2423} height={31} alt="" />
+          <img className="fb-v2-timer-stop-glyph fb-v2-icon" src="/v2/shell/timer-stop.svg" width={13.2159} height={16} alt="" />
         </button>
         <span className="fb-v2-timer-display" role="timer" aria-live="off">
           {formatElapsed(timer.elapsed)}
