@@ -1,37 +1,54 @@
+
 from django.db import models
 from django.db.models import F, Q
 
 
 class TimeEntry(models.Model):
     """
-    One stretch of work on a task.
+    Records time spent working on a Task, Calendar To-Do,
+    Calendar Event, or an independent activity.
 
-    A timer is a row with stopped_at = NULL. Stopping it fills stopped_at and
-    duration_seconds together. Reports only count stopped entries.
-
-    How an entry joins to everything a report needs (all many-to-one, so a
-    join can never multiply rows):
-
-        TimeEntry.user                       -> users.User
-        TimeEntry.task                       -> tasks.Task
-        TimeEntry.task.board                 -> tasks.Board
-        TimeEntry.task.board.team            -> teams.Team   (NULL on personal boards)
-        TimeEntry.project                    -> projects.Project (optional)
-
-    Tasks and boards have no link to a project, so the project is recorded on
-    the entry itself when the timer is started.
+    A running entry has no end_time or duration.
+    A completed entry has both end_time and duration.
     """
+
+    class Status(models.TextChoices):
+        RUNNING = "running", "Running"
+        COMPLETED = "completed", "Completed"
 
     user = models.ForeignKey(
         "users.User",
         on_delete=models.CASCADE,
         related_name="time_entries",
     )
+
+    # Existing FloBrain Task relationship (preserved).
     task = models.ForeignKey(
         "tasks.Task",
         on_delete=models.CASCADE,
+        null=True,
+        blank=True,
         related_name="time_entries",
     )
+
+    # Existing Calendar To-Do relationship.
+    todo = models.ForeignKey(
+        "calendar_app.Todo",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="time_entries",
+    )
+
+    # Existing Calendar Event relationship.
+    calendar_event = models.ForeignKey(
+        "calendar_app.CalendarEvent",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="time_entries",
+    )
+
     project = models.ForeignKey(
         "projects.Project",
         on_delete=models.SET_NULL,
@@ -39,51 +56,115 @@ class TimeEntry(models.Model):
         blank=True,
         related_name="time_entries",
     )
-    started_at = models.DateTimeField()
-    stopped_at = models.DateTimeField(null=True, blank=True)
-    duration_seconds = models.PositiveIntegerField(null=True, blank=True)
+
+    start_time = models.DateTimeField()
+    end_time = models.DateTimeField(null=True, blank=True)
+    duration = models.PositiveIntegerField(null=True, blank=True)
+
+    description = models.TextField(blank=True, default="")
+
+    status = models.CharField(
+        max_length=20,
+        choices=Status.choices,
+        default=Status.RUNNING,
+    )
+
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         db_table = "time_entries"
-        ordering = ["-started_at", "-id"]
+        ordering = ["-start_time", "-id"]
+
         indexes = [
             models.Index(
-                fields=["user", "started_at"],
+                fields=["user", "start_time"],
                 name="time_entry_user_start_idx",
             ),
             models.Index(
-                fields=["task", "started_at"],
+                fields=["task", "start_time"],
                 name="time_entry_task_start_idx",
             ),
+            models.Index(
+                fields=["todo", "start_time"],
+                name="time_entry_todo_start_idx",
+            ),
+            models.Index(
+                fields=["calendar_event", "start_time"],
+                name="time_entry_event_start_idx",
+            ),
         ]
+
         constraints = [
-            # At most one running timer per user, enforced by the database so
-            # two simultaneous start requests cannot both succeed.
+            # One running timer per user.
             models.UniqueConstraint(
                 fields=["user"],
-                condition=Q(stopped_at__isnull=True),
+                condition=Q(status="running"),
                 name="time_entry_one_running_per_user",
             ),
+
+            # Running entries have no end_time or duration.
+            # Completed entries must have both.
             models.CheckConstraint(
                 condition=(
-                    Q(stopped_at__isnull=True, duration_seconds__isnull=True)
-                    | Q(stopped_at__isnull=False, duration_seconds__isnull=False)
+                    Q(
+                        status="running",
+                        end_time__isnull=True,
+                        duration__isnull=True,
+                    )
+                    | Q(
+                        status="completed",
+                        end_time__isnull=False,
+                        duration__isnull=False,
+                    )
                 ),
-                name="time_entry_stop_fields_together",
+                name="time_entry_status_consistency",
             ),
+
+            # End time cannot be earlier than start time.
             models.CheckConstraint(
-                condition=Q(stopped_at__isnull=True)
-                | Q(stopped_at__gte=F("started_at")),
-                name="time_entry_stop_after_start",
+                condition=(
+                    Q(end_time__isnull=True)
+                    | Q(end_time__gte=F("start_time"))
+                ),
+                name="time_entry_end_after_start",
+            ),
+
+            # An entry can reference at most one work item.
+            models.CheckConstraint(
+                condition=(
+                    Q(task__isnull=True) | Q(todo__isnull=True)
+                )
+                & (
+                    Q(task__isnull=True)
+                    | Q(calendar_event__isnull=True)
+                )
+                & (
+                    Q(todo__isnull=True)
+                    | Q(calendar_event__isnull=True)
+                ),
+                name="time_entry_single_work_item",
             ),
         ]
 
     @property
     def is_running(self):
-        return self.stopped_at is None
+        return self.status == self.Status.RUNNING
 
     def __str__(self):
-        state = "running" if self.is_running else f"{self.duration_seconds}s"
-        return f"{self.user_id} on task {self.task_id} ({state})"
+        if self.task_id:
+            item = f"task {self.task_id}"
+        elif self.todo_id:
+            item = f"todo {self.todo_id}"
+        elif self.calendar_event_id:
+            item = f"event {self.calendar_event_id}"
+        else:
+            item = "independent session"
+
+        state = (
+            "running"
+            if self.is_running
+            else f"{self.duration}s"
+        )
+
+        return f"{self.user_id} on {item} ({state})"
