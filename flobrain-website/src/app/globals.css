@@ -370,6 +370,23 @@
   --fb-v2-shell-name: #111111;
   --fb-v2-shell-date: #5c5c5c;
   --fb-v2-shell-emphasis: #111111;
+  --fb-v2-chat-canvas: #ffffff;
+  --fb-v2-chat-text: #111111;
+  --fb-v2-chat-muted: #5c5c5c;
+  --fb-v2-chat-bar: #ffffff;
+  --fb-v2-chat-bar-border: #cfcfcf;
+  --fb-v2-chat-bubble-self: #1b2f8f;
+  --fb-v2-chat-bubble-self-border: #0f46f0;
+  --fb-v2-chat-bubble-peer: #ffffff;
+  --fb-v2-chat-bubble-peer-border: #cfcfcf;
+  --fb-v2-chat-peer-text: #111111;
+  --fb-v2-chat-on-bubble: #ffffff;
+  --fb-v2-chat-on-avatar: #ffffff;
+  --fb-v2-chat-scroll-track: #d9d9d9;
+  --fb-v2-chat-scroll-thumb: #5c5c5c;
+  --fb-v2-chat-focus: #0f46f0;
+  --fb-v2-chat-people-panel: #ffffff;
+  --fb-v2-chat-people-track: #f3f3f3;
   --fb-masterclass-notion-link: #6ea8ff;
 
   --color-brain: #9333ea;
@@ -737,6 +754,23 @@
   --fb-v2-shell-name: #d9d9d9;
   --fb-v2-shell-date: #b5b5b5;
   --fb-v2-shell-emphasis: #ffffff;
+  --fb-v2-chat-canvas: #474646;
+  --fb-v2-chat-text: #ffffff;
+  --fb-v2-chat-muted: #b5b5b5;
+  --fb-v2-chat-bar: #3a3a3a;
+  --fb-v2-chat-bar-border: #6b6b6b;
+  --fb-v2-chat-bubble-self: #1b2f8f;
+  --fb-v2-chat-bubble-self-border: #0f46f0;
+  --fb-v2-chat-bubble-peer: #3a3a3a;
+  --fb-v2-chat-bubble-peer-border: #6b6b6b;
+  --fb-v2-chat-peer-text: #ffffff;
+  --fb-v2-chat-on-bubble: #ffffff;
+  --fb-v2-chat-on-avatar: #ffffff;
+  --fb-v2-chat-scroll-track: #d9d9d9;
+  --fb-v2-chat-scroll-thumb: #323131;
+  --fb-v2-chat-focus: #0f46f0;
+  --fb-v2-chat-people-panel: #4a4646;
+  --fb-v2-chat-people-track: #333333;
   --fb-masterclass-notion-link: #6ea8ff;
 
   --color-brain: #a855f7;
@@ -862,6 +896,23 @@ html:not(.light):not(.dark) {
   --fb-v2-shell-name: #d9d9d9;
   --fb-v2-shell-date: #b5b5b5;
   --fb-v2-shell-emphasis: #ffffff;
+  --fb-v2-chat-canvas: #474646;
+  --fb-v2-chat-text: #ffffff;
+  --fb-v2-chat-muted: #b5b5b5;
+  --fb-v2-chat-bar: #3a3a3a;
+  --fb-v2-chat-bar-border: #6b6b6b;
+  --fb-v2-chat-bubble-self: #1b2f8f;
+  --fb-v2-chat-bubble-self-border: #0f46f0;
+  --fb-v2-chat-bubble-peer: #3a3a3a;
+  --fb-v2-chat-bubble-peer-border: #6b6b6b;
+  --fb-v2-chat-peer-text: #ffffff;
+  --fb-v2-chat-on-bubble: #ffffff;
+  --fb-v2-chat-on-avatar: #ffffff;
+  --fb-v2-chat-scroll-track: #d9d9d9;
+  --fb-v2-chat-scroll-thumb: #323131;
+  --fb-v2-chat-focus: #0f46f0;
+  --fb-v2-chat-people-panel: #4a4646;
+  --fb-v2-chat-people-track: #333333;
   --fb-masterclass-notion-link: #6ea8ff;
 }
 
@@ -3065,4 +3116,1189 @@ body {
 
 @container fb-v2-dashboard (max-width: 22rem) {
   .fb-v2-activity-metrics { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* ─── Flo-Chat group conversation ─── */
+.fb-v2-content:has(.fb-v2-chat) {
+  padding: 0;
+  overflow: hidden;
+}
+
+.fb-v2-chat {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 36rem;
+  min-width: 0;
+  background: var(--fb-v2-chat-canvas);
+  color: var(--fb-v2-chat-text);
+}
+
+.fb-v2-chat-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 45px;
+  padding: 3px 2px 0;
+}
+
+.fb-v2-chat-modes {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 9px;
+}
+
+.fb-v2-chat-tool,
+.fb-v2-chat-icon-btn,
+.fb-v2-chat-send {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  line-height: 0;
+  cursor: pointer;
+}
+
+.fb-v2-chat-icon-btn {
+  min-width: 24px;
+  min-height: 24px;
+}
+
+.fb-v2-chat-tool:focus-visible,
+.fb-v2-chat-icon-btn:focus-visible,
+.fb-v2-chat-send:focus-visible,
+.fb-v2-chat-attach:focus-within,
+.fb-v2-chat-search:focus-within,
+.fb-v2-chat-composer:focus-within,
+.fb-v2-chat-thread:focus-visible,
+.fb-v2-chat-skip:focus {
+  outline: 2px solid var(--fb-v2-chat-focus);
+  outline-offset: 2px;
+}
+
+.fb-v2-chat-search input:focus,
+.fb-v2-chat-composer textarea:focus {
+  outline: none;
+}
+
+.fb-v2-chat-search {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: min(402px, 46%);
+  min-width: 180px;
+  height: 36px;
+  margin-left: auto;
+  padding: 0 16px 0 19px;
+  border: 1px solid var(--fb-v2-chat-bar-border);
+  border-radius: 6px;
+  background-color: var(--fb-v2-chat-bar);
+}
+
+.fb-v2-chat-search input,
+.fb-v2-chat-composer textarea {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--fb-v2-chat-text);
+  font-family: inherit;
+}
+
+.fb-v2-chat-search input {
+  height: 100%;
+  font-size: 13px;
+  line-height: 16px;
+}
+
+.fb-v2-chat-search input::placeholder,
+.fb-v2-chat-composer textarea::placeholder {
+  color: var(--fb-v2-chat-muted);
+  opacity: 1;
+}
+
+.fb-v2-chat-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 56px;
+  margin-top: 12px;
+  padding: 8px 16px 8px 10px;
+  border: 1px solid var(--fb-v2-chat-bar-border);
+  border-radius: 6px;
+  background-color: var(--fb-v2-chat-bar);
+}
+
+.fb-v2-chat-title {
+  margin: 0;
+  color: var(--fb-v2-chat-text);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 19px;
+}
+
+.fb-v2-chat-subtitle {
+  margin: 2px 0 0;
+  color: var(--fb-v2-chat-muted);
+  font-size: 11px;
+  line-height: 13px;
+}
+
+.fb-v2-chat-identity {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+}
+
+.fb-v2-chat-handle {
+  margin: 2px 0 0;
+  color: var(--fb-v2-chat-muted);
+  font-size: 14px;
+  line-height: 17px;
+}
+
+.fb-v2-chat-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-left: auto;
+}
+
+.fb-v2-chat-presence {
+  margin: 0;
+  color: var(--fb-v2-chat-text);
+  font-size: 13px;
+  line-height: 16px;
+}
+
+.fb-v2-chat-bell {
+  margin-left: 28px;
+}
+
+.fb-v2-chat-skip {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.fb-v2-chat-skip:focus {
+  position: static;
+  width: auto;
+  height: auto;
+  margin: 8px 12px 0;
+  padding: 8px 12px;
+  overflow: visible;
+  clip: auto;
+  border-radius: 6px;
+  background: var(--fb-v2-chat-bubble-self);
+  color: var(--fb-v2-chat-on-bubble);
+  font-size: 13px;
+  white-space: normal;
+}
+
+.fb-v2-chat-thread {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  margin-top: 8px;
+  padding: 8px 22px 12px 12px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-color: var(--fb-v2-chat-scroll-thumb) var(--fb-v2-chat-scroll-track);
+  scrollbar-width: thin;
+}
+
+.fb-v2-chat-thread::-webkit-scrollbar {
+  width: 7px;
+}
+
+.fb-v2-chat-thread::-webkit-scrollbar-track {
+  border-radius: 5px;
+  background: var(--fb-v2-chat-scroll-track);
+}
+
+.fb-v2-chat-thread::-webkit-scrollbar-thumb {
+  border-radius: 5px;
+  background: var(--fb-v2-chat-scroll-thumb);
+}
+
+.fb-v2-chat-log {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fb-v2-chat-log > li,
+.fb-v2-chat-message-mine,
+.fb-v2-chat-message-peer {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.fb-v2-chat-latest {
+  scroll-initial-target: nearest;
+}
+
+.fb-v2-chat-meta {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+
+.fb-v2-chat-message-mine .fb-v2-chat-meta {
+  justify-content: flex-end;
+}
+
+.fb-v2-chat-meta-label {
+  margin: 0;
+  color: var(--fb-v2-chat-text);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 17px;
+}
+
+.fb-v2-chat-avatar {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.fb-v2-chat-initials {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--fb-v2-chat-on-avatar);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  pointer-events: none;
+}
+
+.fb-v2-chat-online {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+}
+
+.fb-v2-chat-bubble {
+  margin: 0;
+  min-height: 60px;
+  max-width: 100%;
+  padding: 8px 26px 12px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 21px;
+  white-space: pre-wrap;
+  text-wrap: pretty;
+  overflow-wrap: break-word;
+}
+
+.fb-v2-chat-message-peer .fb-v2-chat-bubble {
+  margin-right: 11%;
+  border: 1px solid var(--fb-v2-chat-bubble-peer-border);
+  background-color: var(--fb-v2-chat-bubble-peer);
+  color: var(--fb-v2-chat-peer-text);
+}
+
+.fb-v2-chat-message-mine .fb-v2-chat-bubble {
+  margin-left: 12%;
+  border: 1px solid var(--fb-v2-chat-bubble-self-border);
+  background-color: var(--fb-v2-chat-bubble-self);
+  color: var(--fb-v2-chat-on-bubble);
+}
+
+.fb-v2-chat-empty {
+  margin: 24px 0;
+  color: var(--fb-v2-chat-muted);
+  font-size: 13px;
+}
+
+.fb-v2-chat-empty:focus {
+  outline: none;
+}
+
+.fb-v2-chat-composer {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 60px;
+  margin: 8px 1px 3px;
+  padding: 8px 8px 8px 22px;
+  border: 1px solid var(--fb-v2-chat-bar-border);
+  border-radius: 8px;
+  background-color: var(--fb-v2-chat-bar);
+}
+
+.fb-v2-chat-composer textarea {
+  display: block;
+  max-height: 8.5rem;
+  padding: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  resize: none;
+  font-size: 14px;
+  line-height: 21px;
+}
+
+.fb-v2-chat-attach {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  min-height: 24px;
+  cursor: pointer;
+}
+
+.fb-v2-chat-attach input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.fb-v2-chat-send:disabled {
+  opacity: 1;
+  cursor: default;
+}
+
+.fb-v2-chat-tool img,
+.fb-v2-chat-send img,
+.fb-v2-chat-attach img,
+.fb-v2-chat-search img,
+.fb-v2-chat-avatar > img {
+  display: block;
+}
+
+.dark .fb-v2-chat-search,
+html:not(.light):not(.dark) .fb-v2-chat-search {
+  border: 0;
+  background-image: url("/v2/chat/search-field.svg");
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 100% 100%;
+}
+
+.dark .fb-v2-chat-header,
+html:not(.light):not(.dark) .fb-v2-chat-header {
+  border: 0;
+  background-image: url("/v2/chat/header-bar.svg");
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 100% 100%;
+}
+
+.dark .fb-v2-chat-composer,
+html:not(.light):not(.dark) .fb-v2-chat-composer {
+  border: 0;
+  background-image: url("/v2/chat/composer-bar.svg");
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 100% 100%;
+}
+
+.dark .fb-v2-chat-message-peer .fb-v2-chat-bubble,
+html:not(.light):not(.dark) .fb-v2-chat-message-peer .fb-v2-chat-bubble {
+  border: 0;
+  background-image: url("/v2/chat/bubble-peer.svg");
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 100% 100%;
+}
+
+.dark .fb-v2-chat-message-mine .fb-v2-chat-bubble,
+html:not(.light):not(.dark) .fb-v2-chat-message-mine .fb-v2-chat-bubble {
+  border: 0;
+  background-image: url("/v2/chat/bubble-self.svg");
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 100% 100%;
+}
+
+@media (min-width: 1100px) {
+  .fb-v2-chat {
+    min-height: 0;
+  }
+}
+
+@media (max-width: 720px) {
+  .fb-v2-chat-toolbar {
+    flex-wrap: wrap;
+    padding: 8px;
+  }
+
+  .fb-v2-chat-search {
+    width: 100%;
+    min-width: 0;
+    margin-left: 0;
+  }
+
+  .fb-v2-chat-header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .fb-v2-chat-header-actions {
+    margin-left: 0;
+  }
+
+  .fb-v2-chat-message-mine .fb-v2-chat-bubble,
+  .fb-v2-chat-message-peer .fb-v2-chat-bubble {
+    margin-right: 0;
+    margin-left: 0;
+  }
+}
+
+@media (forced-colors: active) {
+  .fb-v2-chat-tool:focus-visible,
+  .fb-v2-chat-icon-btn:focus-visible,
+  .fb-v2-chat-send:focus-visible,
+  .fb-v2-chat-attach:focus-within,
+  .fb-v2-chat-search:focus-within,
+  .fb-v2-chat-composer:focus-within,
+  .fb-v2-chat-thread:focus-visible,
+  .fb-v2-chat-skip:focus {
+    outline: 2px solid CanvasText;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fb-v2-chat-thread {
+    scroll-behavior: auto;
+  }
+}
+
+.fb-v2-chat-print:modal {
+  overscroll-behavior: contain;
+}
+
+.fb-v2-chat-print::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background: var(--fb-v2-overlay);
+}
+
+/* ─── Flo-Chat add-people dialog ─── */
+.fb-v2-chat-people:modal {
+  overscroll-behavior: contain;
+}
+
+.fb-v2-chat-people::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background: var(--fb-v2-overlay);
+}
+
+.fb-v2-chat-people[open] {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(481px, calc(100vw - 2rem));
+  max-height: min(625px, calc(100vh - 2rem));
+  margin: auto;
+  padding: 18px 24px 16px;
+  overflow: auto;
+  border: 1px solid var(--fb-v2-chat-bar-border);
+  border-radius: 12px;
+  background-color: var(--fb-v2-chat-people-panel);
+  color: var(--fb-v2-chat-text);
+}
+
+.fb-v2-chat-people-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.fb-v2-chat-people-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 24px;
+}
+
+.fb-v2-chat-people-intro {
+  margin: 6px 0 0;
+  color: var(--fb-v2-chat-muted);
+  font-size: 13px;
+  line-height: 16px;
+}
+
+.fb-v2-chat-people-close,
+.fb-v2-chat-people-chip button,
+.fb-v2-chat-people-cancel,
+.fb-v2-chat-people-start,
+.fb-v2-chat-people-toggle button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.fb-v2-chat-people-close {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  margin-top: 2px;
+}
+
+.fb-v2-chat-people-close:focus-visible,
+.fb-v2-chat-people-chip button:focus-visible,
+.fb-v2-chat-people-cancel:focus-visible,
+.fb-v2-chat-people-start:focus-visible,
+.fb-v2-chat-people-toggle button:focus-visible,
+.fb-v2-chat-people-row:has(input:focus-visible),
+.fb-v2-chat-people-search:focus-within {
+  outline: 2px solid var(--fb-v2-chat-focus);
+  outline-offset: 2px;
+}
+
+.fb-v2-chat-people-search input:focus {
+  outline: none;
+}
+
+.fb-v2-chat-people-rule {
+  height: 1px;
+  background: url("/v2/chat/people/divider.svg") center / 100% 1px no-repeat;
+}
+
+.fb-v2-chat-people-toggle {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  min-height: 38.4331px;
+  padding: 2px;
+  border: 1px solid var(--fb-v2-chat-bar-border);
+  border-radius: 8px;
+  background-color: var(--fb-v2-chat-people-track);
+}
+
+.fb-v2-chat-people-toggle button {
+  min-height: 33.2738px;
+  border-radius: 6px;
+  color: var(--fb-v2-chat-muted);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 16px;
+}
+
+.fb-v2-chat-people-toggle button[aria-checked="true"] {
+  color: var(--fb-v2-chat-on-bubble);
+  font-weight: 700;
+  background-color: var(--fb-v2-chat-focus);
+}
+
+.fb-v2-chat-people-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fb-v2-chat-people-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32.1942px;
+  padding: 0 10px 0 14px;
+  border: 1px solid var(--fb-v2-chat-bubble-self-border);
+  border-radius: 999px;
+  background-color: var(--fb-v2-chat-bubble-self);
+  color: var(--fb-v2-chat-on-bubble);
+  font-size: 13px;
+  line-height: 16px;
+}
+
+.fb-v2-chat-people-chip button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+}
+
+.fb-v2-chat-people-search {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 40.5127px;
+  padding: 0 14px;
+  border: 1px solid var(--fb-v2-chat-bar-border);
+  border-radius: 8px;
+  background-color: var(--fb-v2-chat-people-track);
+}
+
+.fb-v2-chat-people-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--fb-v2-chat-text);
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 18px;
+}
+
+.fb-v2-chat-people-search input::placeholder {
+  color: var(--fb-v2-chat-muted);
+  opacity: 1;
+}
+
+.fb-v2-chat-people-search-icon {
+  position: relative;
+  display: block;
+  flex: 0 0 15px;
+  width: 15px;
+  height: 15px;
+}
+
+.fb-v2-chat-people-search-handle {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+}
+
+.fb-v2-chat-people-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fb-v2-chat-people-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44.6719px;
+  padding: 4px 12px;
+  border: 1px solid var(--fb-v2-chat-bar-border);
+  border-radius: 8px;
+  background-color: var(--fb-v2-chat-bar);
+  cursor: pointer;
+}
+
+.fb-v2-chat-people-row input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+}
+
+.fb-v2-chat-people-row.is-selected {
+  border-color: var(--fb-v2-chat-bar-border);
+  background-color: var(--fb-v2-chat-bubble-self);
+}
+
+.fb-v2-chat-people-avatar {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.fb-v2-chat-people-initials {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--fb-v2-chat-on-avatar);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  pointer-events: none;
+}
+
+.fb-v2-chat-people-online {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+}
+
+.fb-v2-chat-people-id {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+
+.fb-v2-chat-people-name {
+  color: var(--fb-v2-chat-text);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 17px;
+}
+
+.fb-v2-chat-people-row.is-selected .fb-v2-chat-people-name {
+  color: var(--fb-v2-chat-on-bubble);
+}
+
+.fb-v2-chat-people-handle {
+  color: var(--fb-v2-chat-muted);
+  font-size: 12px;
+  line-height: 15px;
+}
+
+.fb-v2-chat-people-box {
+  position: relative;
+  flex-shrink: 0;
+  width: 19.4px;
+  height: 20.1165px;
+}
+
+.fb-v2-chat-people-tick {
+  position: absolute;
+  top: 4.9px;
+  left: 3.2px;
+}
+
+.fb-v2-chat-people-empty {
+  margin: 8px 0;
+  color: var(--fb-v2-chat-muted);
+  font-size: 13px;
+}
+
+.fb-v2-chat-people-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.fb-v2-chat-people-cancel,
+.fb-v2-chat-people-start {
+  min-height: 41.5923px;
+  border-radius: 8px;
+  color: var(--fb-v2-chat-on-bubble);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 18px;
+}
+
+.fb-v2-chat-people-cancel {
+  min-width: 121px;
+  border: 1px solid var(--fb-v2-chat-bar-border);
+  background-color: var(--fb-v2-chat-bar);
+  color: var(--fb-v2-chat-text);
+}
+
+.fb-v2-chat-people-start {
+  min-width: 200px;
+  background-color: var(--fb-v2-chat-focus);
+}
+
+.fb-v2-chat-people-start:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.dark .fb-v2-chat-people[open],
+html:not(.light):not(.dark) .fb-v2-chat-people[open] {
+  border: 0;
+  background-image: url("/v2/chat/people/panel.svg");
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+}
+
+.dark .fb-v2-chat-people-toggle,
+html:not(.light):not(.dark) .fb-v2-chat-people-toggle,
+.dark .fb-v2-chat-people-search,
+html:not(.light):not(.dark) .fb-v2-chat-people-search,
+.dark .fb-v2-chat-people-row,
+html:not(.light):not(.dark) .fb-v2-chat-people-row,
+.dark .fb-v2-chat-people-cancel,
+html:not(.light):not(.dark) .fb-v2-chat-people-cancel {
+  border: 0;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 100% 100%;
+}
+
+.dark .fb-v2-chat-people-toggle,
+html:not(.light):not(.dark) .fb-v2-chat-people-toggle {
+  background-image: url("/v2/chat/people/toggle-track.svg");
+}
+
+.dark .fb-v2-chat-people-toggle button[aria-checked="true"],
+html:not(.light):not(.dark) .fb-v2-chat-people-toggle button[aria-checked="true"] {
+  background-color: transparent;
+  background-image: url("/v2/chat/people/toggle-selected.svg");
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 100% 100%;
+}
+
+.dark .fb-v2-chat-people-chip,
+html:not(.light):not(.dark) .fb-v2-chat-people-chip {
+  border: 0;
+  background-color: transparent;
+  background-image: url("/v2/chat/people/chip.svg");
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 100% 100%;
+}
+
+.dark .fb-v2-chat-people-search,
+html:not(.light):not(.dark) .fb-v2-chat-people-search {
+  background-image: url("/v2/chat/people/search-field.svg");
+}
+
+.dark .fb-v2-chat-people-row,
+html:not(.light):not(.dark) .fb-v2-chat-people-row {
+  background-image: url("/v2/chat/people/row-idle.svg");
+}
+
+.dark .fb-v2-chat-people-row.is-selected,
+html:not(.light):not(.dark) .fb-v2-chat-people-row.is-selected {
+  background-image: url("/v2/chat/people/row-selected.svg");
+}
+
+.dark .fb-v2-chat-people-cancel,
+html:not(.light):not(.dark) .fb-v2-chat-people-cancel {
+  background-image: url("/v2/chat/people/button-cancel.svg");
+  color: var(--fb-v2-chat-on-bubble);
+}
+
+.dark .fb-v2-chat-people-start,
+html:not(.light):not(.dark) .fb-v2-chat-people-start {
+  background-color: transparent;
+  background-image: url("/v2/chat/people/button-start.svg");
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 100% 100%;
+}
+
+@media (forced-colors: active) {
+  .fb-v2-chat-people-close:focus-visible,
+  .fb-v2-chat-people-chip button:focus-visible,
+  .fb-v2-chat-people-cancel:focus-visible,
+  .fb-v2-chat-people-start:focus-visible,
+  .fb-v2-chat-people-toggle button:focus-visible,
+  .fb-v2-chat-people-row:has(input:focus-visible),
+  .fb-v2-chat-people-search:focus-within {
+    outline: 2px solid CanvasText;
+  }
+}
+
+/* ─── Flo-Chat print dialog ─── */
+.fb-v2-chat-print[open] {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: min(481px, calc(100vw - 2rem));
+  max-height: min(545px, calc(100vh - 2rem));
+  margin: auto;
+  padding: 18px 24px 16px;
+  overflow: auto;
+  border: 1px solid var(--fb-v2-chat-bar-border);
+  border-radius: 12px;
+  background-color: var(--fb-v2-chat-people-panel);
+  color: var(--fb-v2-chat-text);
+}
+
+.fb-v2-chat-print-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.fb-v2-chat-print-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 24px;
+}
+
+.fb-v2-chat-print-intro {
+  margin: 6px 0 0;
+  color: var(--fb-v2-chat-muted);
+  font-size: 13px;
+  line-height: 16px;
+}
+
+.fb-v2-chat-print-close,
+.fb-v2-chat-print-cancel,
+.fb-v2-chat-print-go {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.fb-v2-chat-print-close {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  margin-top: 2px;
+}
+
+.fb-v2-chat-print-close:focus-visible,
+.fb-v2-chat-print-cancel:focus-visible,
+.fb-v2-chat-print-go:focus-visible,
+.fb-v2-chat-print-select:focus-within,
+.fb-v2-chat-print-choice:has(input:focus-visible) {
+  outline: 2px solid var(--fb-v2-chat-focus);
+  outline-offset: 2px;
+}
+
+.fb-v2-chat-print-select select:focus {
+  outline: none;
+}
+
+.fb-v2-chat-print-rule {
+  height: 1px;
+  background: url("/v2/chat/print/divider.svg") center / 100% 1px no-repeat;
+}
+
+.fb-v2-chat-print-field,
+.fb-v2-chat-print-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.fb-v2-chat-print-label,
+.fb-v2-chat-print-group legend {
+  padding: 0;
+  color: var(--fb-v2-chat-muted);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 16px;
+}
+
+.fb-v2-chat-print-select {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 40.7419px;
+  border: 1px solid var(--fb-v2-chat-bar-border);
+  border-radius: 8px;
+  background-color: var(--fb-v2-chat-people-track);
+}
+
+.fb-v2-chat-print-select select {
+  width: 100%;
+  height: 100%;
+  padding: 0 36px 0 16px;
+  border: 0;
+  appearance: none;
+  background: transparent;
+  color: var(--fb-v2-chat-text);
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 18px;
+}
+
+.fb-v2-chat-print-select select option {
+  background: var(--fb-v2-chat-people-track);
+  color: var(--fb-v2-chat-text);
+}
+
+.fb-v2-chat-print-chevron {
+  position: absolute;
+  right: 14px;
+  pointer-events: none;
+}
+
+.fb-v2-chat-print-dates,
+.fb-v2-chat-print-options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 19px;
+}
+
+.fb-v2-chat-print-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.fb-v2-chat-print-choice {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 22px;
+  color: var(--fb-v2-chat-text);
+  font-size: 14px;
+  line-height: 18px;
+  cursor: pointer;
+}
+
+.fb-v2-chat-print-choice input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+}
+
+.fb-v2-chat-print-mark {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 19.4px;
+  height: 20.2251px;
+}
+
+.fb-v2-chat-print-tick {
+  position: absolute;
+  top: 4.9px;
+  left: 3.2px;
+}
+
+.fb-v2-chat-print-dot {
+  position: absolute;
+  top: 6.45px;
+  left: 6.2px;
+}
+
+.fb-v2-chat-print-summary {
+  display: flex;
+  align-items: center;
+  min-height: 42.8335px;
+  margin: 0;
+  padding: 0 16px;
+  border: 1px solid var(--fb-v2-chat-bar-border);
+  border-radius: 8px;
+  background-color: var(--fb-v2-chat-people-track);
+  color: var(--fb-v2-chat-muted);
+  font-size: 13px;
+  line-height: 16px;
+}
+
+.fb-v2-chat-print-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.fb-v2-chat-print-cancel,
+.fb-v2-chat-print-go {
+  min-height: 41.8335px;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 18px;
+}
+
+.fb-v2-chat-print-cancel {
+  min-width: 121px;
+  border: 1px solid var(--fb-v2-chat-bar-border);
+  background-color: var(--fb-v2-chat-bar);
+  color: var(--fb-v2-chat-text);
+}
+
+.fb-v2-chat-print-go {
+  min-width: 160px;
+  background-color: var(--fb-v2-chat-focus);
+  color: var(--fb-v2-chat-on-bubble);
+}
+
+.dark .fb-v2-chat-print[open],
+html:not(.light):not(.dark) .fb-v2-chat-print[open] {
+  border: 0;
+  background-image: url("/v2/chat/print/panel.svg");
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+}
+
+.dark .fb-v2-chat-print-select,
+html:not(.light):not(.dark) .fb-v2-chat-print-select,
+.dark .fb-v2-chat-print-summary,
+html:not(.light):not(.dark) .fb-v2-chat-print-summary,
+.dark .fb-v2-chat-print-cancel,
+html:not(.light):not(.dark) .fb-v2-chat-print-cancel {
+  border: 0;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 100% 100%;
+}
+
+.dark .fb-v2-chat-print-select,
+html:not(.light):not(.dark) .fb-v2-chat-print-select {
+  background-image: url("/v2/chat/print/field.svg");
+}
+
+.dark .fb-v2-chat-print-select.is-date,
+html:not(.light):not(.dark) .fb-v2-chat-print-select.is-date {
+  background-image: url("/v2/chat/print/date-field.svg");
+}
+
+.dark .fb-v2-chat-print-summary,
+html:not(.light):not(.dark) .fb-v2-chat-print-summary {
+  background-image: url("/v2/chat/print/summary.svg");
+}
+
+.dark .fb-v2-chat-print-cancel,
+html:not(.light):not(.dark) .fb-v2-chat-print-cancel {
+  background-image: url("/v2/chat/print/button-cancel.svg");
+  color: var(--fb-v2-chat-on-bubble);
+}
+
+.dark .fb-v2-chat-print-go,
+html:not(.light):not(.dark) .fb-v2-chat-print-go {
+  background-color: transparent;
+  background-image: url("/v2/chat/print/button-print.svg");
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 100% 100%;
+}
+
+@media (forced-colors: active) {
+  .fb-v2-chat-print-close:focus-visible,
+  .fb-v2-chat-print-cancel:focus-visible,
+  .fb-v2-chat-print-go:focus-visible,
+  .fb-v2-chat-print-select:focus-within,
+  .fb-v2-chat-print-choice:has(input:focus-visible) {
+    outline: 2px solid CanvasText;
+  }
 }
