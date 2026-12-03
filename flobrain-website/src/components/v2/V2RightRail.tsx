@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { ShellImage } from "./ShellImage";
 import { LeadershipRightSidebar } from "./sidebars/LeadershipRightSidebar";
 
 const TILE = { src: "/v2/shell/buddy-intern.svg", width: 25.7812, height: 27.7241 } as const;
@@ -40,7 +41,7 @@ export function V2RightRail() {
           aria-label={expanded ? "Collapse AI buddies" : "Expand AI buddies"}
           onClick={() => setExpanded((value) => !value)}
         >
-          <img src="/v2/shell/rail-toggle.svg" width={22.875} height={24} alt="" />
+          <ShellImage src="/v2/shell/rail-toggle.svg" width={22.875} height={24} />
         </button>
       </div>
 
@@ -59,13 +60,12 @@ export function V2RightRail() {
                 aria-label={buddy.label}
               >
                 <span className="fb-v2-buddy-tile">
-                  <img src={TILE.src} width={TILE.width} height={TILE.height} alt="" />
-                  <img
+                  <ShellImage src={TILE.src} width={TILE.width} height={TILE.height} />
+                  <ShellImage
                     className="fb-v2-buddy-glyph fb-v2-icon"
                     src={buddy.src}
                     width={buddy.width}
                     height={buddy.height}
-                    alt=""
                   />
                 </span>
               </button>

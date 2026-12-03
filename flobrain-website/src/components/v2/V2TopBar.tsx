@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { ShellImage } from "./ShellImage";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { getAccessToken } from "@/contexts/AuthContext";
 import { api } from "@/lib/api";
@@ -105,26 +106,24 @@ export function V2TopBar() {
         className="fb-v2-portal-search"
         onSubmit={(event) => event.preventDefault()}
       >
-        <img
+        <ShellImage
           className="fb-v2-portal-search-field"
           src="/v2/shell/search-field.svg"
           width={617.74}
           height={41}
-          alt=""
+          style={{ width: "calc(100% + 1px)", height: 41 }}
         />
-        <img
+        <ShellImage
           className="fb-v2-portal-search-icon"
           src="/v2/shell/search-icon.svg"
           width={14.8159}
           height={13.6}
-          alt=""
         />
-        <img
+        <ShellImage
           className="fb-v2-portal-search-handle"
           src="/v2/shell/search-handle.svg"
           width={7.10662}
           height={6.60001}
-          alt=""
         />
         <input
           type="text"
@@ -143,23 +142,22 @@ export function V2TopBar() {
           aria-pressed={timer.running}
           onClick={timer.start}
         >
-          <img className="fb-v2-timer-bg" src="/v2/shell/timer-play-bg.svg" width={35.2423} height={30} alt="" />
-          <img className="fb-v2-timer-play-glyph" src="/v2/shell/timer-play.svg" width={10.9119} height={17} alt="" />
+          <ShellImage className="fb-v2-timer-bg" src="/v2/shell/timer-play-bg.svg" width={35.2423} height={30} />
+          <ShellImage className="fb-v2-timer-play-glyph" src="/v2/shell/timer-play.svg" width={10.9119} height={17} />
         </button>
         <button type="button" className="fb-v2-timer-btn fb-v2-timer-btn-pause" aria-label="Pause timer" onClick={timer.pause}>
-          <img className="fb-v2-timer-bg" src="/v2/shell/timer-btn-bg.svg" width={36.2423} height={31} alt="" />
-          <img className="fb-v2-timer-pause-bar fb-v2-icon" src="/v2/shell/timer-pause.svg" width={4.40529} height={16} alt="" />
-          <img
+          <ShellImage className="fb-v2-timer-bg" src="/v2/shell/timer-btn-bg.svg" width={36.2423} height={31} />
+          <ShellImage className="fb-v2-timer-pause-bar fb-v2-icon" src="/v2/shell/timer-pause.svg" width={4.40529} height={16} />
+          <ShellImage
             className="fb-v2-timer-pause-bar fb-v2-timer-pause-bar-2 fb-v2-icon"
             src="/v2/shell/timer-pause.svg"
             width={4.40529}
             height={16}
-            alt=""
           />
         </button>
         <button type="button" className="fb-v2-timer-btn fb-v2-timer-btn-stop" aria-label="Stop timer" onClick={timer.stop}>
-          <img className="fb-v2-timer-bg" src="/v2/shell/timer-btn-bg.svg" width={36.2423} height={31} alt="" />
-          <img className="fb-v2-timer-stop-glyph fb-v2-icon" src="/v2/shell/timer-stop.svg" width={13.2159} height={16} alt="" />
+          <ShellImage className="fb-v2-timer-bg" src="/v2/shell/timer-btn-bg.svg" width={36.2423} height={31} />
+          <ShellImage className="fb-v2-timer-stop-glyph fb-v2-icon" src="/v2/shell/timer-stop.svg" width={13.2159} height={16} />
         </button>
         <span className="fb-v2-timer-display" role="timer" aria-live="off">
           {formatElapsed(timer.elapsed)}

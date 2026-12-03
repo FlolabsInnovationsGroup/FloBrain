@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { ShellImage } from "./ShellImage";
 import { SIDEBAR_NAV_ITEMS, isSidebarNavActive } from "./navigation";
 
 type V2SidebarProps = {
@@ -50,19 +51,18 @@ export function V2Sidebar({ currentPath, onNavigate }: V2SidebarProps) {
         <p className="fb-v2-sidebar-heading">TOOLS</p>
         <div className="fb-v2-sidebar-tool-split">
           <div className="fb-v2-sidebar-tool-col">
-            <img
+            <ShellImage
               className="fb-v2-icon"
               src="/v2/shell/tools-icons.svg"
               width={20}
               height={82}
-              alt=""
             />
           </div>
           <div className="fb-v2-sidebar-tool-col" />
         </div>
         <div className="fb-v2-sidebar-footer">
           <Link href="/contact" className="fb-v2-sidebar-icon-link" aria-label="Help" title="Help">
-            <img className="fb-v2-icon" src="/v2/shell/help.svg" width={24} height={24} alt="" />
+            <ShellImage className="fb-v2-icon" src="/v2/shell/help.svg" width={24} height={24} />
           </Link>
           <Link
             href="/settings"
@@ -70,13 +70,7 @@ export function V2Sidebar({ currentPath, onNavigate }: V2SidebarProps) {
             aria-label="Settings"
             title="Settings"
           >
-            <img
-              className="fb-v2-icon"
-              src="/v2/shell/settings.svg"
-              width={24}
-              height={24}
-              alt=""
-            />
+            <ShellImage className="fb-v2-icon" src="/v2/shell/settings.svg" width={24} height={24} />
           </Link>
         </div>
       </div>
