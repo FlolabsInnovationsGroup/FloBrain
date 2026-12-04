@@ -100,7 +100,7 @@ describe("useChatSession", () => {
 
     await waitFor(() => expect(push).toHaveBeenCalledWith("/chats/7"));
     expect(createChat).toHaveBeenCalledWith("Plan my week");
-    expect(sendChatMessage).toHaveBeenCalledWith(7, "Plan my week");
+    expect(sendChatMessage).toHaveBeenCalledWith(7, "Plan my week", expect.any(AbortSignal));
   });
 
   it("keeps the text after a failed send and retries without a second chat", async () => {
@@ -117,6 +117,57 @@ describe("useChatSession", () => {
     act(() => result.current.retry());
     await waitFor(() => expect(push).toHaveBeenCalledWith("/chats/7"));
     expect(createChat).toHaveBeenCalledTimes(1);
+  });
+
+  it("hands back a failed prompt for editing and clears the error", async () => {
+    vi.mocked(fetchChat).mockResolvedValue({ ...reply, messages: [] } as never);
+    vi.mocked(sendChatMessage).mockRejectedValue(httpError(500));
+    const { result } = renderHook(() => useChatSession(7), { wrapper });
+
+    act(() => result.current.send("Plan my week"));
+    await waitFor(() => expect(result.current.sendError).not.toBeNull());
+
+    let text: string | null | undefined;
+    act(() => {
+      text = result.current.takeFailedPrompt?.();
+    });
+    expect(text).toBe("Plan my week");
+    await waitFor(() => expect(result.current.sendError).toBeNull());
+    expect(result.current.messages).toHaveLength(0);
+  });
+
+  it("stops waiting for a reply, aborts the request and hands the prompt back", async () => {
+    vi.mocked(fetchChat).mockResolvedValue({ ...reply, messages: [] } as never);
+    let signal: AbortSignal | undefined;
+    vi.mocked(sendChatMessage).mockImplementation(
+      (_id, _text, s) =>
+        new Promise((_resolve, reject) => {
+          signal = s;
+          s?.addEventListener("abort", () => reject(new Error("canceled")));
+        })
+    );
+    const { result } = renderHook(() => useChatSession(7), { wrapper });
+
+    act(() => result.current.send("Plan my week"));
+    await waitFor(() => expect(signal).toBeDefined());
+    expect(result.current.pending).toBe(true);
+
+    let text: string | null | undefined;
+    act(() => {
+      text = result.current.stop?.();
+    });
+    expect(text).toBe("Plan my week");
+    expect(signal?.aborted).toBe(true);
+    await waitFor(() => expect(result.current.pending).toBe(false));
+    expect(result.current.sendError).toBeNull();
+    expect(result.current.messages).toHaveLength(0);
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("has nothing to stop or edit when idle", () => {
+    const { result } = renderHook(() => useChatSession(), { wrapper });
+    expect(result.current.stop?.()).toBeNull();
+    expect(result.current.takeFailedPrompt?.()).toBeNull();
   });
 
   it("loads a saved chat and its title", async () => {

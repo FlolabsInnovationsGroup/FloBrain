@@ -216,12 +216,14 @@ export async function createChat(title: string): Promise<BrainChatDetailApi> {
 
 export async function sendChatMessage(
   id: string | number,
-  text: string
+  text: string,
+  signal?: AbortSignal
 ): Promise<BrainChatDetailApi> {
-  const r = await apiClient.post<BrainChatDetailApi>(`/api/brain/chats/${id}/send/`, {
-    text,
-    image: "",
-  });
+  const r = await apiClient.post<BrainChatDetailApi>(
+    `/api/brain/chats/${id}/send/`,
+    { text, image: "" },
+    { signal }
+  );
   return r.data;
 }
 
