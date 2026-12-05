@@ -3,6 +3,7 @@
 import { useId, useState, type FormEvent, type KeyboardEvent } from "react";
 import { ArrowUp, Mic, Paperclip, Square } from "lucide-react";
 import { mockModelOptions } from "./mockChats";
+import { ModelPicker } from "./ModelPicker";
 
 export type ComposerSubmission =
   | { kind: "text"; text: string; model: string }
@@ -14,6 +15,11 @@ type ChatComposerProps = {
   /** Pre-fills the text box, for example from a quick prompt. */
   initialValue?: string;
   disabled?: boolean;
+  /** Focus the text box on mount, for example after "Edit prompt". */
+  autoFocus?: boolean;
+  /** True while FloBrain is answering. With `onStop`, Stop replaces Send. */
+  busy?: boolean;
+  onStop?: () => void;
   /** When a document is attached the send button stays on, so an empty send can warn. */
   hasAttachment?: boolean;
   onSend: (submission: ComposerSubmission) => void;
@@ -27,6 +33,9 @@ export function ChatComposer({
   label = "Message FloBrain",
   initialValue = "",
   disabled = false,
+  autoFocus = false,
+  busy = false,
+  onStop,
   hasAttachment = false,
   onSend,
   onAttach,
@@ -36,7 +45,7 @@ export function ChatComposer({
   const [model, setModel] = useState(mockModelOptions[0].value);
   const [recording, setRecording] = useState(false);
   const inputId = useId();
-  const modelId = useId();
+  const showStop = busy && onStop !== undefined;
 
   const trimmed = text.trim();
   const canSend = !disabled && (recording || trimmed.length > 0 || hasAttachment);
@@ -88,53 +97,61 @@ export function ChatComposer({
               placeholder={placeholder}
               value={text}
               disabled={disabled}
+              // The box takes focus only after the user chose "Edit prompt" or Stop.
+              autoFocus={autoFocus}
               onChange={(event) => setText(event.target.value)}
               onKeyDown={handleKeyDown}
             />
           </>
         )}
         <div className="fb-v2-chat-composer-row">
-          <button
-            type="button"
-            className="fb-v2-chat-tool"
-            onClick={onAttach}
-            disabled={recording || disabled}
-          >
-            <Paperclip size={16} strokeWidth={1.75} aria-hidden="true" />
-            Attach
-          </button>
-          <button
-            type="button"
-            className="fb-v2-chat-tool"
-            aria-pressed={recording}
-            aria-label={recording ? "Stop recording" : "Record a voice prompt"}
-            onClick={() => setRecording((value) => !value)}
-            disabled={disabled}
-          >
-            {recording ? (
-              <Square size={16} strokeWidth={1.75} aria-hidden="true" />
-            ) : (
-              <Mic size={16} strokeWidth={1.75} aria-hidden="true" />
-            )}
-          </button>
-          <label htmlFor={modelId} className="sr-only">
-            Model
-          </label>
-          <select
-            id={modelId}
-            className="fb-v2-chat-model"
+          {showStop ? null : (
+            <>
+              <button
+                type="button"
+                className="fb-v2-chat-tool"
+                onClick={onAttach}
+                disabled={recording || disabled}
+              >
+                <Paperclip size={16} strokeWidth={1.75} aria-hidden="true" />
+                Attach
+              </button>
+              <button
+                type="button"
+                className="fb-v2-chat-tool"
+                aria-pressed={recording}
+                aria-label={recording ? "Stop recording" : "Record a voice prompt"}
+                onClick={() => setRecording((value) => !value)}
+                disabled={disabled}
+              >
+                {recording ? (
+                  <Square size={16} strokeWidth={1.75} aria-hidden="true" />
+                ) : (
+                  <Mic size={16} strokeWidth={1.75} aria-hidden="true" />
+                )}
+              </button>
+            </>
+          )}
+          <ModelPicker
+            options={mockModelOptions}
             value={model}
-            onChange={(event) => setModel(event.target.value)}
-          >
-            {mockModelOptions.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-          <button type="submit" className="fb-v2-chat-send" aria-label="Send" disabled={!canSend}>
-            <ArrowUp size={16} strokeWidth={2} aria-hidden="true" />
-          </button>
+            disabled={showStop}
+            onChange={setModel}
+          />
+          {showStop ? (
+            <button
+              type="button"
+              className="fb-v2-chat-stop"
+              aria-label="Stop generating"
+              onClick={onStop}
+            >
+              <Square size={12} strokeWidth={0} fill="currentColor" aria-hidden="true" />
+            </button>
+          ) : (
+            <button type="submit" className="fb-v2-chat-send" aria-label="Send" disabled={!canSend}>
+              <ArrowUp size={16} strokeWidth={2} aria-hidden="true" />
+            </button>
+          )}
         </div>
       </form>
       <p className="fb-v2-chat-disclaimer">AI can make mistakes. Check important information.</p>

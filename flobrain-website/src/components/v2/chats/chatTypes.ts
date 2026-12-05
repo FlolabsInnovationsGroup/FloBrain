@@ -42,6 +42,8 @@ export type ChatConversation = ChatSummary & {
 export type ChatModelOption = {
   value: string;
   label: string;
+  /** Second line in the model list, for example where the model comes from. */
+  description?: string;
 };
 
 export type PromptCategory = "writing" | "ideas" | "planning" | "summarize";

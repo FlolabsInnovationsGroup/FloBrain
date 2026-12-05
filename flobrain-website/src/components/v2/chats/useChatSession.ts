@@ -23,6 +23,13 @@ export type ChatSessionState = {
   sendError: string | null;
   send: (text: string) => void;
   retry: () => void;
+  /**
+   * Stops waiting for the reply. Returns the prompt that was in flight so the
+   * composer can show it again, or null when nothing was pending.
+   */
+  stop?: () => string | null;
+  /** Clears a failed send and returns its prompt, for "Edit prompt". */
+  takeFailedPrompt?: () => string | null;
 };
 
 const TITLE_LENGTH = 60;
@@ -66,6 +73,7 @@ export function useChatSession(chatId?: number): ChatSessionState {
   const [pendingText, setPendingText] = useState<string | null>(null);
   // Reused on retry so a failed send after create doesn't make a second chat.
   const createdId = useRef<number | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
 
   const chatQuery = useQuery({
     queryKey: v2Keys.chat(chatId ?? "new"),
@@ -75,13 +83,17 @@ export function useChatSession(chatId?: number): ChatSessionState {
 
   const mutation = useMutation<BrainChatDetailApi, unknown, string>({
     mutationFn: async (text) => {
+      const controller = new AbortController();
+      abortRef.current = controller;
       let id = chatId ?? createdId.current;
       if (id == null) {
         const chat = await createChat(chatTitleFrom(text));
         id = chat.id;
         createdId.current = id;
       }
-      return sendChatMessage(id, text);
+      // Stop may have been pressed while the chat was being created.
+      controller.signal.throwIfAborted();
+      return sendChatMessage(id, text, controller.signal);
     },
     onMutate: (text) => setPendingText(text),
     onSuccess: (chat) => {
@@ -115,6 +127,27 @@ export function useChatSession(chatId?: number): ChatSessionState {
     send: (text) => mutation.mutate(text),
     retry: () => {
       if (pendingText) mutation.mutate(pendingText);
+    },
+    stop: () => {
+      if (!mutation.isPending) return null;
+      // This only stops the browser waiting. The API has no cancel call, so the
+      // server may still save an answer; refetch so the thread shows what it has.
+      abortRef.current?.abort();
+      const text = pendingText;
+      setPendingText(null);
+      mutation.reset();
+      const savedId = chatId ?? createdId.current;
+      if (savedId != null) {
+        void queryClient.invalidateQueries({ queryKey: v2Keys.chat(savedId) });
+      }
+      return text;
+    },
+    takeFailedPrompt: () => {
+      if (!mutation.isError) return null;
+      const text = pendingText;
+      setPendingText(null);
+      mutation.reset();
+      return text;
     },
   };
 }

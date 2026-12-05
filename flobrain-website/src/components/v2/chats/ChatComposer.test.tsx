@@ -49,8 +49,25 @@ describe("ChatComposer", () => {
   it("sends the chosen model", () => {
     const onSend = vi.fn();
     render(<ChatComposer onSend={onSend} initialValue="Plan my week" />);
-    fireEvent.change(screen.getByLabelText("Model"), { target: { value: "auto" } });
+    fireEvent.click(screen.getByRole("button", { name: "Model: Auto" }));
+    fireEvent.click(screen.getByRole("option", { name: "Auto" }));
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     expect(onSend).toHaveBeenCalledWith({ kind: "text", text: "Plan my week", model: "auto" });
+  });
+
+  it("swaps Send for Stop while FloBrain is answering", () => {
+    const onStop = vi.fn();
+    render(<ChatComposer onSend={vi.fn()} disabled busy onStop={onStop} />);
+    expect(screen.queryByRole("button", { name: "Send" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Attach" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Record a voice prompt" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Stop generating" }));
+    expect(onStop).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps Send when busy but there is nothing to stop", () => {
+    render(<ChatComposer onSend={vi.fn()} disabled busy />);
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Stop generating" })).not.toBeInTheDocument();
   });
 });
