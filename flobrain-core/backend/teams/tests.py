@@ -1,5 +1,9 @@
+
 from django.test import TestCase
+from rest_framework.test import APIClient
+
 from users.models import User
+from users.jwt_utils import make_access_token
 from teams.models import Team, TeamMember
 from teams.serializers import (
     TeamMemberSerializer,
@@ -90,7 +94,6 @@ class TeamSerializerTests(TestCase):
 
         self.assertEqual(membership.role, "lead")
 
-
     def test_team_add_member_serializer(self):
         new_user = User.objects.create(
             email="member@example.com",
@@ -133,3 +136,85 @@ class TeamSerializerTests(TestCase):
         )
 
         self.assertFalse(serializer.is_valid())
+
+
+class TeamDashboardViewTests(TestCase):
+
+    def setUp(self):
+        self.client = APIClient()
+
+        self.lead = User.objects.create(
+            email="dashboard-lead@example.com",
+            password_hash="test-password"
+        )
+
+        self.member = User.objects.create(
+            email="dashboard-member@example.com",
+            password_hash="test-password"
+        )
+
+        self.team = Team.objects.create(
+            name="Dashboard Test Team",
+            description="Team for dashboard tests",
+            created_by=self.lead
+        )
+
+        TeamMember.objects.create(
+            team=self.team,
+            user=self.lead,
+            role="lead"
+        )
+
+        TeamMember.objects.create(
+            team=self.team,
+            user=self.member,
+            role="member"
+        )
+
+    def authenticate(self, user):
+        token = make_access_token(str(user.id))
+        self.client.credentials(
+            HTTP_AUTHORIZATION=f"Bearer {token}"
+        )
+
+    def test_team_lead_can_access_dashboard(self):
+        self.authenticate(self.lead)
+
+        response = self.client.get(
+            f"/api/teams/{self.team.id}/dashboard/"
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        self.assertEqual(
+            response.data["team"]["name"],
+            "Dashboard Test Team"
+        )
+
+        self.assertIn("members", response.data)
+        self.assertIn("task_summary", response.data)
+        self.assertIn("project_summary", response.data)
+        self.assertIn("recent_activity", response.data)
+
+        self.assertEqual(
+            response.data["task_summary"]["total"],
+            0
+        )
+
+    def test_regular_member_cannot_access_dashboard(self):
+        self.authenticate(self.member)
+
+        response = self.client.get(
+            f"/api/teams/{self.team.id}/dashboard/"
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_unknown_team_returns_404(self):
+        self.authenticate(self.lead)
+
+        response = self.client.get(
+            "/api/teams/999999/dashboard/"
+        )
+
+        self.assertEqual(response.status_code, 404)

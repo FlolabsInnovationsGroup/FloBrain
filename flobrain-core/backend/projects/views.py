@@ -28,11 +28,44 @@ class ProjectListCreateView(APIView):
 
     def get(self, request):
         user = get_user_from_request(request)
+
         if not user:
-            return Response({"detail": "Authentication required."}, status=status.HTTP_401_UNAUTHORIZED)
+            return Response(
+                {"detail": "Authentication required."},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
 
         projects = _accessible_projects(user)
-        return Response(ProjectListSerializer(projects, many=True).data)
+
+        team_id = request.query_params.get("team")
+
+        if team_id:
+            try:
+                team_id = int(team_id)
+            except (ValueError, TypeError):
+                return Response(
+                    {"detail": "Invalid team ID."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            # Only return projects if the user belongs to that team.
+            is_member = TeamMember.objects.filter(
+                team_id=team_id,
+                user=user,
+            ).exists()
+
+            if not is_member:
+                return Response(
+                    {"detail": "You are not a member of this team."},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+
+            projects = projects.filter(team_id=team_id)
+
+        return Response(
+            ProjectListSerializer(projects, many=True).data
+        )
+
 
     def post(self, request):
         user = get_user_from_request(request)

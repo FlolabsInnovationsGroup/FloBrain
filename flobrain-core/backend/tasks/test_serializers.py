@@ -92,12 +92,15 @@ class TaskSerializerTests(TestCase):
 
         self.assertEqual(
             set(data.keys()),
-            {"id", "title", "status", "priority", "assigned_to", "due_date"},
+            {"id", "title", "status", "priority", "assigned_to", "due_date", "created_by_name", "project"},
         )
+        self.assertEqual(data["created_by_name"], self.owner.username)
+        self.assertEqual(data["created_by_name"], "owner")
         self.assertEqual(data["title"], "Ship serializers")
         self.assertEqual(data["status"], Task.STATUS_IN_PROGRESS)
         self.assertEqual(data["priority"], Task.PRIORITY_HIGH)
         self.assertEqual(data["due_date"], "2026-12-01")
+        self.assertIsNone(data["project"])  # Assuming no project is assigned
 
     def test_assigned_to_returns_id_and_name(self):
         data = TaskListSerializer(self.assigned_task).data

@@ -69,7 +69,11 @@ def create_personal_task(request):
         )
 
     board = get_personal_board(user)
-    serializer = TaskSerializer(data=request.data)
+
+    serializer = TaskSerializer(
+        data=request.data,
+        context={"board": board},
+    )
 
     if serializer.is_valid():
         task = serializer.save(
@@ -231,7 +235,10 @@ def create_team_task(request, team_id):
         defaults={"name": f"{team.name} Board"},
     )
 
-    serializer = TaskSerializer(data=request.data)
+    serializer = TaskSerializer(
+        data=request.data,
+        context={"board": board},
+    )
 
     if serializer.is_valid():
         task = serializer.save(
@@ -332,13 +339,14 @@ def accessible_tasks_for(user):
     personal = Q(board__board_type=Board.BOARD_TYPE_PERSONAL) & (
         Q(board__owner=user) | Q(created_by=user) | Q(assigned_to=user)
     )
+
     team = Q(
         board__board_type=Board.BOARD_TYPE_TEAM,
         board__team_id__in=member_team_ids,
     )
 
     return Task.objects.filter(personal | team).select_related(
-        "board", "assigned_to"
+        "board", "assigned_to", "project"
     )
 
 
@@ -362,8 +370,6 @@ def task_assign(request, task_id):
     if not user:
         return _unauthorized()
 
-    # 404 both when the task does not exist and when it is on a board
-    # the user cannot access, so task IDs are not leaked.
     task = get_object_or_404(accessible_tasks_for(user), id=task_id)
 
     if not _can_manage_assignment(user, task):
@@ -371,6 +377,7 @@ def task_assign(request, task_id):
             detail = "Only the task creator can change its assignment."
         else:
             detail = "Only a team lead can change task assignments."
+
         return Response(
             {"detail": detail},
             status=status.HTTP_403_FORBIDDEN,
@@ -382,6 +389,7 @@ def task_assign(request, task_id):
         return Response(AssignmentTaskSerializer(task).data)
 
     input_serializer = AssignTaskInputSerializer(data=request.data)
+
     if not input_serializer.is_valid():
         return Response(
             input_serializer.errors,
@@ -412,6 +420,7 @@ def task_assign(request, task_id):
 
     task.assigned_to = assignee
     task.save(update_fields=["assigned_to", "updated_at"])
+
     return Response(AssignmentTaskSerializer(task).data)
 
 
@@ -458,4 +467,54 @@ def task_by_id(request, task_id):
         return _unauthorized()
 
     task = get_object_or_404(accessible_tasks_for(user), id=task_id)
+
     return Response(TaskDetailSerializer(task).data)
+
+
+@api_view(["GET"])
+def tasks_list(request):
+    user = get_user_from_request(request)
+
+    if not user:
+        return _unauthorized()
+
+    team_id = request.query_params.get("team")
+
+    if not team_id:
+        return Response(
+            {"detail": "The team query parameter is required."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    try:
+        team_id = int(team_id)
+    except (ValueError, TypeError):
+        return Response(
+            {"detail": "Invalid team ID."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    team = Team.objects.filter(id=team_id).first()
+
+    if not team:
+        return Response(
+            {"detail": "Team not found."},
+            status=status.HTTP_404_NOT_FOUND,
+        )
+
+    is_member = TeamMember.objects.filter(
+        team=team,
+        user=user,
+    ).exists()
+
+    if not is_member:
+        return Response(
+            {"detail": "You are not a member of this team."},
+            status=status.HTTP_403_FORBIDDEN,
+        )
+
+    tasks = accessible_tasks_for(user).filter(
+        board__team=team,
+    ).order_by("-created_at")
+
+    return Response(TaskSerializer(tasks, many=True).data)
