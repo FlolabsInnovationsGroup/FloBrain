@@ -15,7 +15,7 @@ export function InternsHome() {
     queryFn: fetchInterns,
   });
 
-  const interns = data ?? [];
+  const interns = useMemo(() => data ?? [], [data]);
 
   const teams = useMemo(
     () => ["All", ...Array.from(new Set(interns.map((intern) => intern.team))).filter(Boolean)],
