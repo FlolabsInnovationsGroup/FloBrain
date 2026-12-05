@@ -83,6 +83,7 @@ INSTALLED_APPS = [
     "projects",
     "docs",
     "calendar_app",
+    "webchat",
     "chat",
     "time_tracking",
 ]

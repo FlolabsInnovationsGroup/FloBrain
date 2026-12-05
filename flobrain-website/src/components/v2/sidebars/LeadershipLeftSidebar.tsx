@@ -32,7 +32,7 @@ const teams = [
   "Development Team",
 ];
 
-export function ProjectLeftPanel() {
+export function LeadershipLeftSidebar() {
   const [search, setSearch] = useState("");
 
   const filteredGroups = groups.filter((item) => item.toLowerCase().includes(search.toLowerCase()));

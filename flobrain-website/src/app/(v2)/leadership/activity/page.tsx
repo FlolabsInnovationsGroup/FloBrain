@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
+import LeadershipActivityLogPanel from "@/components/v2/LeadershipActivityLogPanel";
 
 export const metadata: Metadata = {
-  title: "Activity Logs",
+  title: "Team Activity",
 };
 
 export default function LeadershipActivityPage() {
-  return null;
+  return <LeadershipActivityLogPanel />;
 }

@@ -1,28 +1,36 @@
 export type V2NavItem = {
   label: string;
   href: string;
+  /** Stacked lines, matching the narrow menu in the shell design. */
+  lines?: readonly string[];
+  /** Brighter label, as drawn for CHAT AI. */
+  emphasis?: boolean;
 };
 
-export const MAIN_NAV_ITEMS: readonly V2NavItem[] = [
+/** Left sidebar (global V2 navigation). Labels match the shell tool bar. */
+export const SIDEBAR_NAV_ITEMS: readonly V2NavItem[] = [
+  { label: "LEAD CONTROLS", lines: ["LEAD", "CONTROLS"], href: "/leadership/dashboard" },
+  { label: "INTERN DASHBOARD", lines: ["INTERN", "DASHBOARD"], href: "/intern-dashboard" },
   { label: "TASKS", href: "/tasks" },
-  { label: "DOCS", href: "/docs" },
+  { label: "FLO-DOCS", href: "/docs" },
   { label: "CALENDAR", href: "/calendar" },
-  { label: "CHATS", href: "/chats" },
-  { label: "TIME", href: "/time" },
-  { label: "VAULT", href: "/vault" },
-  { label: "LEADERSHIP", href: "/leadership/dashboard" },
-  { label: "MASTERCLASS", href: "/masterclass" },
+  { label: "FLO-TIMER", href: "/time" },
+  { label: "FLO-CHAT", href: "/chats" },
+  { label: "FLO-MEETINGS", href: "/meetings" },
+  { label: "FLO-VAULT", href: "/vault" },
+  { label: "CHAT AI", href: "/ai-buddies", emphasis: true },
+  { label: "LEADERBOARD", href: "/leaderboard" },
+  { label: "MASTER-CLASSES", href: "/masterclass" },
 ];
 
-
+/** Folder tabs inside the Lead Controls panel. The dashboard is reached via LEAD CONTROLS. */
 export const LEADERSHIP_NAV_ITEMS: readonly V2NavItem[] = [
-  { label: "DASHBOARD", href: "/leadership/dashboard" },
   { label: "INTERNS", href: "/leadership/interns" },
   { label: "TEAMS", href: "/leadership/teams" },
-  { label: "PROJECT", href: "/leadership/projects" },
+  { label: "PROJECTS", href: "/leadership/projects" },
   { label: "TASKS", href: "/leadership/tasks" },
   { label: "SCORECARD", href: "/leadership/scorecard" },
-  { label: "ACTIVITY LOGS", href: "/leadership/activity" },
+  { label: "TEAM ACTIVITY", href: "/leadership/activity" },
 ];
 
 export const CREATE_ACTION_ITEMS: readonly V2NavItem[] = [
@@ -31,13 +39,12 @@ export const CREATE_ACTION_ITEMS: readonly V2NavItem[] = [
   { label: "Create Task", href: "/leadership/tasks/new" },
 ];
 
-
 export function isPathActive(href: string, pathname: string): boolean {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
-export function isMainNavActive(href: string, pathname: string): boolean {
-  // Leadership entry is /leadership/dashboard, but the whole section stays selected.
+export function isSidebarNavActive(href: string, pathname: string): boolean {
+  // Lead Controls enters at /leadership/dashboard, but the whole section stays selected.
   if (href === "/leadership/dashboard") return isLeadershipSection(pathname);
   return isPathActive(href, pathname);
 }
@@ -55,7 +62,7 @@ export function isLeadershipSection(pathname: string): boolean {
 /** True for any route that uses the FloBrain V2 shell (no V1 navbar/footer). */
 export function isV2ShellRoute(pathname: string): boolean {
   if (isLeadershipSection(pathname)) return true;
-  return MAIN_NAV_ITEMS.some((item) => isPathActive(item.href, pathname));
+  return SIDEBAR_NAV_ITEMS.some((item) => isPathActive(item.href, pathname));
 }
 
 /** Dashboard, View Teams, and View Interns show the leadership search field. */
@@ -65,4 +72,15 @@ export function showLeadershipSearch(pathname: string): boolean {
     pathname === "/leadership/teams" ||
     pathname === "/leadership/interns"
   );
+}
+
+/** Title shown on the workspace tab above the center panel. */
+export function workspaceTabLabel(pathname: string): string {
+  if (isLeadershipSection(pathname)) return "Leadership";
+  if (isPathActive("/masterclass", pathname)) return "Masterclass";
+  const item = SIDEBAR_NAV_ITEMS.find((nav) => isPathActive(nav.href, pathname));
+  if (!item) return "FloBrain";
+  return item.label
+    .toLowerCase()
+    .replace(/(^|[\s-])(\w)/g, (_, sep: string, ch: string) => `${sep}${ch.toUpperCase()}`);
 }

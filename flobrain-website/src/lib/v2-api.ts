@@ -1,3 +1,4 @@
+
 /**
  * V2 API layer — backend types, query keys, and fetch functions for V2 pages.
  * Uses apiClient (Axios instance with JWT auth).
@@ -57,6 +58,20 @@ export type ProjectApi = {
   target_date: string | null;
 };
 
+/** Stored values of projects.Project.status. */
+export type ProjectStatusApi = "on_track" | "at_risk" | "completed";
+
+/** Body of POST /api/projects/ (team leads only). */
+export type CreateProjectPayload = {
+  name: string;
+  team_id: number;
+  /** User UUID of the project manager. */
+  team_lead_id: string | null;
+  status: ProjectStatusApi;
+  /** YYYY-MM-DD */
+  target_date: string | null;
+};
+
 export type TaskBoardApi = {
   id: number;
   name: string;
@@ -99,9 +114,22 @@ export type AttachmentApi = {
   created_at: string;
 };
 
+// ─── Calendar API types ───────────────────────────────────────────────────────
+
+export type CalendarEventType = "life" | "work";
+
 export type CalendarEventApi = {
   id: number;
   title: string;
+  event_type: CalendarEventType;
+  date: string;
+  start_time: string;
+  end_time: string;
+};
+
+export type CalendarEventPayload = {
+  title: string;
+  event_type: CalendarEventType;
   date: string;
   start_time: string;
   end_time: string;
@@ -111,6 +139,15 @@ export type TodoApi = {
   id: number;
   title: string;
   completed: boolean;
+};
+
+export type TodoPayload = {
+  title: string;
+};
+
+export type TodoUpdatePayload = {
+  title?: string;
+  completed?: boolean;
 };
 
 // ─── TanStack Query keys ──────────────────────────────────────────────────────
@@ -132,37 +169,58 @@ export const v2Keys = {
   profile: ["v2", "profile"] as const,
 };
 
-// ─── Fetch functions ──────────────────────────────────────────────────────────
+// ─── Teams API ────────────────────────────────────────────────────────────────
 
 export async function fetchTeams(): Promise<TeamApi[]> {
   const r = await apiClient.get<TeamApi[]>("/api/teams/");
   return r.data;
 }
 
-export async function fetchTeam(id: string | number): Promise<TeamDetailApi> {
+export async function fetchTeam(
+  id: string | number,
+): Promise<TeamDetailApi> {
   const r = await apiClient.get<TeamDetailApi>(`/api/teams/${id}/`);
   return r.data;
 }
+
+// ─── Interns API ──────────────────────────────────────────────────────────────
 
 export async function fetchInterns(): Promise<InternApi[]> {
   const r = await apiClient.get<InternApi[]>("/api/interns/");
   return r.data;
 }
 
+// ─── Projects API ─────────────────────────────────────────────────────────────
+
 export async function fetchProjects(): Promise<ProjectApi[]> {
   const r = await apiClient.get<ProjectApi[]>("/api/projects/");
   return r.data;
 }
 
+export async function createProject(
+  payload: CreateProjectPayload,
+): Promise<ProjectApi> {
+  const r = await apiClient.post<ProjectApi>("/api/projects/", payload);
+  return r.data;
+}
+
+// ─── Tasks API ────────────────────────────────────────────────────────────────
+
 export async function fetchTasksAssignedToMe(): Promise<AssignedTaskApi[]> {
-  const r = await apiClient.get<AssignedTaskApi[]>("/api/tasks/assigned-to-me/");
+  const r = await apiClient.get<AssignedTaskApi[]>(
+    "/api/tasks/assigned-to-me/",
+  );
   return r.data;
 }
 
 export async function fetchTasksCreatedByMe(): Promise<AssignedTaskApi[]> {
-  const r = await apiClient.get<AssignedTaskApi[]>("/api/tasks/created-by-me/");
+  const r = await apiClient.get<AssignedTaskApi[]>(
+    "/api/tasks/created-by-me/",
+  );
   return r.data;
 }
+
+// ─── Docs API ─────────────────────────────────────────────────────────────────
 
 export async function fetchDocsRecent(): Promise<RecentDocActivityApi[]> {
   const r = await apiClient.get<RecentDocActivityApi[]>("/api/docs/recent/");
@@ -179,20 +237,105 @@ export async function fetchAttachments(): Promise<AttachmentApi[]> {
   return r.data;
 }
 
-export async function fetchCalendarEvents(): Promise<CalendarEventApi[]> {
-  const r = await apiClient.get<CalendarEventApi[]>("/api/calendar/events/");
+// ─── Calendar Events API ──────────────────────────────────────────────────────
+
+/**
+ * GET /api/calendar/events/
+ *
+ * Optional filters:
+ * month: YYYY-MM
+ * eventType: "life" | "work"
+ */
+export async function fetchCalendarEvents(
+  month?: string,
+  eventType?: CalendarEventType,
+): Promise<CalendarEventApi[]> {
+  const r = await apiClient.get<CalendarEventApi[]>(
+    "/api/calendar/events/",
+    {
+      params: {
+        ...(month ? { month } : {}),
+        ...(eventType ? { event_type: eventType } : {}),
+      },
+    },
+  );
+
   return r.data;
 }
 
+/** POST /api/calendar/events/ */
+export async function createCalendarEvent(
+  payload: CalendarEventPayload,
+): Promise<CalendarEventApi> {
+  const r = await apiClient.post<CalendarEventApi>(
+    "/api/calendar/events/",
+    payload,
+  );
+
+  return r.data;
+}
+
+/** PATCH /api/calendar/events/{id}/ */
+export async function updateCalendarEvent(
+  id: number,
+  payload: Partial<CalendarEventPayload>,
+): Promise<CalendarEventApi> {
+  const r = await apiClient.patch<CalendarEventApi>(
+    `/api/calendar/events/${id}/`,
+    payload,
+  );
+
+  return r.data;
+}
+
+/** DELETE /api/calendar/events/{id}/ */
+export async function deleteCalendarEvent(id: number): Promise<void> {
+  await apiClient.delete(`/api/calendar/events/${id}/`);
+}
+
+// ─── Calendar To-Do API ───────────────────────────────────────────────────────
+
+/** GET /api/calendar/todos/ */
 export async function fetchTodos(): Promise<TodoApi[]> {
   const r = await apiClient.get<TodoApi[]>("/api/calendar/todos/");
   return r.data;
+}
+
+/** POST /api/calendar/todos/ */
+export async function createTodo(
+  payload: TodoPayload,
+): Promise<TodoApi> {
+  const r = await apiClient.post<TodoApi>(
+    "/api/calendar/todos/",
+    payload,
+  );
+
+  return r.data;
+}
+
+/** PATCH /api/calendar/todos/{id}/ */
+export async function updateTodo(
+  id: number,
+  payload: TodoUpdatePayload,
+): Promise<TodoApi> {
+  const r = await apiClient.patch<TodoApi>(
+    `/api/calendar/todos/${id}/`,
+    payload,
+  );
+
+  return r.data;
+}
+
+/** DELETE /api/calendar/todos/{id}/ */
+export async function deleteTodo(id: number): Promise<void> {
+  await apiClient.delete(`/api/calendar/todos/${id}/`);
 }
 
 // ─── Helper: format ISO date string → "Dec 15, 2026" ─────────────────────────
 
 export function formatIsoDate(isoDate: string | null): string {
   if (!isoDate) return "—";
+
   const d = new Date(isoDate.replace(/-/g, "/"));
   return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 }
