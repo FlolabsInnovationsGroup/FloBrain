@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
@@ -38,9 +39,11 @@ function mapApiTask(t: AssignedTaskApi): Task {
 
 function dedupeById(tasks: Task[]): Task[] {
   const seen = new Set<string>();
-  return tasks.filter((t) => {
-    if (seen.has(t.id)) return false;
-    seen.add(t.id);
+
+  return tasks.filter((task) => {
+    if (seen.has(task.id)) return false;
+
+    seen.add(task.id);
     return true;
   });
 }
@@ -56,7 +59,9 @@ export function MyTasksView() {
     queryFn: fetchTasksCreatedByMe,
   });
 
-  const tasks = dedupeById([...(assigned ?? []), ...(created ?? [])].map(mapApiTask));
+  const tasks = dedupeById(
+    [...(assigned ?? []), ...(created ?? [])].map(mapApiTask)
+  );
 
-  return <MyTasksScreen tasks={tasks} />;
+  return <MyTasksScreen tasks={tasks.length > 0 ? tasks : undefined} />;
 }
