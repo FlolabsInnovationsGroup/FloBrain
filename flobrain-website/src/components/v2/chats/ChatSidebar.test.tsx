@@ -30,18 +30,20 @@ function mockAuth(isAuthenticated: boolean) {
 
 describe("isChatNavActive", () => {
   it("keeps Chats active for saved and document chats only", () => {
-    expect(isChatNavActive("/chats", "/chats")).toBe(false);
-    expect(isChatNavActive("/chats", "/chats/12")).toBe(true);
-    expect(isChatNavActive("/chats", "/chats/document")).toBe(true);
-    expect(isChatNavActive("/chats", "/chats/rooms/product-design-team")).toBe(false);
-    expect(isChatNavActive("/chats/rooms", "/chats/rooms/product-design-team")).toBe(true);
-    expect(isChatNavActive("/chats/prompts", "/chats/prompts")).toBe(true);
+    expect(isChatNavActive("/ai-buddies", "/ai-buddies")).toBe(false);
+    expect(isChatNavActive("/ai-buddies", "/ai-buddies/12")).toBe(true);
+    expect(isChatNavActive("/ai-buddies", "/ai-buddies/document")).toBe(true);
+    expect(isChatNavActive("/ai-buddies", "/ai-buddies/rooms/product-design-team")).toBe(false);
+    expect(isChatNavActive("/ai-buddies/rooms", "/ai-buddies/rooms/product-design-team")).toBe(
+      true
+    );
+    expect(isChatNavActive("/ai-buddies/prompts", "/ai-buddies/prompts")).toBe(true);
   });
 });
 
 describe("ChatSidebar", () => {
   beforeEach(() => {
-    vi.mocked(usePathname).mockReturnValue("/chats/prompts");
+    vi.mocked(usePathname).mockReturnValue("/ai-buddies/prompts");
   });
 
   it("lists saved chats newest first and filters them", async () => {
@@ -52,7 +54,7 @@ describe("ChatSidebar", () => {
       "page"
     );
     const newest = await screen.findByRole("link", { name: "Benefits of UX design" });
-    expect(newest).toHaveAttribute("href", "/chats/2");
+    expect(newest).toHaveAttribute("href", "/ai-buddies/2");
     const titles = screen
       .getAllByRole("link")
       .map((link) => link.textContent)

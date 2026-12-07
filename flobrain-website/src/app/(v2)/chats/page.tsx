@@ -1,17 +1,11 @@
 import type { Metadata } from "next";
-import { NewChatScreen } from "@/components/v2/chats/NewChatScreen";
+import { GroupChat } from "./components/GroupChat";
 
 export const metadata: Metadata = {
-  title: "Chats",
+  title: "Flo-Chat",
 };
 
-type ChatsPageProps = {
-  searchParams: Promise<{ prompt?: string | string[] }>;
-};
-
-export default async function MyChatsPage({ searchParams }: ChatsPageProps) {
-  const { prompt } = await searchParams;
-  const initialPrompt = typeof prompt === "string" ? prompt.slice(0, 2000) : undefined;
-  // Keyed so picking a different quick prompt resets the composer.
-  return <NewChatScreen key={initialPrompt ?? "new"} initialPrompt={initialPrompt} />;
+/** Flo-Chat: group chat and direct messages between people. The AI chat is CHAT AI, at /ai-buddies. */
+export default function FloChatPage() {
+  return <GroupChat />;
 }

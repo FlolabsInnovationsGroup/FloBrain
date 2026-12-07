@@ -58,7 +58,7 @@ export function chatErrorMessage(error: unknown): string {
 /**
  * Live chat backed by the saved-chat API (/api/brain/chats), the same one the
  * V1 /brain page uses. With no `chatId`, the first send creates a chat and
- * moves to /chats/<id>.
+ * moves to /ai-buddies/<id>.
  */
 export function useChatSession(chatId?: number): ChatSessionState {
   const router = useRouter();
@@ -88,7 +88,7 @@ export function useChatSession(chatId?: number): ChatSessionState {
       queryClient.setQueryData(v2Keys.chat(chat.id), chat);
       void queryClient.invalidateQueries({ queryKey: v2Keys.chats });
       setPendingText(null);
-      if (chatId === undefined) router.push(`/chats/${chat.id}`);
+      if (chatId === undefined) router.push(`/ai-buddies/${chat.id}`);
     },
   });
 

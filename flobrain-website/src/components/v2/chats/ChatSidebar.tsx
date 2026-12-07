@@ -27,9 +27,9 @@ import { sortChatsNewestFirst } from "./chatTime";
 import "./ChatViews.css";
 
 const NAV_ITEMS = [
-  { label: "Chats", href: "/chats", icon: MessageSquare },
-  { label: "Team rooms", href: "/chats/rooms", icon: Users },
-  { label: "Quick prompts", href: "/chats/prompts", icon: LayoutGrid },
+  { label: "Chats", href: "/ai-buddies", icon: MessageSquare },
+  { label: "Team rooms", href: "/ai-buddies/rooms", icon: Users },
+  { label: "Quick prompts", href: "/ai-buddies/prompts", icon: LayoutGrid },
 ] as const;
 
 /** The sidebar replaces the V2 top nav on these frames, so it links to every module. */
@@ -43,15 +43,15 @@ const WORKSPACE_ITEMS = [
 ] as const;
 
 /**
- * Matches the frames: on /chats only "New chat" is highlighted; "Chats" is active
+ * Matches the frames: on /ai-buddies only "New chat" is highlighted; "Chats" is active
  * for saved chats and document chats.
  */
 export function isChatNavActive(href: string, pathname: string): boolean {
-  if (href === "/chats") {
+  if (href === "/ai-buddies") {
     return (
-      pathname.startsWith("/chats/") &&
-      !pathname.startsWith("/chats/rooms") &&
-      !pathname.startsWith("/chats/prompts")
+      pathname.startsWith("/ai-buddies/") &&
+      !pathname.startsWith("/ai-buddies/rooms") &&
+      !pathname.startsWith("/ai-buddies/prompts")
     );
   }
   return pathname === href || pathname.startsWith(`${href}/`);
@@ -103,14 +103,14 @@ export function ChatSidebar() {
 
   return (
     <div className="fb-v2-chat-sidebar">
-      <Link href="/chats" className="fb-v2-chat-brand" aria-label="FloBrain">
+      <Link href="/ai-buddies" className="fb-v2-chat-brand" aria-label="FloBrain">
         <Hand size={22} strokeWidth={1.75} aria-hidden="true" />
       </Link>
 
       <Link
-        href="/chats"
+        href="/ai-buddies"
         className="fb-v2-chat-nav-link fb-v2-chat-new"
-        aria-current={pathname === "/chats" ? "page" : undefined}
+        aria-current={pathname === "/ai-buddies" ? "page" : undefined}
       >
         <Plus size={16} strokeWidth={1.75} aria-hidden="true" />
         New chat
@@ -165,9 +165,9 @@ export function ChatSidebar() {
           {recent.map((chat) => (
             <li key={chat.id}>
               <Link
-                href={`/chats/${chat.id}`}
+                href={`/ai-buddies/${chat.id}`}
                 className="fb-v2-chat-nav-link fb-v2-chat-nav-small"
-                aria-current={pathname === `/chats/${chat.id}` ? "page" : undefined}
+                aria-current={pathname === `/ai-buddies/${chat.id}` ? "page" : undefined}
               >
                 {chat.title}
               </Link>

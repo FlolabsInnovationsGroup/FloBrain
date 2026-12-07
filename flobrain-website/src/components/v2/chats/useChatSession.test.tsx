@@ -98,7 +98,7 @@ describe("useChatSession", () => {
     act(() => result.current.send("Plan my week"));
     expect(result.current.messages.at(-1)).toMatchObject({ author: "user", text: "Plan my week" });
 
-    await waitFor(() => expect(push).toHaveBeenCalledWith("/chats/7"));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/ai-buddies/7"));
     expect(createChat).toHaveBeenCalledWith("Plan my week");
     expect(sendChatMessage).toHaveBeenCalledWith(7, "Plan my week");
   });
@@ -115,7 +115,7 @@ describe("useChatSession", () => {
     expect(result.current.messages.at(-1)).toMatchObject({ text: "Plan my week" });
 
     act(() => result.current.retry());
-    await waitFor(() => expect(push).toHaveBeenCalledWith("/chats/7"));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/ai-buddies/7"));
     expect(createChat).toHaveBeenCalledTimes(1);
   });
 

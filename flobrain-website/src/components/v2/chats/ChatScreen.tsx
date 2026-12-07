@@ -110,7 +110,7 @@ export function ChatScreen({
         initialValue={initialPrompt}
         disabled={pending || loading}
         onSend={handleSend}
-        onAttach={() => router.push("/chats/document")}
+        onAttach={() => router.push("/ai-buddies/document")}
       />
     </div>
   );
