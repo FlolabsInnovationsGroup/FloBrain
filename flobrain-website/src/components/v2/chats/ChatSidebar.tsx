@@ -6,16 +6,10 @@ import { usePathname } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import {
-  Calendar,
-  CheckSquare,
   ChevronDown,
   CircleHelp,
-  Clock,
-  FileText,
   Hand,
-  House,
   LayoutGrid,
-  Lock,
   MessageSquare,
   Plus,
   Search,
@@ -30,16 +24,6 @@ const NAV_ITEMS = [
   { label: "Chats", href: "/ai-buddies", icon: MessageSquare },
   { label: "Team rooms", href: "/ai-buddies/rooms", icon: Users },
   { label: "Quick prompts", href: "/ai-buddies/prompts", icon: LayoutGrid },
-] as const;
-
-/** The sidebar replaces the V2 top nav on these frames, so it links to every module. */
-const WORKSPACE_ITEMS = [
-  { label: "Cockpit", href: "/cockpit", icon: House },
-  { label: "Tasks", href: "/tasks", icon: CheckSquare },
-  { label: "Docs", href: "/docs", icon: FileText },
-  { label: "Calendar", href: "/calendar", icon: Calendar },
-  { label: "Time", href: "/time", icon: Clock },
-  { label: "Vault", href: "/vault", icon: Lock },
 ] as const;
 
 /**
@@ -116,35 +100,13 @@ export function ChatSidebar() {
         New chat
       </Link>
 
-      <nav className="fb-v2-chat-group" aria-labelledby="fb-v2-chat-ai-label">
-        <p id="fb-v2-chat-ai-label" className="fb-v2-chat-eyebrow">
-          AI Chat
-        </p>
+      <nav className="fb-v2-chat-group" aria-label="AI chat">
         {NAV_ITEMS.map(({ label, href, icon: Icon }) => (
           <Link
             key={href}
             href={href}
             className="fb-v2-chat-nav-link"
             aria-current={isChatNavActive(href, pathname) ? "page" : undefined}
-          >
-            <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
-            {label}
-          </Link>
-        ))}
-      </nav>
-
-      <hr className="fb-v2-chat-rule" />
-
-      <nav className="fb-v2-chat-group" aria-labelledby="fb-v2-chat-ws-label">
-        <p id="fb-v2-chat-ws-label" className="fb-v2-chat-eyebrow">
-          Workspace
-        </p>
-        {WORKSPACE_ITEMS.map(({ label, href, icon: Icon }) => (
-          <Link
-            key={href}
-            href={href}
-            className="fb-v2-chat-nav-link"
-            aria-current={pathname === href || pathname.startsWith(`${href}/`) ? "page" : undefined}
           >
             <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
             {label}

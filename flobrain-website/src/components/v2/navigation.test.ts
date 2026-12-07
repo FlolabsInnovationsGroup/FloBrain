@@ -14,7 +14,6 @@ describe("V2 navigation active state", () => {
     expect(isSidebarNavActive("/tasks", "/leadership/teams")).toBe(false);
     expect(isSidebarNavActive("/docs", "/docs")).toBe(true);
     expect(isSidebarNavActive("/tasks", "/tasks/later")).toBe(true);
-
   });
 
   it("selects Dashboard only on /leadership/dashboard", () => {
@@ -31,7 +30,6 @@ describe("V2 navigation active state", () => {
     expect(showLeadershipSearch("/leadership/projects")).toBe(false);
     expect(showLeadershipSearch("/leadership/tasks")).toBe(false);
     expect(showLeadershipSearch("/docs")).toBe(false);
-
   });
 
   it("treats Lead Controls routes as V2 shell pages", () => {
@@ -53,5 +51,7 @@ describe("V2 navigation active state", () => {
     expect(workspaceTabLabel("/leadership/activity")).toBe("Leadership");
     expect(workspaceTabLabel("/docs")).toBe("Flo-Docs");
     expect(workspaceTabLabel("/intern-dashboard")).toBe("Intern Dashboard");
+    expect(workspaceTabLabel("/ai-buddies")).toBe("Intern Chat.ai");
+    expect(workspaceTabLabel("/ai-buddies/rooms/abc")).toBe("Intern Chat.ai");
   });
 });
