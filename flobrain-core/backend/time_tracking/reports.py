@@ -1,16 +1,18 @@
+
 """
 Report builders.
 
-Join-inflation rule: every aggregation here reads from time_entries only and
-follows forward foreign keys (entry -> task -> board, entry -> project), which
-are many-to-one and cannot multiply rows. Nothing joins to TeamMember or any
-other one-to-many table inside an aggregate. Each breakdown is its own query,
-and the totals are derived from, then cross-checked by tests against, the
-breakdowns.
+Only completed entries count towards reports.
+Entries are attributed to the week and day in which they started,
+using REPORT_TIMEZONE.
 
-Which entries count: only stopped ones (a running timer has no duration yet),
-attributed to the week and day in which they started, in REPORT_TIMEZONE.
+Personal totals include Task, To-Do, Calendar Event, and
+independent time entries.
+
+Task and board breakdowns include only FloBrain Task entries.
+Team reports include only entries linked to the team's Tasks.
 """
+
 from django.db.models import Q, Sum
 from django.db.models.functions import TruncDate
 
@@ -27,11 +29,11 @@ def hours(seconds):
     return round(seconds / 3600, 2)
 
 
-def _stopped_entries(start, end):
+def _completed_entries(start, end):
     return TimeEntry.objects.filter(
-        stopped_at__isnull=False,
-        started_at__gte=start,
-        started_at__lt=end,
+        status=TimeEntry.Status.COMPLETED,
+        start_time__gte=start,
+        start_time__lt=end,
     )
 
 
@@ -40,10 +42,15 @@ def _seconds_and_hours(seconds):
 
 
 def personal_report(user, window):
-    entries = _stopped_entries(window.start, window.end).filter(user=user)
-    seconds = Sum("duration_seconds")
+    entries = _completed_entries(
+        window.start,
+        window.end,
+    ).filter(user=user)
 
+    seconds = Sum("duration")
     total = entries.aggregate(total=seconds)["total"] or 0
+
+    task_entries = entries.filter(task__isnull=False)
 
     by_task = [
         {
@@ -53,7 +60,7 @@ def personal_report(user, window):
             "board_name": row["task__board__name"],
             **_seconds_and_hours(row["seconds"]),
         }
-        for row in entries.values(
+        for row in task_entries.values(
             "task_id",
             "task__title",
             "task__board_id",
@@ -69,18 +76,24 @@ def personal_report(user, window):
             "board_name": row["task__board__name"],
             **_seconds_and_hours(row["seconds"]),
         }
-        for row in entries.values("task__board_id", "task__board__name")
+        for row in task_entries.values(
+            "task__board_id",
+            "task__board__name",
+        )
         .annotate(seconds=seconds)
         .order_by("-seconds", "task__board_id")
     ]
 
     per_day = {
         row["day"]: row["seconds"]
-        for row in entries.annotate(day=TruncDate("started_at", tzinfo=window.tz))
+        for row in entries.annotate(
+            day=TruncDate("start_time", tzinfo=window.tz)
+        )
         .values("day")
         .annotate(seconds=seconds)
         .order_by("day")
     }
+
     daily = [
         {
             "date": day.isoformat(),
@@ -110,46 +123,68 @@ def _change(current, previous):
 def team_report(team, window):
     previous_window = window.previous()
 
-    # One scan covers both weeks; conditional sums split them. A single table
-    # with forward joins only, so the sums cannot be inflated.
-    entries = _stopped_entries(previous_window.start, window.end).filter(
+    entries = _completed_entries(
+        previous_window.start,
+        window.end,
+    ).filter(
         task__board__team_id=team.id
     )
+
     current_sum = Sum(
-        "duration_seconds",
-        filter=Q(started_at__gte=window.start, started_at__lt=window.end),
-    )
-    previous_sum = Sum(
-        "duration_seconds",
+        "duration",
         filter=Q(
-            started_at__gte=previous_window.start,
-            started_at__lt=previous_window.end,
+            start_time__gte=window.start,
+            start_time__lt=window.end,
+        ),
+    )
+
+    previous_sum = Sum(
+        "duration",
+        filter=Q(
+            start_time__gte=previous_window.start,
+            start_time__lt=previous_window.end,
         ),
     )
 
     member_seconds = {
-        row["user_id"]: (row["current"] or 0, row["previous"] or 0)
+        row["user_id"]: (
+            row["current"] or 0,
+            row["previous"] or 0,
+        )
         for row in entries.values("user_id").annotate(
-            current=current_sum, previous=previous_sum
+            current=current_sum,
+            previous=previous_sum,
         )
     }
+
     project_rows = list(
-        entries.values("project_id", "project__name").annotate(
-            current=current_sum, previous=previous_sum
+        entries.values(
+            "project_id",
+            "project__name",
+        ).annotate(
+            current=current_sum,
+            previous=previous_sum,
         )
     )
 
-    # Current members always appear, even with no time. Former members who
-    # logged time on the team's boards appear too, so the rows add up to the
-    # total.
     member_ids = set(
-        TeamMember.objects.filter(team=team).values_list("user_id", flat=True)
+        TeamMember.objects.filter(
+            team=team
+        ).values_list("user_id", flat=True)
     )
-    users = User.objects.in_bulk(member_ids | set(member_seconds))
+
+    users = User.objects.in_bulk(
+        member_ids | set(member_seconds)
+    )
 
     by_member = []
+
     for user_id, user in users.items():
-        current, previous = member_seconds.get(user_id, (0, 0))
+        current, previous = member_seconds.get(
+            user_id,
+            (0, 0),
+        )
+
         by_member.append(
             {
                 "user_id": str(user_id),
@@ -161,11 +196,21 @@ def team_report(team, window):
                 **_change(current, previous),
             }
         )
-    by_member.sort(key=lambda m: (-m["seconds"], m["name"].lower(), m["user_id"]))
+
+    by_member.sort(
+        key=lambda member: (
+            -member["seconds"],
+            member["name"].lower(),
+            member["user_id"],
+        )
+    )
 
     by_project = []
+
     for row in project_rows:
-        current, previous = row["current"] or 0, row["previous"] or 0
+        current = row["current"] or 0
+        previous = row["previous"] or 0
+
         by_project.append(
             {
                 "project_id": row["project_id"],
@@ -177,16 +222,29 @@ def team_report(team, window):
                 **_change(current, previous),
             }
         )
+
     by_project.sort(
-        key=lambda p: (p["project_id"] is None, -p["seconds"], p["name"].lower())
+        key=lambda project: (
+            project["project_id"] is None,
+            -project["seconds"],
+            project["name"].lower(),
+        )
     )
 
-    current_total = sum(m["seconds"] for m in by_member)
-    previous_total = sum(m["previous_seconds"] for m in by_member)
+    current_total = sum(
+        member["seconds"] for member in by_member
+    )
+    previous_total = sum(
+        member["previous_seconds"] for member in by_member
+    )
+
     change = current_total - previous_total
 
     return {
-        "team": {"id": team.id, "name": team.name},
+        "team": {
+            "id": team.id,
+            "name": team.name,
+        },
         "week": window.as_dict(),
         "previous_week": previous_window.as_dict(),
         "total_seconds": current_total,

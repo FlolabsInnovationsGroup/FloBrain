@@ -9,10 +9,29 @@ class TimeEntryAdmin(admin.ModelAdmin):
         "id",
         "user",
         "task",
+        "todo",
+        "calendar_event",
         "project",
-        "started_at",
-        "stopped_at",
-        "duration_seconds",
+        "start_time",
+        "end_time",
+        "duration",
+        "status",
     )
-    list_filter = ("project",)
-    raw_id_fields = ("user", "task", "project")
+
+    list_filter = ("status", "project")
+
+    raw_id_fields = (
+        "user",
+        "task",
+        "todo",
+        "calendar_event",
+        "project",
+    )
+
+    search_fields = (
+        "description",
+        "user__username",
+        "task__title",
+        "todo__title",
+        "calendar_event__title",
+    )
