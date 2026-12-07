@@ -11,10 +11,12 @@ describe("V2 navigation active state", () => {
   it("marks the matching primary item and keeps Leadership active on nested routes", () => {
     expect(isSidebarNavActive("/leadership/dashboard", "/leadership/teams")).toBe(true);
     expect(isSidebarNavActive("/leadership/dashboard", "/leadership/dashboard")).toBe(true);
+    expect(isSidebarNavActive("/leadership", "/leadership")).toBe(true);
+    expect(isSidebarNavActive("/leadership", "/leadership/teams")).toBe(false);
+    expect(isSidebarNavActive("/leadership/dashboard", "/leadership")).toBe(false);
     expect(isSidebarNavActive("/tasks", "/leadership/teams")).toBe(false);
     expect(isSidebarNavActive("/docs", "/docs")).toBe(true);
     expect(isSidebarNavActive("/tasks", "/tasks/later")).toBe(true);
-
   });
 
   it("selects Dashboard only on /leadership/dashboard", () => {

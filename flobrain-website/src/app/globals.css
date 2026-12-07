@@ -2061,6 +2061,8 @@ body {
   overflow-y: hidden;
   scrollbar-width: thin;
   scrollbar-color: var(--fb-v2-text-subtle) transparent;
+  /* Inactive section tabs use the leaderboard's light gray fill. */
+  --fb-v2-tab-bg: #666666;
 }
 
 .fb-v2-leadership-nav-list {
