@@ -94,7 +94,7 @@ export function PageStructure({ children, leftPanel, rightPanel }: PageStructure
           className="fb-v2-center"
           aria-label={activeLabel}
           style={
-            pathname === "/intern-dashboard" || pathname === "/tasks"
+            pathname === "/tasks"
               ? { background: "#101116" }
               : undefined
           }
