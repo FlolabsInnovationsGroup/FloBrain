@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronLeft, Download } from "lucide-react";
+import { Check, ChevronLeft, Download, Flag, Plus } from "lucide-react";
 import { useState } from "react";
 
 import DataTable from "@/components/v2/DataTable";
@@ -474,9 +474,18 @@ export function ScorecardOverview() {
           className="flex flex-col gap-2 rounded-md border border-[var(--fb-v2-border)] bg-[var(--fb-v2-metric-bg)] p-3"
           aria-label="Interns"
         >
-          <h2 className="m-0 px-1 text-xs font-semibold uppercase leading-[1.3] tracking-[0.04em] text-[var(--fb-v2-heading)]">
-            Interns
-          </h2>
+          <div className="flex items-center justify-between gap-2 px-1">
+            <button
+              type="button"
+              className="inline-flex h-8 cursor-pointer items-center justify-center gap-1 rounded-[5px] border border-[var(--fb-v2-accent)] bg-[var(--fb-v2-accent)] px-3 text-xs font-semibold leading-none text-[var(--fb-v2-on-accent)] transition-colors hover:border-[var(--fb-v2-accent-hover)] hover:bg-[var(--fb-v2-accent-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--fb-v2-focus-ring)]"
+            >
+              <Plus size={14} strokeWidth={2.5} aria-hidden="true" />
+              Add Interns
+            </button>
+            <span className="text-[0.6875rem] font-semibold uppercase leading-[1.3] tracking-[0.04em] text-[var(--fb-v2-text-muted)]">
+              STATUS
+            </span>
+          </div>
           <ul className="m-0 flex list-none flex-col gap-1 p-0">
             {INTERNS.map((intern) => {
               const isSelected = intern.id === selectedId;
@@ -540,25 +549,32 @@ export function ScorecardOverview() {
                       <button
                         type="button"
                         className={cn(
-                          "h-7 cursor-pointer whitespace-nowrap rounded-[4px] border border-[var(--fb-v2-border)] bg-transparent px-2.5 text-xs font-medium leading-none text-[var(--fb-v2-text-muted)] transition-colors hover:bg-[var(--fb-v2-surface-raised)] hover:text-[var(--fb-v2-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--fb-v2-focus-ring)]",
+                          "inline-flex h-7 cursor-pointer items-center gap-1 whitespace-nowrap rounded-[4px] border border-[var(--fb-v2-border)] bg-transparent px-2.5 text-xs font-bold leading-none text-[var(--fb-v2-text-muted)] transition-colors hover:bg-[var(--fb-v2-surface-raised)] hover:text-[var(--fb-v2-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--fb-v2-focus-ring)]",
                           decision === "confirm" &&
-                            "border-[var(--fb-v2-success)] bg-[var(--fb-v2-success-subtle)] text-[var(--fb-v2-success)] hover:bg-[var(--fb-v2-success-subtle)] hover:text-[var(--fb-v2-success)]"
+                            "border-[var(--fb-v2-success)] bg-[var(--fb-v2-success)] text-black hover:bg-[var(--fb-v2-success)] hover:text-black"
                         )}
                         aria-pressed={decision === "confirm"}
                         onClick={() => setDecision(row.id, "confirm")}
                       >
+                        <Check size={12} strokeWidth={2.5} aria-hidden="true" />
                         Confirm
                       </button>
                       <button
                         type="button"
                         className={cn(
-                          "h-7 cursor-pointer whitespace-nowrap rounded-[4px] border border-[var(--fb-v2-border)] bg-transparent px-2.5 text-xs font-medium leading-none text-[var(--fb-v2-text-muted)] transition-colors hover:bg-[var(--fb-v2-surface-raised)] hover:text-[var(--fb-v2-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--fb-v2-focus-ring)]",
+                          "inline-flex h-7 cursor-pointer items-center gap-1 whitespace-nowrap rounded-[4px] border border-[var(--fb-v2-border)] bg-transparent px-2.5 text-xs font-bold leading-none text-[var(--fb-v2-text-muted)] transition-colors hover:bg-[var(--fb-v2-surface-raised)] hover:text-[var(--fb-v2-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--fb-v2-focus-ring)]",
                           decision === "flag" &&
                             "border-[var(--fb-v2-error)] bg-[var(--fb-v2-error-subtle)] text-[var(--fb-v2-error)] hover:bg-[var(--fb-v2-error-subtle)] hover:text-[var(--fb-v2-error)]"
                         )}
                         aria-pressed={decision === "flag"}
                         onClick={() => setDecision(row.id, "flag")}
                       >
+                        <Flag
+                          size={12}
+                          strokeWidth={2.5}
+                          aria-hidden="true"
+                          className="fill-white"
+                        />
                         Flag
                       </button>
                     </div>

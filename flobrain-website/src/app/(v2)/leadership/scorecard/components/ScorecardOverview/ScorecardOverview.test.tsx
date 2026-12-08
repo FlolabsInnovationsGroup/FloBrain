@@ -22,6 +22,14 @@ describe("ScorecardOverview", () => {
     }
   });
 
+  it("renders the add interns action and status label instead of the interns heading", () => {
+    render(<ScorecardOverview />);
+
+    expect(screen.getByRole("button", { name: /add interns/i })).toBeInTheDocument();
+    expect(screen.getByText("STATUS")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Interns" })).not.toBeInTheDocument();
+  });
+
   it("highlights the selected intern and updates the header", () => {
     render(<ScorecardOverview />);
 
