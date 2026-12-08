@@ -114,11 +114,13 @@ class ChatRoomAPITestCase(TestCase):
             200,
             response.content.decode(),
         )
-        self.assertEqual(len(response.data), 1)
+        self.assertEqual(len(response.data["results"]), 1)
         self.assertEqual(
-            response.data[0]["content"],
+            response.data["results"][0]["content"],
             "Hello everyone!",
         )
+        self.assertFalse(response.data["has_more"])
+        self.assertIsNone(response.data["next_before"])
 
     def test_unauthenticated_user_cannot_list_rooms(self):
         self.client.credentials()

@@ -1,5 +1,5 @@
 from django.urls import path
-from . import comment_views, views
+from . import collab_views, comment_views, views
 
 urlpatterns = [
     path("personal/", views.personal_board, name="personal-board"),
@@ -59,5 +59,32 @@ urlpatterns = [
         "<int:task_id>/comments/<int:comment_id>/",
         comment_views.task_comment_detail,
         name="task-comment-detail",
+    ),
+    # BE-04: Related resources
+    path(
+        "<int:task_id>/resources/",
+        collab_views.task_resources,
+        name="task-resources",
+    ),
+    path(
+        "<int:task_id>/resources/<int:resource_id>/",
+        collab_views.task_resource_detail,
+        name="task-resource-detail",
+    ),
+    # BE-05: Progress updates
+    path(
+        "<int:task_id>/updates/",
+        collab_views.task_updates,
+        name="task-updates",
+    ),
+    path(
+        "<int:task_id>/updates/<int:update_id>/",
+        collab_views.task_update_detail,
+        name="task-update-detail",
+    ),
+    path(
+        "<int:task_id>/updates/<int:update_id>/files/<int:file_id>/",
+        collab_views.task_update_file,
+        name="task-update-file",
     ),
 ]
