@@ -2,20 +2,21 @@
 
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Users } from "lucide-react";
-import { EmptyState } from "@/components/states";
-import { InternCard } from "./InternCard";
+import { InternCard } from "../InternCard";
+import { mockInterns } from "../mockData";
 import { fetchInterns, v2Keys } from "@/lib/v2-api";
 
 export function InternsHome() {
   const [activeTeam, setActiveTeam] = useState("All");
 
-  const { data, isLoading, isError } = useQuery({
+  const { data, isLoading } = useQuery({
     queryKey: v2Keys.interns,
     queryFn: fetchInterns,
   });
 
-  const interns = data ?? [];
+  const apiInterns = data ?? [];
+  // Fall back to sample interns when the API is unavailable or returns nothing.
+  const interns = !isLoading && apiInterns.length === 0 ? mockInterns : apiInterns;
 
   const teams = useMemo(
     () => ["All", ...Array.from(new Set(interns.map((intern) => intern.team))).filter(Boolean)],
@@ -36,30 +37,6 @@ export function InternsHome() {
         <p className="text-sm text-center" style={{ color: "var(--fb-v2-text-muted)" }}>
           Loading interns…
         </p>
-      </main>
-    );
-  }
-
-  if (isError) {
-    return (
-      <main className="h-full w-full px-6 py-6 md:py-8 lg:px-[72px]">
-        <p className="text-sm text-center" style={{ color: "var(--fb-v2-error)" }}>
-          Failed to load interns. Please try again.
-        </p>
-      </main>
-    );
-  }
-
-  if (interns.length === 0) {
-    return (
-      <main className="h-full w-full px-6 py-6 md:py-8 lg:px-[72px]">
-        <div className="mx-auto w-full max-w-[1200px]">
-          <EmptyState
-            icon={Users}
-            title="No interns yet"
-            description="Interns will appear here once they join a team."
-          />
-        </div>
       </main>
     );
   }

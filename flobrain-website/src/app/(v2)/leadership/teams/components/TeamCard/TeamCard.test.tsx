@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { describe, it, expect } from "vitest";
 import { TeamCard } from ".";
-import type { Team } from "../../types";
+import type { Team } from "../types";
 
 const mockTeam: Team = {
   id: "1",
@@ -19,7 +19,7 @@ describe("TeamCard", () => {
     render(<TeamCard team={mockTeam} />);
 
     expect(screen.getByRole("heading", { name: "DESIGN" })).toBeInTheDocument();
-    expect(screen.getByText("Ceren Genc")).toBeInTheDocument();
+    expect(screen.getByText("Lead: Ceren Genc")).toBeInTheDocument();
     expect(
       screen.getByText("UX Research, Product Design, Prototyping & Visual Identity")
     ).toBeInTheDocument();

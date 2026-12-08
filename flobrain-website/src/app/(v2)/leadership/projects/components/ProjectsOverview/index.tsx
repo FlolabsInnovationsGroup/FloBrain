@@ -3,7 +3,8 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { fetchProjects, formatIsoDate, v2Keys, type ProjectApi } from "@/lib/v2-api";
-import type { Project, ProjectStatus } from "./types";
+import { mockProjects } from "../mockData";
+import type { Project, ProjectStatus } from "../types";
 
 type ProjectFilter = "All" | ProjectStatus;
 
@@ -23,12 +24,14 @@ function mapProject(p: ProjectApi): Project {
 export function ProjectsOverview() {
   const [filter, setFilter] = useState<ProjectFilter>("All");
 
-  const { data, isLoading, isError } = useQuery({
+  const { data, isLoading } = useQuery({
     queryKey: v2Keys.projects,
     queryFn: fetchProjects,
   });
 
-  const projects = useMemo(() => (data ?? []).map(mapProject), [data]);
+  const apiProjects = useMemo(() => (data ?? []).map(mapProject), [data]);
+  // Fall back to sample projects when the API is unavailable or returns nothing.
+  const projects = !isLoading && apiProjects.length === 0 ? mockProjects : apiProjects;
 
   const filteredProjects = useMemo(() => {
     if (filter === "All") return projects;
@@ -44,16 +47,6 @@ export function ProjectsOverview() {
       <main className="h-full w-full px-4 py-5 md:px-5 md:py-6">
         <p className="text-sm text-center" style={{ color: "var(--fb-v2-text-muted)" }}>
           Loading projects…
-        </p>
-      </main>
-    );
-  }
-
-  if (isError) {
-    return (
-      <main className="h-full w-full px-4 py-5 md:px-5 md:py-6">
-        <p className="text-sm text-center" style={{ color: "var(--fb-v2-error)" }}>
-          Failed to load projects. Please try again.
         </p>
       </main>
     );

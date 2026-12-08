@@ -1,4 +1,4 @@
-import { TEAM_PROJECT_STAGES, type TeamProject } from "../../types";
+import { TEAM_PROJECT_STAGES, type TeamProject } from "../types";
 
 type TeamProjectProgressProps = {
   project: TeamProject;

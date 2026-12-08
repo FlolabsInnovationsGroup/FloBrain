@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { describe, it, expect } from "vitest";
-import { InternCard } from "./InternCard";
-import type { Intern } from "./types";
+import { InternCard } from ".";
+import type { Intern } from "../types";
 
 const mockIntern: Intern = {
   id: "1",

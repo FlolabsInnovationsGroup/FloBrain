@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { TeamDetailClient } from "./TeamDetailClient";
+import { TeamDetailClient } from "./components/TeamDetailClient";
 
 type TeamDetailsPageProps = {
   params: Promise<{ id: string }>;

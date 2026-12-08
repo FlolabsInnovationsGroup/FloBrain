@@ -1,4 +1,4 @@
-import { WEEKLY_HOURS, type Intern } from "./types";
+import { WEEKLY_HOURS, type Intern } from "../types";
 
 interface InternCardProps {
   intern: Intern;
