@@ -1,285 +1,544 @@
-type DashboardTask = {
-  title: string;
-  project: string;
-  due: string;
-  status: "In Progress" | "To Do" | "Completed";
+/**
+ * Intern Dashboard (the member's personal Cockpit), built from the
+ * "Intern Dashboard Cockpit", "New Members (empty)" and "Loading" Figma frames
+ * (flobrain-dashboard). Mock data until the intern dashboard API exists.
+ * Colours come from the --fb-v2-intern-* tokens in globals.css.
+ */
+import { MessageSquare } from "lucide-react";
+import Link from "next/link";
+
+export type InternTaskStatus = "In progress" | "Done" | "Not started";
+
+export type InternDashboardData = {
+  kpis: { value: string; label: string; detail?: string }[];
+  tasks: {
+    title: string;
+    project: string;
+    deadline: string;
+    dueSoon?: string;
+    hours: number;
+    status: InternTaskStatus;
+  }[];
+  hours: {
+    total: number;
+    parts: { label: string; hours: number; tone: "onboarding" | "masterclass" | "project" }[];
+  };
+  masterclasses: { done: number; assigned: number };
+  modules: { done: number; required: number };
+  lead?: { name: string; role: string };
+  teams: { name: string; project: string; tone: "project" | "masterclass" }[];
+  todos: { title: string; time: string }[];
 };
 
-const tasks: DashboardTask[] = [
-  {
-    title: "Complete assigned masterclass",
-    project: "Learning",
-    due: "Today",
-    status: "In Progress",
+export const MOCK_INTERN_DASHBOARD: InternDashboardData = {
+  kpis: [
+    { value: "87/500", label: "Hours Year to Date" },
+    { value: "8", label: "Masterclasses assigned", detail: "3 done · 37%" },
+    { value: "7/10", label: "Tasks this week", detail: "Done vs target" },
+    { value: "2", label: "Tasks in Progress" },
+    { value: "4", label: "Upcoming Deadlines" },
+    { value: "4", label: "To-dos" },
+    { value: "2", label: "Blockers" },
+  ],
+  tasks: [
+    {
+      title: "Weekly report",
+      project: "FloBrain Portal",
+      deadline: "Sat, Dec 5",
+      dueSoon: "In 1 day",
+      hours: 2.5,
+      status: "In progress",
+    },
+    {
+      title: "Sensor Research v2",
+      project: "FloHealth Buddy",
+      deadline: "Tue, Dec 8",
+      hours: 9,
+      status: "In progress",
+    },
+    {
+      title: "Website Audit",
+      project: "FloBrain Portal",
+      deadline: "Wed, Dec 9",
+      hours: 6.5,
+      status: "Done",
+    },
+    {
+      title: "Prompt Engineering module",
+      project: "Masterclasses",
+      deadline: "Thu, Dec 10",
+      hours: 0,
+      status: "Not started",
+    },
+    {
+      title: "Brand review",
+      project: "FloHealth Buddy",
+      deadline: "Fri, Dec 11",
+      hours: 0,
+      status: "Not started",
+    },
+  ],
+  hours: {
+    total: 500,
+    parts: [
+      { label: "Onboarding", hours: 20, tone: "onboarding" },
+      { label: "Masterclasses", hours: 18, tone: "masterclass" },
+      { label: "Projects", hours: 49, tone: "project" },
+    ],
   },
-  {
-    title: "Review project requirements",
-    project: "FloBrain",
-    due: "Tomorrow",
-    status: "To Do",
+  masterclasses: { done: 3, assigned: 8 },
+  modules: { done: 5, required: 8 },
+  lead: { name: "Jordan Reyes", role: "Team Lead · Product Design" },
+  teams: [
+    { name: "Product Design", project: "FloBrain Portal · Primary", tone: "project" },
+    { name: "UX Research", project: "FloHealth Buddy", tone: "masterclass" },
+  ],
+  todos: [
+    { title: "Team standup", time: "9:00 AM" },
+    { title: "Submit weekly check-in", time: "12:00 PM" },
+    { title: "Mentor sync", time: "2:00 PM" },
+    { title: "Log today's hours", time: "5:00 PM" },
+  ],
+};
+
+/** A new member with nothing assigned yet ("New Members (empty)" frame). */
+export const EMPTY_INTERN_DASHBOARD: InternDashboardData = {
+  kpis: [
+    { value: "0/500", label: "Hours Year to Date" },
+    { value: "0", label: "Masterclasses assigned" },
+    { value: "0", label: "Tasks this week", detail: "No target yet" },
+    { value: "0", label: "Tasks in Progress" },
+    { value: "0", label: "Upcoming Deadlines" },
+    { value: "0", label: "To-dos" },
+    { value: "0", label: "Blockers" },
+  ],
+  tasks: [],
+  hours: {
+    total: 500,
+    parts: [
+      { label: "Onboarding", hours: 0, tone: "onboarding" },
+      { label: "Masterclasses", hours: 0, tone: "masterclass" },
+      { label: "Projects", hours: 0, tone: "project" },
+    ],
   },
-  {
-    title: "Submit weekly progress update",
-    project: "Internship",
-    due: "Dec 8",
-    status: "To Do",
-  },
-];
+  masterclasses: { done: 0, assigned: 8 },
+  modules: { done: 0, required: 8 },
+  teams: [],
+  todos: [],
+};
 
-const deadlines = [
-  { title: "Masterclass completion", date: "Today" },
-  { title: "Weekly progress update", date: "Dec 8" },
-  { title: "Project task submission", date: "Dec 10" },
-];
+const TASK_HEADINGS = ["Task", "Project", "Deadline", "Time Spent", "Status"];
 
-const todos = [
-  "Review my assigned tasks",
-  "Continue the current masterclass",
-  "Update task progress",
-];
+const statusTone: Record<InternTaskStatus, string> = {
+  "In progress": "progress",
+  Done: "done",
+  "Not started": "idle",
+};
 
-function MetricCard({
-  label,
-  value,
-  detail,
+function percent(done: number, total: number) {
+  return total > 0 ? Math.floor((done / total) * 100) : 0;
+}
+
+function initials(name: string) {
+  return name
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((word) => word[0]?.toUpperCase() ?? "")
+    .join("");
+}
+
+function SectionHead({
+  id,
+  title,
+  link,
 }: {
-  label: string;
-  value: string;
-  detail: string;
+  id: string;
+  title: string;
+  link?: { href: string; label: string };
 }) {
   return (
-    <div className="rounded-xl border border-white/10 bg-[#17191f] p-5">
-      <p className="text-sm text-gray-400">{label}</p>
-      <p className="mt-3 text-3xl font-semibold text-white">{value}</p>
-      <p className="mt-2 text-xs text-gray-500">{detail}</p>
+    <div className="fb-v2-intern-head">
+      <h2 id={id} className="fb-v2-intern-title">
+        {title}
+      </h2>
+      {link ? (
+        <Link href={link.href} className="fb-v2-intern-link">
+          {link.label}
+        </Link>
+      ) : null}
     </div>
   );
 }
 
-function Section({
-  title,
-  children,
-  action,
-}: {
-  title: string;
-  children: React.ReactNode;
-  action?: string;
-}) {
+function Bar({ label, value, max }: { label: string; value: number; max: number }) {
   return (
-    <section className="rounded-xl border border-white/10 bg-[#17191f] p-5">
-      <div className="mb-5 flex items-center justify-between gap-3">
-        <h2 className="text-base font-semibold text-white">{title}</h2>
-        {action && (
-          <span className="cursor-pointer text-sm text-blue-400">{action}</span>
-        )}
-      </div>
-      {children}
-    </section>
+    <div
+      className="fb-v2-intern-bar"
+      role="progressbar"
+      aria-label={label}
+      aria-valuemin={0}
+      aria-valuemax={max}
+      aria-valuenow={value}
+    >
+      <span
+        className="fb-v2-intern-bar-part"
+        data-tone="project"
+        style={{ width: `${percent(value, max)}%` }}
+      />
+    </div>
   );
 }
 
-function StatusLabel({ status }: { status: DashboardTask["status"] }) {
-  const styles = {
-    "In Progress": "bg-blue-500/10 text-blue-400",
-    "To Do": "bg-yellow-500/10 text-yellow-400",
-    Completed: "bg-green-500/10 text-green-400",
-  };
-
+function EmptyBox({ title, children }: { title: string; children: string }) {
   return (
-    <span className={`rounded-full px-3 py-1 text-xs ${styles[status]}`}>
-      {status}
-    </span>
+    <div className="fb-v2-intern-empty">
+      <p className="fb-v2-intern-empty-title">{title}</p>
+      <p>{children}</p>
+    </div>
+  );
+}
+
+function Skeleton({ width }: { width: string }) {
+  return <span className="fb-v2-intern-skeleton animate-pulse" style={{ width }} />;
+}
+
+function LoadingState() {
+  return (
+    <div className="fb-v2-intern" aria-busy="true" aria-label="Loading your dashboard">
+      <div className="fb-v2-intern-kpis">
+        {Array.from({ length: 7 }, (_, i) => (
+          <div key={i} className="fb-v2-intern-kpi">
+            <Skeleton width="40%" />
+            <Skeleton width="70%" />
+          </div>
+        ))}
+      </div>
+      <section>
+        <SectionHead
+          id="intern-tasks-title"
+          title="My Tasks and Time"
+          link={{ href: "/tasks", label: "View all in Tasks" }}
+        />
+        <div className="fb-v2-intern-box fb-v2-intern-table-scroll">
+          <table className="fb-v2-intern-table">
+            <thead>
+              <tr>
+                {TASK_HEADINGS.map((heading) => (
+                  <th key={heading} scope="col">
+                    {heading}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {Array.from({ length: 5 }, (_, i) => (
+                <tr key={i}>
+                  <td>
+                    <Skeleton width={i % 2 ? "50%" : "70%"} />
+                  </td>
+                  <td>
+                    <Skeleton width="60%" />
+                  </td>
+                  <td>
+                    <Skeleton width="70%" />
+                  </td>
+                  <td>
+                    <Skeleton width="30%" />
+                  </td>
+                  <td>
+                    <Skeleton width="50%" />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+      <section>
+        <SectionHead id="intern-learning-title" title="Learning Progress" />
+        <div className="fb-v2-intern-box fb-v2-intern-learning">
+          {Array.from({ length: 3 }, (_, i) => (
+            <div key={i} className="fb-v2-intern-learning-row">
+              <Skeleton width="10%" />
+              <Skeleton width="100%" />
+            </div>
+          ))}
+        </div>
+      </section>
+      <div className="fb-v2-intern-bottom">
+        <section>
+          <SectionHead id="intern-team-title" title="My Team" />
+          <div className="fb-v2-intern-box fb-v2-intern-card">
+            <div className="fb-v2-intern-lead">
+              <span className="fb-v2-intern-avatar fb-v2-intern-skeleton animate-pulse" />
+              <Skeleton width="35%" />
+            </div>
+            <Skeleton width="45%" />
+            <Skeleton width="35%" />
+          </div>
+        </section>
+        <section>
+          <SectionHead
+            id="intern-todos-title"
+            title="To-dos from My Calendar"
+            link={{ href: "/calendar", label: "Open Calendar" }}
+          />
+          <div className="fb-v2-intern-box fb-v2-intern-card">
+            {Array.from({ length: 3 }, (_, i) => (
+              <div key={i} className="fb-v2-intern-todo">
+                <Skeleton width="45%" />
+                <Skeleton width="10%" />
+              </div>
+            ))}
+          </div>
+        </section>
+      </div>
+    </div>
   );
 }
 
 export function InternDashboardScreen({
   state = "dashboard",
+  data,
 }: {
   state?: "dashboard" | "loading" | "empty";
+  data?: InternDashboardData;
 }) {
-  if (state === "loading") {
-    return (
-      <main className="min-h-full w-full space-y-6 bg-[#101116] p-5 text-white md:p-7">
-        <div className="h-8 w-56 animate-pulse rounded bg-white/10" />
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
-          {Array.from({ length: 4 }).map((_, index) => (
-            <div
-              key={index}
-              className="h-32 animate-pulse rounded-xl bg-white/10"
-            />
-          ))}
-        </div>
-        <div className="h-64 animate-pulse rounded-xl bg-white/10" />
-        <div className="h-48 animate-pulse rounded-xl bg-white/10" />
-      </main>
-    );
-  }
+  if (state === "loading") return <LoadingState />;
 
-  if (state === "empty") {
-    return (
-      <main className="flex min-h-[65vh] items-center justify-center p-6">
-        <div className="max-w-md text-center">
-          <div className="mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-2xl bg-white/5 text-3xl">
-            ✨
-          </div>
-          <h1 className="text-2xl font-semibold text-white">
-            Welcome to your dashboard!
-          </h1>
-          <p className="mt-3 text-sm leading-6 text-gray-400">
-            Your tasks and team details will appear here once they are assigned.
-            Check back soon.
-          </p>
-        </div>
-      </main>
-    );
-  }
+  const d = data ?? (state === "empty" ? EMPTY_INTERN_DASHBOARD : MOCK_INTERN_DASHBOARD);
+  const totalHours = d.tasks.reduce((sum, task) => sum + task.hours, 0);
+  const hoursDone = d.hours.parts.reduce((sum, part) => sum + part.hours, 0);
+  const masterclassPct = percent(d.masterclasses.done, d.masterclasses.assigned);
+  const modulePct = percent(d.modules.done, d.modules.required);
 
   return (
-    <main className="min-h-screen space-y-6 bg-[#101116] p-5 text-white md:p-7">
-      <header>
-        <p className="text-sm text-gray-400">Your personal workspace</p>
-        <h1 className="mt-1 text-2xl font-semibold">Intern Dashboard</h1>
-        <p className="mt-2 text-sm text-gray-400">
-          Keep track of your tasks, learning progress and time.
-        </p>
-      </header>
-
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <MetricCard
-          label="Hours Completed"
-          value="0 / 500"
-          detail="Your internship hours"
-        />
-        <MetricCard
-          label="Masterclasses Assigned"
-          value="0"
-          detail="Your learning assignments"
-        />
-        <MetricCard
-          label="Tasks This Week"
-          value="3"
-          detail="Tasks assigned this week"
-        />
-        <MetricCard
-          label="Tasks In Progress"
-          value="1"
-          detail="Tasks currently being worked on"
-        />
+    <div className="fb-v2-intern">
+      <div className="fb-v2-intern-kpis">
+        {d.kpis.map((kpi) => (
+          <article key={kpi.label} className="fb-v2-intern-kpi">
+            <p className="fb-v2-intern-kpi-value">{kpi.value}</p>
+            <h2 className="fb-v2-intern-kpi-label">{kpi.label}</h2>
+            {kpi.detail ? <p className="fb-v2-intern-kpi-label">{kpi.detail}</p> : null}
+          </article>
+        ))}
       </div>
 
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
-        <div className="space-y-6 xl:col-span-2">
-          <Section title="My Tasks" action="View all">
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[550px] text-left text-sm">
-                <thead className="border-b border-white/10 text-xs text-gray-500">
-                  <tr>
-                    <th className="pb-3 font-medium">Task</th>
-                    <th className="pb-3 font-medium">Project</th>
-                    <th className="pb-3 font-medium">Due date</th>
-                    <th className="pb-3 font-medium">Status</th>
+      <section aria-labelledby="intern-tasks-title">
+        <SectionHead
+          id="intern-tasks-title"
+          title="My Tasks and Time"
+          link={{ href: "/tasks", label: "View all in Tasks" }}
+        />
+        <div className="fb-v2-intern-box fb-v2-intern-table-scroll">
+          <table className="fb-v2-intern-table">
+            <thead>
+              <tr>
+                {TASK_HEADINGS.map((heading) => (
+                  <th key={heading} scope="col">
+                    {heading}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {d.tasks.length === 0 ? (
+                <tr>
+                  <td colSpan={TASK_HEADINGS.length}>
+                    <EmptyBox title="No tasks assigned yet">
+                      Tasks from your Team Lead appear here with their deadlines, five at a time.
+                    </EmptyBox>
+                  </td>
+                </tr>
+              ) : (
+                d.tasks.slice(0, 5).map((task) => (
+                  <tr key={task.title}>
+                    <td>{task.title}</td>
+                    <td>{task.project}</td>
+                    <td>
+                      {task.deadline}
+                      {task.dueSoon ? (
+                        <span className="fb-v2-intern-pill">{task.dueSoon}</span>
+                      ) : null}
+                    </td>
+                    <td>{task.hours} h</td>
+                    <td>
+                      <span className="fb-v2-intern-status" data-tone={statusTone[task.status]}>
+                        {task.status}
+                      </span>
+                    </td>
                   </tr>
-                </thead>
-                <tbody>
-                  {tasks.map((task) => (
-                    <tr
-                      key={task.title}
-                      className="border-b border-white/5 last:border-0"
-                    >
-                      <td className="py-4 pr-3 text-gray-200">{task.title}</td>
-                      <td className="py-4 pr-3 text-gray-400">
-                        {task.project}
-                      </td>
-                      <td className="py-4 pr-3 text-gray-400">{task.due}</td>
-                      <td className="py-4">
-                        <StatusLabel status={task.status} />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </Section>
-
-          <Section title="Learning Progress">
-            <div className="space-y-4">
-              <div className="flex items-center justify-between text-sm">
-                <span className="text-gray-300">Overall progress</span>
-                <span className="text-gray-400">0%</span>
-              </div>
-              <div className="h-2 overflow-hidden rounded-full bg-white/10">
-                <div className="h-full w-0 rounded-full bg-blue-500" />
-              </div>
-              <p className="text-xs text-gray-500">
-                Your learning progress will update as you complete masterclasses.
-              </p>
-            </div>
-          </Section>
-
-          <Section title="My Team">
-            <div className="py-5 text-center">
-              <p className="text-sm text-gray-400">
-                Your team information will appear here when you are assigned
-                to a team.
-              </p>
-            </div>
-          </Section>
+                ))
+              )}
+            </tbody>
+            {d.tasks.length > 0 ? (
+              <tfoot>
+                <tr>
+                  <th scope="row" colSpan={3}>
+                    Total hours this week:
+                  </th>
+                  <td>{totalHours} h</td>
+                  <td />
+                </tr>
+              </tfoot>
+            ) : null}
+          </table>
         </div>
+      </section>
 
-        <div className="space-y-6">
-          <Section title="Upcoming Deadlines" action="View all">
-            <div className="space-y-4">
-              {deadlines.map((deadline) => (
-                <div
-                  key={deadline.title}
-                  className="flex items-center justify-between gap-3"
-                >
-                  <p className="text-sm text-gray-300">{deadline.title}</p>
-                  <span className="shrink-0 text-xs text-gray-500">
-                    {deadline.date}
+      <section aria-labelledby="intern-learning-title">
+        <SectionHead id="intern-learning-title" title="Learning Progress" />
+        <div className="fb-v2-intern-box fb-v2-intern-learning">
+          <div className="fb-v2-intern-learning-row">
+            <div className="fb-v2-intern-row-split">
+              <strong>Internship Hours</strong>
+              <strong>{d.hours.total} Total</strong>
+            </div>
+            <div
+              className="fb-v2-intern-bar"
+              role="progressbar"
+              aria-label="Internship Hours"
+              aria-valuemin={0}
+              aria-valuemax={d.hours.total}
+              aria-valuenow={hoursDone}
+            >
+              {d.hours.parts.map((part) => (
+                <span
+                  key={part.label}
+                  className="fb-v2-intern-bar-part"
+                  data-tone={part.tone}
+                  style={{ width: `${(part.hours / d.hours.total) * 100}%` }}
+                />
+              ))}
+            </div>
+            <div className="fb-v2-intern-row-split fb-v2-intern-small">
+              <ul className="fb-v2-intern-legend">
+                {d.hours.parts.map((part) => (
+                  <li key={part.label}>
+                    <span
+                      className="fb-v2-intern-swatch"
+                      data-tone={part.tone}
+                      aria-hidden="true"
+                    />
+                    {part.label} · {part.hours} h
+                  </li>
+                ))}
+              </ul>
+              <span className="fb-v2-intern-muted">
+                {hoursDone} of {d.hours.total} hours
+                {hoursDone > 0 ? ` · ${percent(hoursDone, d.hours.total)}%` : ""}
+              </span>
+            </div>
+          </div>
+
+          <div className="fb-v2-intern-learning-row">
+            <div className="fb-v2-intern-row-split">
+              <span>
+                <strong>Masterclasses</strong>
+                <span className="fb-v2-intern-muted">
+                  {" "}
+                  · {d.masterclasses.done} of {d.masterclasses.assigned} completed, {masterclassPct}
+                  %
+                </span>
+              </span>
+              <strong>{d.masterclasses.assigned} Assigned</strong>
+            </div>
+            <Bar
+              label="Masterclasses"
+              value={d.masterclasses.done}
+              max={d.masterclasses.assigned}
+            />
+          </div>
+
+          <div className="fb-v2-intern-learning-row">
+            <div className="fb-v2-intern-row-split">
+              <span>
+                <strong>Training Modules</strong>
+                <span className="fb-v2-intern-muted">
+                  {" "}
+                  · {d.modules.done} of {d.modules.required}, {modulePct}%
+                </span>
+              </span>
+              <strong>{d.modules.required} Required</strong>
+            </div>
+            <Bar label="Training Modules" value={d.modules.done} max={d.modules.required} />
+          </div>
+        </div>
+      </section>
+
+      <div className="fb-v2-intern-bottom">
+        <section aria-labelledby="intern-team-title">
+          <SectionHead id="intern-team-title" title="My Team" />
+          <div className="fb-v2-intern-box fb-v2-intern-card">
+            {d.lead ? (
+              <>
+                <div className="fb-v2-intern-lead">
+                  <span className="fb-v2-intern-avatar" aria-hidden="true">
+                    {initials(d.lead.name)}
                   </span>
+                  <span className="fb-v2-intern-grow fb-v2-intern-stack">
+                    <strong>{d.lead.name}</strong>
+                    <span className="fb-v2-intern-muted fb-v2-intern-small">{d.lead.role}</span>
+                  </span>
+                  <Link
+                    href="/chats"
+                    className="fb-v2-intern-message"
+                    aria-label={`Message ${d.lead.name}`}
+                  >
+                    <MessageSquare size={14} aria-hidden="true" />
+                    Message
+                  </Link>
                 </div>
-              ))}
-            </div>
-          </Section>
+                <ul className="fb-v2-intern-list">
+                  {d.teams.map((team) => (
+                    <li key={team.name} className="fb-v2-intern-team">
+                      <span
+                        className="fb-v2-intern-swatch fb-v2-intern-round"
+                        data-tone={team.tone}
+                        aria-hidden="true"
+                      />
+                      <span className="fb-v2-intern-grow">{team.name}</span>
+                      <span className="fb-v2-intern-muted">{team.project}</span>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : (
+              <EmptyBox title="Not on a team yet">
+                Leadership assigns teams after onboarding. Your Team Lead and a Message button show
+                here then.
+              </EmptyBox>
+            )}
+          </div>
+        </section>
 
-          <Section title="To-Dos">
-            <div className="space-y-4">
-              {todos.map((todo) => (
-                <label
-                  key={todo}
-                  className="flex items-start gap-3 text-sm text-gray-300"
-                >
-                  <input
-                    type="checkbox"
-                    className="mt-0.5 accent-blue-500"
-                  />
-                  <span>{todo}</span>
-                </label>
-              ))}
-            </div>
-          </Section>
-
-          <Section title="Blockers">
-            <p className="text-sm text-gray-400">
-              No blockers to display.
-            </p>
-          </Section>
-
-          <Section title="Calendar To-Dos">
-            <p className="text-sm text-gray-400">
-              Your upcoming calendar items will appear here.
-            </p>
-          </Section>
-
-          <Section title="My Time">
-            <p className="text-2xl font-semibold text-white">00:00:00</p>
-            <p className="mt-2 text-xs text-gray-500">
-              Time tracked for your internship
-            </p>
-          </Section>
-        </div>
+        <section aria-labelledby="intern-todos-title">
+          <SectionHead
+            id="intern-todos-title"
+            title="To-dos from My Calendar"
+            link={{ href: "/calendar", label: "Open Calendar" }}
+          />
+          <div className="fb-v2-intern-box fb-v2-intern-card">
+            {d.todos.length === 0 ? (
+              <EmptyBox title="Nothing on your calendar today">
+                Masterclasses and meetings you are invited to show here.
+              </EmptyBox>
+            ) : (
+              <ul className="fb-v2-intern-list">
+                {d.todos.map((todo) => (
+                  <li key={todo.title}>
+                    <label className="fb-v2-intern-todo">
+                      <input type="checkbox" className="fb-v2-intern-check" />
+                      <span className="fb-v2-intern-grow">{todo.title}</span>
+                      <span className="fb-v2-intern-muted">{todo.time}</span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </section>
       </div>
-    </main>
+    </div>
   );
 }

@@ -5,6 +5,13 @@ export const metadata: Metadata = {
   title: "Intern Dashboard",
 };
 
-export default function InternDashboardPage() {
-  return <InternDashboardScreen />;
+type InternDashboardPageProps = {
+  searchParams: Promise<{ preview?: string }>;
+};
+
+/** `?preview=empty` and `?preview=loading` show the other states of the design. */
+export default async function InternDashboardPage({ searchParams }: InternDashboardPageProps) {
+  const { preview } = await searchParams;
+  const state = preview === "empty" || preview === "loading" ? preview : "dashboard";
+  return <InternDashboardScreen state={state} />;
 }

@@ -1,12 +1,10 @@
-
 "use client";
 
 import { ChevronDown } from "lucide-react";
 import { useMemo, useState } from "react";
 
-import StatusBadge from "../StatusBadge";
 import { taskListStatusLabel } from "@/lib/taskDisplay";
-import type { Task } from "@/types/task";
+import type { Task, TaskStatus } from "@/types/task";
 import { getMockMyTasks } from "./mockMyTasks";
 
 type FilterOption = { id: string; label: string };
@@ -24,31 +22,24 @@ type MyTasksScreenProps = {
   now?: Date;
 };
 
-const ASSIGNEE_COLORS = [
-  "bg-[var(--fb-v2-accent)]",
-  "bg-[var(--fb-v2-success)]",
-  "bg-[var(--fb-v2-warning)]",
-  "bg-[var(--fb-v2-error)]",
-  "bg-[var(--fb-v2-inactive)]",
-] as const;
+const AVATAR_TONES = 5;
+const FILLER_ROWS = 12;
 
-const TABLE_BG = "bg-[#17191f]";
-const TABLE_RING = "ring-[#17191f]";
+const STATUS_TONE: Record<TaskStatus, string> = {
+  active: "progress",
+  completed: "done",
+  pending: "warning",
+  overdue: "error",
+  inactive: "idle",
+};
 
-function FilterSelect({
-  label,
-  value,
-  options,
-  allLabel,
-  onChange,
-}: FilterSelectProps) {
+function FilterSelect({ label, value, options, allLabel, onChange }: FilterSelectProps) {
   return (
-    <label className="relative inline-flex items-center text-[13px] text-gray-400">
+    <label className="fb-v2-mytasks-select">
       <select
         aria-label={`Filter by ${label.toLowerCase()}`}
         value={value}
         onChange={(event) => onChange(event.target.value)}
-        className="h-9 min-w-[160px] appearance-none rounded-[5px] border border-white/10 bg-[#202127] py-1.5 pl-3 pr-8 text-[13px] text-gray-200 outline-none transition-colors hover:border-white/20 focus-visible:border-blue-500 focus-visible:ring-2 focus-visible:ring-blue-500/20 [&>option]:bg-[#202127] [&>option]:text-gray-200"
       >
         <option value="all">{allLabel}</option>
         {options.map((option) => (
@@ -57,13 +48,7 @@ function FilterSelect({
           </option>
         ))}
       </select>
-
-      <ChevronDown
-        className="pointer-events-none absolute right-2.5 text-gray-400"
-        size={14}
-        strokeWidth={2}
-        aria-hidden="true"
-      />
+      <ChevronDown size={14} strokeWidth={2} aria-hidden="true" />
     </label>
   );
 }
@@ -78,14 +63,14 @@ function getInitials(name: string): string {
   return words[0]?.slice(0, 2).toUpperCase() || "?";
 }
 
-function assigneeColor(id: string): string {
+function assigneeTone(id: string): string {
   let hash = 0;
 
   for (const character of id) {
     hash = (hash * 31 + character.charCodeAt(0)) >>> 0;
   }
 
-  return ASSIGNEE_COLORS[hash % ASSIGNEE_COLORS.length];
+  return String(hash % AVATAR_TONES);
 }
 
 export function formatLastAccessed(iso: string, now: Date): string {
@@ -96,9 +81,7 @@ export function formatLastAccessed(iso: string, now: Date): string {
   const startOfDay = (date: Date) =>
     new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
 
-  const days = Math.round(
-    (startOfDay(now) - startOfDay(accessed)) / 86_400_000
-  );
+  const days = Math.round((startOfDay(now) - startOfDay(accessed)) / 86_400_000);
 
   if (days <= 0) return "Today";
   if (days === 1) return "Yesterday";
@@ -106,10 +89,7 @@ export function formatLastAccessed(iso: string, now: Date): string {
   return `${days} days ago`;
 }
 
-export function MyTasksScreen({
-  tasks = getMockMyTasks(),
-  now = new Date(),
-}: MyTasksScreenProps) {
+export function MyTasksScreen({ tasks = getMockMyTasks(), now = new Date() }: MyTasksScreenProps) {
   const [teamFilter, setTeamFilter] = useState("all");
   const [projectFilter, setProjectFilter] = useState("all");
 
@@ -117,10 +97,7 @@ export function MyTasksScreen({
     () =>
       Array.from(
         new Map(
-          tasks.map((task) => [
-            task.team.id,
-            { id: task.team.id, label: task.team.name },
-          ])
+          tasks.map((task) => [task.team.id, { id: task.team.id, label: task.team.name }])
         ).values()
       ).sort((a, b) => a.label.localeCompare(b.label)),
     [tasks]
@@ -130,10 +107,7 @@ export function MyTasksScreen({
     () =>
       Array.from(
         new Map(
-          tasks.map((task) => [
-            task.project.id,
-            { id: task.project.id, label: task.project.name },
-          ])
+          tasks.map((task) => [task.project.id, { id: task.project.id, label: task.project.name }])
         ).values()
       ).sort((a, b) => a.label.localeCompare(b.label)),
     [tasks]
@@ -149,158 +123,120 @@ export function MyTasksScreen({
     [tasks, teamFilter, projectFilter]
   );
 
+  const fillerCount = Math.max(0, FILLER_ROWS - Math.max(visibleTasks.length, 1));
+
   return (
-    <main className="flex h-full w-full flex-col">
-      <div className="w-full">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <p className="text-[13px] text-gray-400">
-            {visibleTasks.length} tasks
-          </p>
-
-          <div className="flex flex-wrap items-center justify-end gap-2">
-            <FilterSelect
-              label="Teams"
-              allLabel="All teams"
-              value={teamFilter}
-              options={teamOptions}
-              onChange={setTeamFilter}
-            />
-
-            <FilterSelect
-              label="Projects"
-              allLabel="All projects"
-              value={projectFilter}
-              options={projectOptions}
-              onChange={setProjectFilter}
-            />
-          </div>
-        </div>
-
-        <div
-          className={`overflow-x-auto rounded-[5px] border border-white/10 ${TABLE_BG}`}
-        >
-          <table className="w-full table-fixed border-collapse text-left text-[13px]">
-            <caption className="sr-only">
-              My tasks, filtered by team and project
-            </caption>
-
-            <colgroup>
-              <col className="w-[26%]" />
-              <col className="w-[14%]" />
-              <col className="w-[15%]" />
-              <col className="w-[15%]" />
-              <col className="w-[14%]" />
-              <col className="w-[16%]" />
-            </colgroup>
-
-            <thead className="bg-[#22242b] text-[11px] font-medium uppercase tracking-wide text-gray-400">
-              <tr>
-                <th scope="col" className="px-4 py-3 font-medium">
-                  Task
-                </th>
-                <th scope="col" className="px-4 py-3 font-medium">
-                  Team
-                </th>
-                <th scope="col" className="px-4 py-3 font-medium">
-                  Project
-                </th>
-                <th scope="col" className="px-4 py-3 font-medium">
-                  Assignee
-                </th>
-                <th scope="col" className="px-4 py-3 font-medium">
-                  Last accessed
-                </th>
-                <th scope="col" className="px-4 py-3 font-medium">
-                  Status
-                </th>
-              </tr>
-            </thead>
-
-            <tbody className="divide-y divide-white/10">
-              {visibleTasks.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={6}
-                    className="px-4 py-10 text-center text-gray-400"
-                  >
-                    No tasks match these filters.
-                  </td>
-                </tr>
-              ) : (
-                visibleTasks.map((task) => {
-                  const shownAssignees = task.assignedTo.slice(0, 3);
-                  const extraCount =
-                    task.assignedTo.length - shownAssignees.length;
-
-                  return (
-                    <tr
-                      key={task.id}
-                      className="transition-colors hover:bg-[#22242b]"
-                    >
-                      <td className="break-words px-4 py-3 font-medium text-gray-100">
-                        {task.title}
-                      </td>
-
-                      <td className="break-words px-4 py-3 text-gray-400">
-                        {task.team.name}
-                      </td>
-
-                      <td className="break-words px-4 py-3 text-gray-400">
-                        {task.project.name}
-                      </td>
-
-                      <td className="px-4 py-3">
-                        <div className="-space-x-2 flex items-center">
-                          {task.assignedTo.length === 0 ? (
-                            <span className="text-gray-500">—</span>
-                          ) : (
-                            <>
-                              {shownAssignees.map((assignee) => (
-                                <span
-                                  key={assignee.id}
-                                  title={assignee.name}
-                                  aria-label={assignee.name}
-                                  className={`relative flex size-7 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold text-white ring-2 ${TABLE_RING} ${assigneeColor(assignee.id)}`}
-                                >
-                                  {getInitials(assignee.name)}
-                                </span>
-                              ))}
-
-                              {extraCount > 0 ? (
-                                <span
-                                  title={task.assignedTo
-                                    .slice(3)
-                                    .map((assignee) => assignee.name)
-                                    .join(", ")}
-                                  aria-label={`${extraCount} more ${extraCount === 1 ? "assignee" : "assignees"}`}
-                                  className={`relative flex size-7 shrink-0 items-center justify-center rounded-full bg-[#292c34] text-[10px] font-semibold text-gray-300 ring-2 ${TABLE_RING}`}
-                                >
-                                  +{extraCount}
-                                </span>
-                              ) : null}
-                            </>
-                          )}
-                        </div>
-                      </td>
-
-                      <td className="whitespace-nowrap px-4 py-3 text-gray-400">
-                        {formatLastAccessed(task.updatedAt, now)}
-                      </td>
-
-                      <td className="whitespace-nowrap px-4 py-3">
-                        <StatusBadge
-                          variant={task.status}
-                          label={taskListStatusLabel(task.status)}
-                        />
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
+    <div className="fb-v2-mytasks">
+      <div className="fb-v2-mytasks-filters">
+        <FilterSelect
+          label="Teams"
+          allLabel="Teams"
+          value={teamFilter}
+          options={teamOptions}
+          onChange={setTeamFilter}
+        />
+        <FilterSelect
+          label="Projects"
+          allLabel="Projects"
+          value={projectFilter}
+          options={projectOptions}
+          onChange={setProjectFilter}
+        />
       </div>
-    </main>
+
+      <div className="fb-v2-mytasks-box">
+        <table className="fb-v2-mytasks-table">
+          <caption className="sr-only">
+            My tasks, {visibleTasks.length} shown, filtered by team and project
+          </caption>
+
+          <colgroup>
+            <col style={{ width: "24%" }} />
+            <col style={{ width: "15%" }} />
+            <col style={{ width: "15%" }} />
+            <col style={{ width: "15%" }} />
+            <col style={{ width: "14%" }} />
+            <col style={{ width: "17%" }} />
+          </colgroup>
+
+          <thead>
+            <tr>
+              <th scope="col">Task</th>
+              <th scope="col">Team</th>
+              <th scope="col">Project</th>
+              <th scope="col">Assignees</th>
+              <th scope="col">Last accessed</th>
+              <th scope="col">Status</th>
+            </tr>
+          </thead>
+
+          <tbody>
+            {visibleTasks.length === 0 ? (
+              <tr>
+                <td colSpan={6} className="fb-v2-mytasks-empty">
+                  No tasks match these filters.
+                </td>
+              </tr>
+            ) : (
+              visibleTasks.map((task) => {
+                const shownAssignees = task.assignedTo.slice(0, 3);
+                const extraCount = task.assignedTo.length - shownAssignees.length;
+
+                return (
+                  <tr key={task.id}>
+                    <td>{task.title}</td>
+                    <td>{task.team.name}</td>
+                    <td>{task.project.name}</td>
+                    <td>
+                      {task.assignedTo.length === 0 ? (
+                        <span aria-label="No assignees">-</span>
+                      ) : (
+                        <div className="fb-v2-mytasks-avatars">
+                          {shownAssignees.map((assignee) => (
+                            <span
+                              key={assignee.id}
+                              title={assignee.name}
+                              aria-label={assignee.name}
+                              className="fb-v2-mytasks-avatar"
+                              data-tone={assigneeTone(assignee.id)}
+                            >
+                              {getInitials(assignee.name)}
+                            </span>
+                          ))}
+                          {extraCount > 0 ? (
+                            <span
+                              title={task.assignedTo
+                                .slice(3)
+                                .map((assignee) => assignee.name)
+                                .join(", ")}
+                              aria-label={`${extraCount} more ${extraCount === 1 ? "assignee" : "assignees"}`}
+                              className="fb-v2-mytasks-avatar"
+                              data-tone="more"
+                            >
+                              +{extraCount}
+                            </span>
+                          ) : null}
+                        </div>
+                      )}
+                    </td>
+                    <td>{formatLastAccessed(task.updatedAt, now)}</td>
+                    <td>
+                      <span className="fb-v2-mytasks-status" data-tone={STATUS_TONE[task.status]}>
+                        {taskListStatusLabel(task.status)}
+                      </span>
+                    </td>
+                  </tr>
+                );
+              })
+            )}
+            {Array.from({ length: fillerCount }, (_, i) => (
+              <tr key={`filler-${i}`} data-filler="" aria-hidden="true">
+                <td colSpan={6} />
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
   );
 }

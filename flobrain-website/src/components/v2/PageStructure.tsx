@@ -1,4 +1,3 @@
-
 "use client";
 
 import { Network, X } from "lucide-react";
@@ -90,15 +89,7 @@ export function PageStructure({ children, leftPanel, rightPanel }: PageStructure
           <X size={12} aria-hidden="true" className="fb-v2-workspace-tab-close" />
         </div>
 
-        <section
-          className="fb-v2-center"
-          aria-label={activeLabel}
-          style={
-            pathname === "/intern-dashboard" || pathname === "/tasks"
-              ? { background: "#101116" }
-              : undefined
-          }
-        >
+        <section className="fb-v2-center" aria-label={activeLabel}>
           <h1 className="sr-only">{activeLabel}</h1>
           {showLeadershipNav ? (
             <div className="fb-v2-tabbar">

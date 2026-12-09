@@ -28,7 +28,7 @@ describe("MyTasksScreen", () => {
   it("renders the requested columns and task rows", () => {
     render(<MyTasksScreen tasks={tasks} now={NOW} />);
 
-    for (const label of ["Task", "Team", "Project", "Assignee", "Last accessed", "Status"]) {
+    for (const label of ["Task", "Team", "Project", "Assignees", "Last accessed", "Status"]) {
       expect(screen.getByRole("columnheader", { name: label })).toBeInTheDocument();
     }
 
