@@ -26,10 +26,10 @@ describe("V2 navigation active state", () => {
     expect(isLeadershipNavActive("/leadership/activity", "/leadership/activity")).toBe(true);
   });
 
-  it("shows search only on dashboard, teams, and interns", () => {
+  it("shows search only on the leadership dashboard", () => {
     expect(showLeadershipSearch("/leadership/dashboard")).toBe(true);
     expect(showLeadershipSearch("/leadership/teams")).toBe(false);
-    expect(showLeadershipSearch("/leadership/interns")).toBe(true);
+    expect(showLeadershipSearch("/leadership/interns")).toBe(false);
     expect(showLeadershipSearch("/leadership/projects")).toBe(false);
     expect(showLeadershipSearch("/leadership/tasks")).toBe(false);
     expect(showLeadershipSearch("/docs")).toBe(false);

@@ -6,8 +6,39 @@ import { InternCard } from "../InternCard";
 import { mockInterns } from "../mockData";
 import { fetchInterns, v2Keys } from "@/lib/v2-api";
 
+type FilterBoxProps = {
+  count: number;
+  label: string;
+  active: boolean;
+  title: string;
+  onSelect: () => void;
+};
+
+function FilterBox({ count, label, active, title, onSelect }: FilterBoxProps) {
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      title={title}
+      onClick={onSelect}
+      className={`flex h-8 items-center gap-2 whitespace-nowrap rounded-[5px] border px-3 transition-colors ${
+        active
+          ? "border-[var(--fb-v2-focus-ring)] bg-[var(--fb-v2-accent-subtle)]"
+          : "border-[var(--fb-v2-border)] hover:border-[var(--fb-v2-text-muted)]"
+      }`}
+    >
+      <span className="text-sm font-bold leading-none tabular-nums text-[var(--fb-v2-heading)]">
+        {count}
+      </span>
+      <span className="text-[11px] font-medium leading-none text-[var(--fb-v2-text-muted)]">
+        {label}
+      </span>
+    </button>
+  );
+}
+
 export function InternsHome() {
-  const [activeTeam, setActiveTeam] = useState("All");
+  const [activeTeam, setActiveTeam] = useState<string | null>(null);
 
   const { data, isLoading } = useQuery({
     queryKey: v2Keys.interns,
@@ -18,19 +49,26 @@ export function InternsHome() {
   // Fall back to sample interns when the API is unavailable or returns nothing.
   const interns = !isLoading && apiInterns.length === 0 ? mockInterns : apiInterns;
 
-  const teams = useMemo(
-    () => ["All", ...Array.from(new Set(interns.map((intern) => intern.team))).filter(Boolean)],
-    [interns]
-  );
+  const teamCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+
+    interns.forEach((intern) => {
+      const team = intern.team?.trim();
+      if (!team) return;
+      counts.set(team, (counts.get(team) ?? 0) + 1);
+    });
+
+    return Array.from(counts, ([team, count]) => ({ team, count }));
+  }, [interns]);
 
   const filteredInterns = useMemo(
-    () => (activeTeam === "All" ? interns : interns.filter((intern) => intern.team === activeTeam)),
+    () => (activeTeam ? interns.filter((intern) => intern.team?.trim() === activeTeam) : interns),
     [interns, activeTeam]
   );
 
   if (isLoading) {
     return (
-      <main className="h-full w-full px-4 py-4 md:py-5 lg:px-5">
+      <main className="h-full w-full px-2 py-4 md:py-5">
         <p className="text-sm text-center" style={{ color: "var(--fb-v2-text-muted)" }}>
           Loading interns…
         </p>
@@ -40,38 +78,42 @@ export function InternsHome() {
 
   return (
     <main className="flex h-full w-full flex-col">
-      <div
-        role="tablist"
-        aria-label="Filter by team"
-        className="mx-auto flex w-full max-w-[1200px] items-end overflow-x-auto border-b border-[var(--fb-v2-border)] px-4 pb-0 pt-4 md:pt-5 lg:px-5"
-      >
-        {teams.map((team) => {
-          const isActive = activeTeam === team;
-
-          return (
-            <button
-              key={team}
-              type="button"
-              role="tab"
-              aria-selected={isActive}
-              onClick={() => setActiveTeam(team)}
-              className={`mb-[-1px] flex w-fit min-w-[89px] shrink-0 items-center justify-center whitespace-nowrap rounded-t-[10px] border-b-0 px-2 text-center font-['Inter'] text-[14px] leading-[17px] transition-all duration-200 ${
-                isActive
-                  ? "h-[44px] bg-[#D9D9D9] px-3 font-semibold text-[#323131] dark:bg-[#D9D9D9] dark:text-[#323131]"
-                  : "h-[30px] odd:bg-slate-200 even:bg-slate-100 font-normal text-slate-700 hover:bg-slate-300 dark:odd:bg-[#7E7E7E] dark:even:bg-[#929292] dark:text-[#D9D9D9] dark:hover:bg-[#A0A0A0]"
-              }`}
-            >
-              {team}
-            </button>
-          );
-        })}
-      </div>
-
-      <div className="mx-auto w-full max-w-[1200px] flex-1 px-4 py-4 md:py-5 lg:px-5">
-        <div className="mb-4">
-          <h2 className="text-sm font-semibold text-[var(--fb-v2-text)]">
+      <div className="mx-auto w-full max-w-[1200px] flex-1 px-2 pb-4 pt-4 md:pb-5 md:pt-5">
+        <div className="mb-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <h2 className="shrink-0 text-sm font-semibold text-[var(--fb-v2-text)]">
             {filteredInterns.length} interns
           </h2>
+
+          <ul
+            aria-label="Interns per team"
+            className="flex flex-wrap justify-start gap-2 sm:justify-end"
+          >
+            <li>
+              <FilterBox
+                count={interns.length}
+                label="All"
+                active={activeTeam === null}
+                title="Show all interns"
+                onSelect={() => setActiveTeam(null)}
+              />
+            </li>
+
+            {teamCounts.map(({ team, count }) => {
+              const isActive = activeTeam === team;
+
+              return (
+                <li key={team}>
+                  <FilterBox
+                    count={count}
+                    label={team}
+                    active={isActive}
+                    title={isActive ? "Clear team filter" : `Show ${team} interns`}
+                    onSelect={() => setActiveTeam((current) => (current === team ? null : team))}
+                  />
+                </li>
+              );
+            })}
+          </ul>
         </div>
 
         <div className="grid grid-cols-1 items-stretch gap-6 md:grid-cols-2 lg:grid-cols-3">
