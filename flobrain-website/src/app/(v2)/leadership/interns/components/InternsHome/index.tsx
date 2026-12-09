@@ -24,16 +24,13 @@ export function InternsHome() {
   );
 
   const filteredInterns = useMemo(
-    () =>
-      activeTeam === "All"
-        ? interns
-        : interns.filter((intern) => intern.team === activeTeam),
+    () => (activeTeam === "All" ? interns : interns.filter((intern) => intern.team === activeTeam)),
     [interns, activeTeam]
   );
 
   if (isLoading) {
     return (
-      <main className="h-full w-full px-6 py-6 md:py-8 lg:px-[72px]">
+      <main className="h-full w-full px-4 py-4 md:py-5 lg:px-5">
         <p className="text-sm text-center" style={{ color: "var(--fb-v2-text-muted)" }}>
           Loading interns…
         </p>
@@ -46,7 +43,7 @@ export function InternsHome() {
       <div
         role="tablist"
         aria-label="Filter by team"
-        className="mx-auto flex w-full max-w-[1200px] items-end overflow-x-auto border-b border-[var(--fb-v2-border)] px-6 pb-0 pt-6 md:pt-8 lg:px-[72px]"
+        className="mx-auto flex w-full max-w-[1200px] items-end overflow-x-auto border-b border-[var(--fb-v2-border)] px-4 pb-0 pt-4 md:pt-5 lg:px-5"
       >
         {teams.map((team) => {
           const isActive = activeTeam === team;
@@ -70,7 +67,7 @@ export function InternsHome() {
         })}
       </div>
 
-      <div className="mx-auto w-full max-w-[1200px] flex-1 px-6 py-6 md:py-8 lg:px-[72px]">
+      <div className="mx-auto w-full max-w-[1200px] flex-1 px-4 py-4 md:py-5 lg:px-5">
         <div className="mb-4">
           <h2 className="text-sm font-semibold text-[var(--fb-v2-text)]">
             {filteredInterns.length} interns

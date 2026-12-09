@@ -69,13 +69,9 @@ export function isV2ShellRoute(pathname: string): boolean {
   return SIDEBAR_NAV_ITEMS.some((item) => isPathActive(item.href, pathname));
 }
 
-/** Dashboard, View Teams, and View Interns show the leadership search field. */
+/** Dashboard and View Interns show the leadership search field (Teams has no searchable list). */
 export function showLeadershipSearch(pathname: string): boolean {
-  return (
-    pathname === "/leadership/dashboard" ||
-    pathname === "/leadership/teams" ||
-    pathname === "/leadership/interns"
-  );
+  return pathname === "/leadership/dashboard" || pathname === "/leadership/interns";
 }
 
 /** Title shown on the workspace tab above the center panel. */

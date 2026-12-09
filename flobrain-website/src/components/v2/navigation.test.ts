@@ -28,12 +28,11 @@ describe("V2 navigation active state", () => {
 
   it("shows search only on dashboard, teams, and interns", () => {
     expect(showLeadershipSearch("/leadership/dashboard")).toBe(true);
-    expect(showLeadershipSearch("/leadership/teams")).toBe(true);
+    expect(showLeadershipSearch("/leadership/teams")).toBe(false);
     expect(showLeadershipSearch("/leadership/interns")).toBe(true);
     expect(showLeadershipSearch("/leadership/projects")).toBe(false);
     expect(showLeadershipSearch("/leadership/tasks")).toBe(false);
     expect(showLeadershipSearch("/docs")).toBe(false);
-
   });
 
   it("treats Lead Controls routes as V2 shell pages", () => {

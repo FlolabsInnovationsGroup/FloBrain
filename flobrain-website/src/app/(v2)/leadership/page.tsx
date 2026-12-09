@@ -25,11 +25,41 @@ const INTERNS: Intern[] = [
 ];
 
 const MILESTONES: Milestone[] = [
-  { id: 1, projectName: "Onboarding flow v2", type: "Milestone", team: "Platform", targetDate: "Dec 08, 2026" },
-  { id: 2, projectName: "Model eval report", type: "Deadline", team: "AI Research", targetDate: "Dec 06, 2026" },
-  { id: 3, projectName: "Sprint demo", type: "Milestone", team: "Product", targetDate: "Dec 10, 2026" },
-  { id: 4, projectName: "Analytics dashboard", type: "Deadline", team: "Growth", targetDate: "Dec 05, 2026" },
-  { id: 5, projectName: "API integration handoff", type: "Deadline", team: "Platform", targetDate: "Dec 12, 2026" },
+  {
+    id: 1,
+    projectName: "Onboarding flow v2",
+    type: "Milestone",
+    team: "Platform",
+    targetDate: "Dec 08, 2026",
+  },
+  {
+    id: 2,
+    projectName: "Model eval report",
+    type: "Deadline",
+    team: "AI Research",
+    targetDate: "Dec 06, 2026",
+  },
+  {
+    id: 3,
+    projectName: "Sprint demo",
+    type: "Milestone",
+    team: "Product",
+    targetDate: "Dec 10, 2026",
+  },
+  {
+    id: 4,
+    projectName: "Analytics dashboard",
+    type: "Deadline",
+    team: "Growth",
+    targetDate: "Dec 05, 2026",
+  },
+  {
+    id: 5,
+    projectName: "API integration handoff",
+    type: "Deadline",
+    team: "Platform",
+    targetDate: "Dec 12, 2026",
+  },
 ];
 
 const METRICS = [
@@ -52,9 +82,9 @@ export default function LeadershipIndexPage() {
 
       {/* Tables (default leaderboard view: stacked/column layout) */}
       <div className="space-y-5">
+        <DeadlinesMilestones milestones={MILESTONES} showViewAll />
         <TeamOverview teams={TEAMS} showViewAll />
         <InternOverview interns={INTERNS} showViewAll />
-        <DeadlinesMilestones milestones={MILESTONES} showViewAll />
       </div>
     </div>
   );

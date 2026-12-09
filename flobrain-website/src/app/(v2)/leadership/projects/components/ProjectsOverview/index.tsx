@@ -2,24 +2,12 @@
 
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { fetchProjects, formatIsoDate, v2Keys, type ProjectApi } from "@/lib/v2-api";
-import { mockProjects } from "../mockData";
-import type { Project, ProjectStatus } from "../types";
+import Link from "next/link";
+import { fetchProjects, v2Keys } from "@/lib/v2-api";
+import { mapProject, mockProjects } from "../mockData";
+import type { ProjectStatus } from "../types";
 
 type ProjectFilter = "All" | ProjectStatus;
-
-function mapProject(p: ProjectApi): Project {
-  return {
-    id: String(p.id),
-    name: p.name,
-    teamLead: p.team_lead,
-    team: p.team,
-    interns: p.interns,
-    progress: p.progress,
-    status: p.status as ProjectStatus,
-    targetDate: formatIsoDate(p.target_date),
-  };
-}
 
 export function ProjectsOverview() {
   const [filter, setFilter] = useState<ProjectFilter>("All");
@@ -27,6 +15,7 @@ export function ProjectsOverview() {
   const { data, isLoading } = useQuery({
     queryKey: v2Keys.projects,
     queryFn: fetchProjects,
+    retry: false,
   });
 
   const apiProjects = useMemo(() => (data ?? []).map(mapProject), [data]);
@@ -53,13 +42,9 @@ export function ProjectsOverview() {
   }
 
   return (
-    <main className="h-full w-full px-4 py-5 md:px-5 md:py-6">
-      <div className="mx-auto w-full">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-base font-semibold" style={{ color: "var(--fb-v2-heading)" }}>
-            Projects
-          </h2>
-
+    <main className="flex h-full w-full flex-col p-[2px]">
+      <div className="mx-auto flex min-h-0 w-full flex-1 flex-col">
+        <div className="mb-4 flex flex-wrap items-center justify-end gap-3">
           <label className="flex items-center gap-3 text-xs">
             <span style={{ color: "var(--fb-v2-text-muted)" }}>Filter by</span>
             <select
@@ -81,7 +66,7 @@ export function ProjectsOverview() {
         </div>
 
         <div
-          className="max-h-[calc(100vh-300px)] min-h-[260px] overflow-auto rounded-md border"
+          className="min-h-[260px] flex-1 overflow-auto rounded-md border"
           style={{
             background: "var(--fb-v2-surface)",
             borderColor: "var(--fb-v2-border)",
@@ -90,19 +75,33 @@ export function ProjectsOverview() {
           <table className="w-full min-w-[720px] table-fixed text-left">
             <thead>
               <tr
-                className="text-[10px] font-semibold"
+                className="text-[11px] font-semibold"
                 style={{
                   color: "var(--fb-v2-text-muted)",
                   background: "var(--fb-v2-sidebar-bg)",
                 }}
               >
-                <th className="px-2 py-3" style={cellStyle}>Project</th>
-                <th className="px-2 py-3" style={cellStyle}>Team Lead</th>
-                <th className="px-2 py-3" style={cellStyle}>Team</th>
-                <th className="px-2 py-3" style={cellStyle}>Interns</th>
-                <th className="px-2 py-3" style={cellStyle}>Progress Milestones</th>
-                <th className="px-2 py-3" style={cellStyle}>Status</th>
-                <th className="px-2 py-3" style={cellStyle}>Target Date</th>
+                <th className="px-2 py-3" style={cellStyle}>
+                  Project
+                </th>
+                <th className="px-2 py-3" style={cellStyle}>
+                  Team Lead
+                </th>
+                <th className="px-2 py-3" style={cellStyle}>
+                  Team
+                </th>
+                <th className="px-2 py-3" style={cellStyle}>
+                  Interns
+                </th>
+                <th className="px-2 py-3" style={cellStyle}>
+                  Progress Milestones
+                </th>
+                <th className="px-2 py-3" style={cellStyle}>
+                  Status
+                </th>
+                <th className="px-2 py-3" style={cellStyle}>
+                  Target Date
+                </th>
               </tr>
             </thead>
 
@@ -111,11 +110,29 @@ export function ProjectsOverview() {
                 const progress = Math.min(100, Math.max(0, project.progress));
 
                 return (
-                  <tr key={project.id} className="text-xs" style={{ color: "var(--fb-v2-text)" }}>
-                    <td className="break-words px-2 py-3" style={cellStyle}>{project.name}</td>
-                    <td className="break-words px-2 py-3" style={cellStyle}>{project.teamLead}</td>
-                    <td className="break-words px-2 py-3" style={cellStyle}>{project.team}</td>
-                    <td className="px-2 py-3" style={cellStyle}>{project.interns}</td>
+                  <tr
+                    key={project.id}
+                    className="text-[13px]"
+                    style={{ color: "var(--fb-v2-text)" }}
+                  >
+                    <td className="break-words px-2 py-3" style={cellStyle}>
+                      <Link
+                        href={`/leadership/projects/${project.id}`}
+                        className="font-medium underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
+                        style={{ color: "var(--fb-v2-text)" }}
+                      >
+                        {project.name}
+                      </Link>
+                    </td>
+                    <td className="break-words px-2 py-3" style={cellStyle}>
+                      {project.teamLead}
+                    </td>
+                    <td className="break-words px-2 py-3" style={cellStyle}>
+                      {project.team}
+                    </td>
+                    <td className="px-2 py-3" style={cellStyle}>
+                      {project.interns}
+                    </td>
                     <td className="px-2 py-3" style={cellStyle}>
                       <div className="flex items-center gap-2">
                         <div
@@ -132,14 +149,17 @@ export function ProjectsOverview() {
                             style={{ width: `${progress}%`, background: "#22c55e" }}
                           />
                         </div>
-                        <span className="shrink-0 text-[10px]" style={{ color: "var(--fb-v2-text-muted)" }}>
+                        <span
+                          className="shrink-0 text-[11px]"
+                          style={{ color: "var(--fb-v2-text-muted)" }}
+                        >
                           {progress}%
                         </span>
                       </div>
                     </td>
                     <td className="px-2 py-3" style={cellStyle}>
                       <span
-                        className="whitespace-nowrap text-[10px] font-medium"
+                        className="whitespace-nowrap text-[13px] font-medium"
                         style={{
                           color:
                             project.status === "Completed"
@@ -152,7 +172,9 @@ export function ProjectsOverview() {
                         {project.status}
                       </span>
                     </td>
-                    <td className="whitespace-nowrap px-2 py-3" style={cellStyle}>{project.targetDate}</td>
+                    <td className="whitespace-nowrap px-2 py-3" style={cellStyle}>
+                      {project.targetDate}
+                    </td>
                   </tr>
                 );
               })}
@@ -161,7 +183,7 @@ export function ProjectsOverview() {
                 <tr>
                   <td
                     colSpan={7}
-                    className="px-4 py-10 text-center text-xs"
+                    className="px-4 py-10 text-center text-[13px]"
                     style={{ ...cellStyle, color: "var(--fb-v2-text-muted)" }}
                   >
                     No projects found for this filter.
