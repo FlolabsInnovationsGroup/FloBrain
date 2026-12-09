@@ -52,6 +52,8 @@ describe("V2 navigation active state", () => {
 
   it("titles the workspace tab after the current section", () => {
     expect(workspaceTabLabel("/leadership/activity")).toBe("Leadership");
+    expect(workspaceTabLabel("/tasks")).toBe("My Tasks");
+    expect(workspaceTabLabel("/tasks/my-task-1")).toBe("My Tasks");
     expect(workspaceTabLabel("/docs")).toBe("Flo-Docs");
     expect(workspaceTabLabel("/intern-dashboard")).toBe("Intern Dashboard");
   });

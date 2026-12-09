@@ -77,6 +77,7 @@ export function showLeadershipSearch(pathname: string): boolean {
 /** Title shown on the workspace tab above the center panel. */
 export function workspaceTabLabel(pathname: string): string {
   if (isLeadershipSection(pathname)) return "Leadership";
+  if (isPathActive("/tasks", pathname)) return "My Tasks";
   if (isPathActive("/masterclass", pathname)) return "Masterclass";
   const item = SIDEBAR_NAV_ITEMS.find((nav) => isPathActive(nav.href, pathname));
   if (!item) return "FloBrain";

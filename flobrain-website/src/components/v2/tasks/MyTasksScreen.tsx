@@ -1,6 +1,7 @@
 "use client";
 
 import { ChevronDown } from "lucide-react";
+import Link from "next/link";
 import { useMemo, useState } from "react";
 
 import StatusBadge from "../StatusBadge";
@@ -205,7 +206,12 @@ export function MyTasksScreen({ tasks = getMockMyTasks(), now = new Date() }: My
                       className="transition-colors hover:bg-[var(--fb-v2-surface-raised)]"
                     >
                       <td className="break-words px-4 py-3 font-medium text-[var(--fb-v2-heading)]">
-                        {task.title}
+                        <Link
+                          href={`/tasks/${task.id}`}
+                          className="underline-offset-4 transition-colors hover:text-[var(--fb-v2-accent)] hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--fb-v2-focus-ring)]"
+                        >
+                          {task.title}
+                        </Link>
                       </td>
                       <td className="break-words px-4 py-3 text-[var(--fb-v2-text-muted)]">
                         {task.team.name}

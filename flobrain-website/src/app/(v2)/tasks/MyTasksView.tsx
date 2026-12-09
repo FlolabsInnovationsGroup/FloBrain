@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { getMockMyTasks } from "@/components/v2/tasks/mockMyTasks";
 import { MyTasksScreen } from "@/components/v2/tasks/MyTasksScreen";
 import {
   fetchTasksAssignedToMe,
@@ -46,17 +47,22 @@ function dedupeById(tasks: Task[]): Task[] {
 }
 
 export function MyTasksView() {
-  const { data: assigned } = useQuery({
+  const { data: assigned, isLoading: assignedLoading } = useQuery({
     queryKey: v2Keys.tasksAssignedToMe,
     queryFn: fetchTasksAssignedToMe,
+    retry: false,
   });
 
-  const { data: created } = useQuery({
+  const { data: created, isLoading: createdLoading } = useQuery({
     queryKey: v2Keys.tasksCreatedByMe,
     queryFn: fetchTasksCreatedByMe,
+    retry: false,
   });
 
-  const tasks = dedupeById([...(assigned ?? []), ...(created ?? [])].map(mapApiTask));
+  const apiTasks = dedupeById([...(assigned ?? []), ...(created ?? [])].map(mapApiTask));
+  const loading = assignedLoading || createdLoading;
+  // Fall back to the prototype rows while the API is unavailable or empty.
+  const tasks = !loading && apiTasks.length === 0 ? getMockMyTasks() : apiTasks;
 
   return <MyTasksScreen tasks={tasks} />;
 }
