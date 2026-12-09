@@ -39,9 +39,11 @@ function mapApiTask(t: AssignedTaskApi): Task {
 
 function dedupeById(tasks: Task[]): Task[] {
   const seen = new Set<string>();
-  return tasks.filter((t) => {
-    if (seen.has(t.id)) return false;
-    seen.add(t.id);
+
+  return tasks.filter((task) => {
+    if (seen.has(task.id)) return false;
+
+    seen.add(task.id);
     return true;
   });
 }
@@ -64,5 +66,5 @@ export function MyTasksView() {
   // Fall back to the prototype rows while the API is unavailable or empty.
   const tasks = !loading && apiTasks.length === 0 ? getMockMyTasks() : apiTasks;
 
-  return <MyTasksScreen tasks={tasks} />;
+  return <MyTasksScreen tasks={tasks.length > 0 ? tasks : undefined} />;
 }
