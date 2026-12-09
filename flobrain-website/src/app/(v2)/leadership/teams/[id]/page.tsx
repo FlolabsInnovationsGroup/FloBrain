@@ -1,13 +1,11 @@
 import type { Metadata } from "next";
-import { TeamDetailClient } from "./components/TeamDetailClient";
+import { TeamDetailClient } from "@/components/v2/leadership/teams/TeamDetailClient";
 
 type TeamDetailsPageProps = {
   params: Promise<{ id: string }>;
 };
 
-export async function generateMetadata({
-  params,
-}: TeamDetailsPageProps): Promise<Metadata> {
+export async function generateMetadata({ params }: TeamDetailsPageProps): Promise<Metadata> {
   const { id } = await params;
   return { title: `Team ${id}` };
 }

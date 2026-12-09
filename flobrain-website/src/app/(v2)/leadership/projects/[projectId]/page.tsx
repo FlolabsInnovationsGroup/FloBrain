@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 
-import { getMockProjectDetail } from "../components/mockData";
-import { ProjectDetailClient } from "./components/ProjectDetailClient";
+import { getMockProjectDetail } from "@/components/v2/leadership/projects/mockData";
+import { ProjectDetailClient } from "@/components/v2/leadership/projects/ProjectDetailClient";
 
 type ProjectDetailsPageProps = {
   params: Promise<{ projectId: string }>;
