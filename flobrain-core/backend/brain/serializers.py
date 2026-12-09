@@ -1,10 +1,12 @@
-from rest_framework import serializers
 
+from rest_framework import serializers
+from docs.serializers import AttachmentSerializer
 from .models import Chat, Message
 
 
 class MessageSerializer(serializers.ModelSerializer):
     id = serializers.CharField(read_only=True)
+    attachments = AttachmentSerializer(many=True, read_only=True)
 
     class Meta:
         model = Message
@@ -13,11 +15,17 @@ class MessageSerializer(serializers.ModelSerializer):
             "role",
             "text",
             "image",
+            "attachments",
             "prompt_tokens",
             "completion_tokens",
             "timestamp",
         ]
-        extra_kwargs = {"timestamp": {"source": "created_at", "read_only": True}}
+        extra_kwargs = {
+            "timestamp": {
+                "source": "created_at",
+                "read_only": True,
+            }
+        }
 
     def to_representation(self, instance):
         data = super().to_representation(instance)
@@ -89,3 +97,17 @@ class SendMessageSerializer(serializers.Serializer):
     text = serializers.CharField(allow_blank=True)
     image = serializers.CharField(allow_blank=True, required=False)
     model = serializers.CharField(required=False, allow_blank=True)
+
+    attachment_ids = serializers.ListField(
+        child=serializers.IntegerField(min_value=1),
+        required=False,
+        allow_empty=True,
+        max_length=5,
+    )
+
+    def validate_attachment_ids(self, value):
+        if len(value) != len(set(value)):
+            raise serializers.ValidationError(
+                "Duplicate attachment IDs are not allowed."
+            )
+        return value
