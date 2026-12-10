@@ -10,7 +10,7 @@ deepgram-sdk==3.11.0
 pyaudio==0.2.14
 
 # For loading environment variables
-python-dotenv==1.0.1
+python-dotenv==1.2.2
 
 # For running tests and measuring coverage
 pytest==8.4.1
