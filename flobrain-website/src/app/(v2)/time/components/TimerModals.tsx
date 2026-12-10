@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { CalendarDays, Check } from "lucide-react";
+import { Check } from "lucide-react";
 import type { ProjectApi } from "@/lib/v2-api";
 import {
   type TimeEntry,
@@ -13,7 +13,7 @@ import {
   formatHoursMinutes,
 } from "./timeEntries";
 
-function Modal({
+export function Modal({
   label,
   onClose,
   className,
@@ -209,74 +209,6 @@ export function LogTimeModal({
           title="Saving manual entries needs a backend endpoint that does not exist yet"
         >
           Save entry
-        </button>
-      </div>
-    </Modal>
-  );
-}
-
-/**
- * "Add Goal" form. There is no goals API yet, so Add Goal is disabled.
- */
-export function AddGoalModal({
-  projects,
-  onClose,
-}: {
-  projects: ProjectApi[];
-  onClose: () => void;
-}) {
-  return (
-    <Modal label="Add goal" onClose={onClose} className="fb-v2-timer-modal-goal">
-      <p className="fb-v2-timer-modal-sub fb-v2-timer-modal-sub-light">
-        Set your target and schedule
-      </p>
-      <label className="fb-v2-timer-field">
-        <span>Goal name</span>
-        <input type="text" placeholder="Enter goal name" />
-      </label>
-      <label className="fb-v2-timer-field">
-        <span>Linked project</span>
-        <select defaultValue="">
-          <option value="">All projects</option>
-          {projects.map((item) => (
-            <option key={item.id} value={item.id}>
-              {item.name}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label className="fb-v2-timer-field">
-        <span>Target time (hours)</span>
-        <input type="number" min={0} defaultValue={0} />
-      </label>
-      <label className="fb-v2-timer-field">
-        <span>Deadline / recurring period</span>
-        <span className="fb-v2-timer-datefield">
-          <input
-            type="text"
-            placeholder="Select date or period"
-            aria-label="Deadline or recurring period"
-            onFocus={(event) => {
-              event.currentTarget.type = "date";
-            }}
-            onBlur={(event) => {
-              if (!event.currentTarget.value) event.currentTarget.type = "text";
-            }}
-          />
-          <CalendarDays size={9} aria-hidden />
-        </span>
-      </label>
-      <div className="fb-v2-timer-modal-actions fb-v2-timer-modal-actions-wide">
-        <button type="button" className="fb-v2-timer-action" onClick={onClose}>
-          Cancel
-        </button>
-        <button
-          type="button"
-          className="fb-v2-timer-action fb-v2-timer-action-accent"
-          disabled
-          title="Saving goals needs a backend endpoint that does not exist yet"
-        >
-          Add Goal
         </button>
       </div>
     </Modal>

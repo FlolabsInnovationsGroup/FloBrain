@@ -168,3 +168,84 @@ class TimeEntry(models.Model):
         )
 
         return f"{self.user_id} on {item} ({state})"
+
+class TimeGoal(models.Model):
+    """
+    A number of hours a user wants to track between two dates (inclusive).
+
+    Progress is never stored: goals.goals_with_progress() computes it from
+    the user's completed time entries.
+    """
+
+    class Scope(models.TextChoices):
+        PROJECT = "project", "Project"
+        TASK = "task", "Task"
+        GENERAL = "general", "General"
+
+    user = models.ForeignKey(
+        "users.User",
+        on_delete=models.CASCADE,
+        related_name="time_goals",
+    )
+    title = models.CharField(max_length=255)
+    scope = models.CharField(max_length=20, choices=Scope.choices)
+
+    # A goal has no meaning without the work it measures, so it is deleted
+    # together with its project or task.
+    project = models.ForeignKey(
+        "projects.Project",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="time_goals",
+    )
+    task = models.ForeignKey(
+        "tasks.Task",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="time_goals",
+    )
+
+    target_hours = models.DecimalField(max_digits=6, decimal_places=2)
+    start_date = models.DateField()
+    end_date = models.DateField()
+    note = models.TextField(blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "time_goals"
+        ordering = ["end_date", "id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    Q(
+                        scope="project",
+                        project__isnull=False,
+                        task__isnull=True,
+                    )
+                    | Q(
+                        scope="task",
+                        project__isnull=True,
+                        task__isnull=False,
+                    )
+                    | Q(
+                        scope="general",
+                        project__isnull=True,
+                        task__isnull=True,
+                    )
+                ),
+                name="time_goal_scope_matches_link",
+            ),
+            models.CheckConstraint(
+                condition=Q(end_date__gte=F("start_date")),
+                name="time_goal_end_not_before_start",
+            ),
+            models.CheckConstraint(
+                condition=Q(target_hours__gt=0, target_hours__lte=1000),
+                name="time_goal_target_hours_range",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.title} ({self.target_hours}h)"

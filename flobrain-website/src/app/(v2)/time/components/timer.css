@@ -952,6 +952,21 @@ p.fb-v2-timer-error {
   font-size: 0.625rem;
 }
 
+/* Goal card: edit and delete, next to the status badge */
+.fb-v2-timer-goal-tools {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+.fb-v2-timer-goal-tools button {
+  padding: 0.15rem;
+  color: var(--fb-v2-timer-text-note);
+}
+.fb-v2-timer-goal-tools button:hover,
+.fb-v2-timer-goal-tools button:focus-visible {
+  color: var(--fb-v2-timer-text);
+}
+
 /* History: range menu, timeline, summary and bars */
 .fb-v2-timer-history {
   position: relative;
