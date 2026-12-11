@@ -75,4 +75,31 @@ describe("VaultScreen", () => {
     renderVault("empty");
     await waitFor(() => expect(screen.getByText("The vault is empty.")).toBeInTheDocument());
   });
+
+  it("opens a file page with version history and related files", async () => {
+    renderVault();
+    fireEvent.click(await screen.findByRole("button", { name: "Intern Dashboard Prototype" }));
+    expect(
+      await screen.findByRole("heading", { name: "Intern Dashboard Prototype.fig" })
+    ).toBeInTheDocument();
+    expect(screen.getByText("Up to date. This is the approved copy.")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Version history" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Related files" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Back to FloVault" }));
+    expect(await screen.findByText("Wearables Page Wireframe")).toBeInTheDocument();
+  });
+
+  it("lets a lead approve or send back an upload", async () => {
+    renderVault();
+    fireEvent.click(await screen.findByRole("button", { name: /^Approvals/ }));
+    expect(await screen.findByText("User Research Findings.pdf")).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole("button", { name: "Request changes" })[0]);
+    const send = screen.getByRole("button", { name: "Send back" });
+    expect(send).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("What needs to change?"), {
+      target: { value: "Add the interview dates." },
+    });
+    fireEvent.click(send);
+    expect(await screen.findByText(/was sent back to Jordan Reyes/)).toBeInTheDocument();
+  });
 });

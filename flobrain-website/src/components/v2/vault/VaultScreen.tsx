@@ -1,12 +1,13 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CircleCheck, Lock, Search, X } from "lucide-react";
+import { CircleCheck, Download, Lock, Search, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import {
   checkVaultDuplicates,
   fetchRecentVaultFiles,
+  fetchVaultApprovals,
   fetchVaultFilterOptions,
   requestVaultUpload,
   searchVaultFiles,
@@ -20,7 +21,10 @@ import type {
   VaultUploadDraft,
   VaultUploadMode,
 } from "@/types/vault";
+import { VaultApprovals } from "./VaultApprovals";
 import { VaultDuplicateDialog } from "./VaultDuplicateDialog";
+import { VaultFileView, type FileSection } from "./VaultFileView";
+import { VaultHowTo } from "./VaultHowTo";
 import { VaultErrorState, VaultSection, VaultSelect } from "./VaultControls";
 import {
   EmptyVault,
@@ -48,11 +52,10 @@ const FILTER_LABELS: Record<keyof VaultFilters, string> = {
   status: "Status",
 };
 
-const ACTION_NOTICE: Record<FileAction, string> = {
-  download: "Download",
-  history: "Version history",
-  preview: "Preview",
-};
+type VaultView =
+  | { kind: "home" }
+  | { kind: "file"; id: string; section: FileSection }
+  | { kind: "approvals" };
 
 function hasFilters(filters: VaultFilters): boolean {
   return Object.values(filters).some((value) => value !== "");
@@ -77,6 +80,8 @@ export function VaultScreen({ preview = null }: { preview?: VaultPreview }) {
   const [draft, setDraft] = useState<VaultUploadDraft>(EMPTY_DRAFT);
   const [duplicates, setDuplicates] = useState<VaultFile[]>([]);
   const [notice, setNotice] = useState<{ tone: "info" | "success"; text: string } | null>(null);
+  const [view, setView] = useState<VaultView>({ kind: "home" });
+  const [showHelp, setShowHelp] = useState(false);
 
   const searchParams: VaultSearchParams = useMemo(
     () => ({ ...filters, query: submittedQuery }),
@@ -102,6 +107,12 @@ export function VaultScreen({ preview = null }: { preview?: VaultPreview }) {
     enabled: live && searching,
   });
 
+  const approvals = useQuery({
+    queryKey: vaultKeys.approvals,
+    queryFn: fetchVaultApprovals,
+    enabled: live,
+  });
+
   const star = useMutation({
     mutationFn: (file: VaultFile) => setVaultFileStarred(file.id, !file.starred),
     onMutate: (file) => {
@@ -122,8 +133,8 @@ export function VaultScreen({ preview = null }: { preview?: VaultPreview }) {
         tone: "success",
         text:
           mode === "new_version"
-            ? `${draft.fileName} was sent for approval as a new version.`
-            : `${draft.fileName} was sent for approval.`,
+            ? `${draft.fileName} was sent for approval as a new version. A lead reviews it under Approvals.`
+            : `${draft.fileName} was sent for approval. A lead reviews it under Approvals.`,
       });
       closeUpload();
       void queryClient.invalidateQueries({ queryKey: vaultKeys.all });
@@ -150,6 +161,23 @@ export function VaultScreen({ preview = null }: { preview?: VaultPreview }) {
     setSelected(new Set());
     setShowAllRecent(false);
     setNotice(null);
+    setShowHelp(false);
+    setView({ kind: "home" });
+  }
+
+  function openFile(id: string, section: FileSection = "preview") {
+    setNotice(null);
+    setView({ kind: "file", id, section });
+  }
+
+  function downloadNotice(files: VaultFile[]) {
+    setNotice({
+      tone: "info",
+      text:
+        files.length === 1
+          ? `Download of ${files[0].fileName} starts once the vault API is connected.`
+          : `Download of ${files.length} files starts once the vault API is connected.`,
+    });
   }
 
   function openUpload() {
@@ -177,10 +205,8 @@ export function VaultScreen({ preview = null }: { preview?: VaultPreview }) {
   }
 
   function onAction(file: VaultFile, action: FileAction) {
-    setNotice({
-      tone: "info",
-      text: `${ACTION_NOTICE[action]} for ${file.fileName} opens once the vault API is connected.`,
-    });
+    if (action === "download") downloadNotice([file]);
+    else openFile(file.id, action === "history" ? "history" : "preview");
   }
 
   function toggleSelect(id: string) {
@@ -204,7 +230,9 @@ export function VaultScreen({ preview = null }: { preview?: VaultPreview }) {
   const activeChips = (Object.keys(filters) as Array<keyof VaultFilters>).filter(
     (key) => filters[key]
   );
-  const showHeaderLinks = !uploadOpen && !noResults;
+  const showHeaderLinks = !uploadOpen && !noResults && view.kind === "home";
+  const pendingCount = approvals.data?.files.length ?? 0;
+  const selectedFiles = recentFiles.filter((file) => selected.has(file.id));
 
   function retry() {
     if (preview) {
@@ -244,15 +272,28 @@ export function VaultScreen({ preview = null }: { preview?: VaultPreview }) {
               <button
                 type="button"
                 className="fb-v2-vault-radio"
-                onClick={() =>
-                  setNotice({
-                    tone: "info",
-                    text: "Ask FloVault.ai in plain words, or narrow the list with Custom Search. Uploads are checked for duplicates and sent to leadership for approval.",
-                  })
-                }
+                aria-expanded={showHelp}
+                onClick={() => setShowHelp((value) => !value)}
               >
                 How To
               </button>
+              {approvals.data?.canReview ? (
+                <button
+                  type="button"
+                  className="fb-v2-vault-radio"
+                  onClick={() => {
+                    setNotice(null);
+                    setView({ kind: "approvals" });
+                  }}
+                >
+                  Approvals
+                  {pendingCount > 0 ? (
+                    <span className="fb-v2-vault-count" aria-label={`${pendingCount} waiting`}>
+                      {pendingCount}
+                    </span>
+                  ) : null}
+                </button>
+              ) : null}
             </>
           ) : null}
         </div>
@@ -268,7 +309,35 @@ export function VaultScreen({ preview = null }: { preview?: VaultPreview }) {
         </div>
       ) : null}
 
-      {uploadOpen ? (
+      {showHelp && view.kind === "home" && !uploadOpen ? (
+        <VaultHowTo onClose={() => setShowHelp(false)} />
+      ) : null}
+
+      {view.kind === "file" ? (
+        <VaultFileView
+          key={view.id}
+          id={view.id}
+          section={view.section}
+          onBack={() => setView({ kind: "home" })}
+          onOpen={openFile}
+          onToggleStar={(file) => star.mutate(file)}
+          onDownload={(file) => downloadNotice([file])}
+        />
+      ) : view.kind === "approvals" ? (
+        <VaultApprovals
+          onBack={() => setView({ kind: "home" })}
+          onOpen={(id) => openFile(id)}
+          onReviewed={(file, decision) =>
+            setNotice({
+              tone: "success",
+              text:
+                decision === "approve"
+                  ? `${file.fileName} is approved and now searchable in the vault.`
+                  : `${file.fileName} was sent back to ${file.uploadedBy} with your note.`,
+            })
+          }
+        />
+      ) : uploadOpen ? (
         <VaultSection label="Vault Upload">
           <UploadForm
             draft={draft}
@@ -437,10 +506,35 @@ export function VaultScreen({ preview = null }: { preview?: VaultPreview }) {
                 ) : null
               }
             >
+              {selectedFiles.length > 0 ? (
+                <div className="fb-v2-vault-selection" role="region" aria-label="Selected files">
+                  <p aria-live="polite">
+                    {selectedFiles.length} {selectedFiles.length === 1 ? "file" : "files"} selected
+                  </p>
+                  <button
+                    type="button"
+                    className="fb-v2-vault-btn"
+                    data-variant="primary"
+                    onClick={() => downloadNotice(selectedFiles)}
+                  >
+                    <Download size={14} aria-hidden="true" />
+                    Download
+                  </button>
+                  <button
+                    type="button"
+                    className="fb-v2-vault-btn"
+                    data-variant="outline"
+                    onClick={() => setSelected(new Set())}
+                  >
+                    Clear selection
+                  </button>
+                </div>
+              ) : null}
               {!recentLoading && recentFiles.length === 0 ? (
                 <EmptyVault />
               ) : (
                 <RecentFilesTable
+                  onOpen={(id) => openFile(id)}
                   files={visibleRecent}
                   loading={recentLoading}
                   selected={selected}

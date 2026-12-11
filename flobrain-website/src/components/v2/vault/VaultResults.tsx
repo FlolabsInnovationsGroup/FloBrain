@@ -3,7 +3,7 @@
 import { ChevronDown, Download, Eye, History, Lock, Search, Star } from "lucide-react";
 import type { VaultFile } from "@/types/vault";
 import { FileBadge, StatusPill } from "./VaultControls";
-import { fileMeta, formatLongDate, formatUpdated } from "./vault-format";
+import { STATUS_LABEL, fileMeta, formatLongDate, formatUpdated } from "./vault-format";
 
 type StarProps = {
   file: VaultFile;
@@ -32,11 +32,13 @@ export function RecentFilesTable({
   selected,
   onToggleSelect,
   onToggleStar,
+  onOpen,
 }: {
   files: VaultFile[];
   loading: boolean;
   selected: ReadonlySet<string>;
   onToggleSelect: (id: string) => void;
+  onOpen: (id: string) => void;
   onToggleStar: (file: VaultFile) => void;
 }) {
   return (
@@ -81,7 +83,15 @@ export function RecentFilesTable({
                       onChange={() => onToggleSelect(file.id)}
                     />
                   </td>
-                  <th scope="row">{file.title}</th>
+                  <th scope="row">
+                    <button
+                      type="button"
+                      className="fb-v2-vault-title-link"
+                      onClick={() => onOpen(file.id)}
+                    >
+                      {file.title}
+                    </button>
+                  </th>
                   <td>{file.fileType}</td>
                   <td>{file.team}</td>
                   <td>{file.project}</td>
@@ -122,7 +132,7 @@ function FileDetails({
     ["Project", file.project],
     ["Team", file.team],
     ["Document owner", file.documentOwner],
-    ["Stage", file.status === "wip" ? "WIP" : "Approved", file.status],
+    ["Stage", STATUS_LABEL[file.status], file.status],
   ];
 
   return (
