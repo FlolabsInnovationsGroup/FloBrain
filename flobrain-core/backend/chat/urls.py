@@ -1,9 +1,12 @@
 from django.urls import path
 
 from .views import (
-    ChatRoomListView,
     ChatRoomDetailView,
+    ChatRoomListView,
+    ChatRoomMembersView,
     ChatRoomMessagesView,
+    ChatRoomResourceDetailView,
+    ChatRoomResourceListView,
 )
 
 urlpatterns = [
@@ -22,6 +25,24 @@ urlpatterns = [
         ChatRoomMessagesView.as_view(),
         name="chat-room-messages",
     ),
+    path(
+        "rooms/<int:room_id>/members/",
+        ChatRoomMembersView.as_view(),
+        name="chat-room-members",
+    ),
+    path(
+        "rooms/<int:room_id>/members/<uuid:user_id>/",
+        ChatRoomMembersView.as_view(),
+        name="chat-room-member-detail",
+    ),
+    path(
+        "rooms/<int:room_id>/resources/",
+        ChatRoomResourceListView.as_view(),
+        name="chat-room-resources",
+    ),
+    path(
+        "rooms/<int:room_id>/resources/<int:resource_id>/",
+        ChatRoomResourceDetailView.as_view(),
+        name="chat-room-resource-detail",
+    ),
 ]
-
-

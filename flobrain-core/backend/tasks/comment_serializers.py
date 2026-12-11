@@ -9,19 +9,27 @@ same to the frontend.
 """
 from rest_framework import serializers
 
+from flobrain.sanitize import PlainTextField
+
 from .models import TaskComment
 
 
 class CommentCreateSerializer(serializers.Serializer):
     """Validates the body of POST /api/tasks/{task_id}/comments/.
 
-    Only ``body`` is accepted. The author and task come from the request
-    and URL, never from user input.
+    Accepts ``body`` and optionally ``kind`` (BE-06: feedback, question,
+    blocker or general). The author and task come from the request and URL,
+    never from user input.
     """
 
-    # CharField trims whitespace and rejects blank values by default,
-    # so "" and "   " both return 400.
-    body = serializers.CharField()
+    # Plain text only: HTML is stripped, and "", "   " or markup-only
+    # bodies return 400.
+    body = PlainTextField(max_length=10000)
+    kind = serializers.ChoiceField(
+        choices=TaskComment.KIND_CHOICES,
+        required=False,
+        default=TaskComment.KIND_GENERAL,
+    )
 
 
 class CommentSerializer(serializers.ModelSerializer):
@@ -32,7 +40,7 @@ class CommentSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = TaskComment
-        fields = ["id", "author", "author_name", "body", "created_at"]
+        fields = ["id", "author", "author_name", "body", "kind", "created_at"]
         read_only_fields = fields
 
     def get_author(self, obj):

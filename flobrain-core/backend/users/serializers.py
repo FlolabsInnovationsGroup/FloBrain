@@ -4,6 +4,8 @@ Auth serializers for register/login using users.models.User.
 from django.contrib.auth.hashers import make_password, check_password
 from rest_framework import serializers
 
+from flobrain.sanitize import PlainTextField
+
 from .models import User, UserPreferences, PresetPreferences
 
 # Django Model adds .objects and .DoesNotExist at runtime; type checker needs a hint
@@ -48,9 +50,10 @@ class LoginSerializer(serializers.Serializer):
 
 
 class ProfileSerializer(serializers.Serializer):
-    """Profile read/update: fullName (username), email."""
-    fullName = serializers.CharField(max_length=150, required=False, allow_blank=True, source="username")
+    """Profile read/update: fullName (username), email, specialization."""
+    fullName = PlainTextField(max_length=150, multiline=False, required=False, allow_blank=True, source="username")
     email = serializers.EmailField(required=False)
+    specialization = PlainTextField(max_length=100, multiline=False, required=False, allow_blank=True)
 
     def validate_email(self, value):
         user = self.context.get("user")
@@ -64,6 +67,12 @@ class ProfileSerializer(serializers.Serializer):
         if "email" in validated_data:
             instance.email = validated_data["email"]
         instance.save(update_fields=["username", "email"])
+        if "specialization" in validated_data:
+            from .models import UserProfile
+
+            profile = UserProfile.for_user(instance)
+            profile.specialization = validated_data["specialization"]
+            profile.save(update_fields=["specialization", "updated_at"])
         return instance
 
 

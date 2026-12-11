@@ -328,3 +328,33 @@ class GroupPreferences(models.Model):
         db_table = "group_preferences"
 
 
+
+
+class UserProfile(models.Model):
+    """V2 profile details used by the interns list (BE-10) and the intern
+    dashboard (BE-11). One row per user, created on first use."""
+
+    DEFAULT_INTERNSHIP_TARGET_HOURS = 500
+
+    user = models.OneToOneField(
+        User,
+        on_delete=models.CASCADE,
+        related_name="profile",
+    )
+    designation = models.CharField(max_length=100, blank=True, default="")
+    specialization = models.CharField(max_length=100, blank=True, default="")
+    internship_target_hours = models.PositiveIntegerField(
+        default=DEFAULT_INTERNSHIP_TARGET_HOURS,
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "user_profiles"
+
+    def __str__(self) -> str:
+        return f"Profile of {self.user_id}"
+
+    @classmethod
+    def for_user(cls, user):
+        profile, _ = cls.objects.get_or_create(user=user)
+        return profile
