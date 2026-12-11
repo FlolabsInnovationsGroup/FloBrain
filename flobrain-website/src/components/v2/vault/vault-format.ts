@@ -2,7 +2,9 @@ import type { VaultFile, VaultFileStatus, VaultFilters } from "@/types/vault";
 
 export const STATUS_LABEL: Record<VaultFileStatus, string> = {
   wip: "WIP",
+  pending: "Awaiting approval",
   approved: "Approved",
+  outdated: "Outdated",
 };
 
 export const EMPTY_FILTERS: VaultFilters = {

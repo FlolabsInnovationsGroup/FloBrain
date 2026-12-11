@@ -6,7 +6,11 @@
  * one to the other, so only that file changes when the real endpoint lands.
  */
 
-export type VaultFileStatus = "wip" | "approved";
+/**
+ * wip: draft, still being worked on. pending: uploaded, waiting for a
+ * reviewer. approved: the trusted copy. outdated: a newer version replaced it.
+ */
+export type VaultFileStatus = "wip" | "pending" | "approved" | "outdated";
 
 /** One file record, as `GET /api/vault/files/` is expected to return it. */
 export type VaultFileApi = {
@@ -30,7 +34,36 @@ export type VaultFileApi = {
   download_url: string | null;
   /** True when the current user may delete it (leadership only). */
   can_remove: boolean;
+  /** Latest version of the same document when this one is outdated. */
+  superseded_by: string | null;
+  /** Reviewer note when changes were requested on the upload. */
+  review_note?: string | null;
 };
+
+/** One row of `GET /api/vault/files/:id/versions/`. */
+export type VaultVersionApi = {
+  version: string;
+  status: VaultFileStatus;
+  updated_by: string;
+  updated_at: string;
+  change_note: string;
+};
+
+/** `GET /api/vault/files/:id/`: the file, its versions and related files. */
+export type VaultFileDetailApi = {
+  file: VaultFileApi;
+  versions: VaultVersionApi[];
+  related: VaultFileApi[];
+};
+
+/** `GET /api/vault/approvals/`: uploads waiting for the current reviewer. */
+export type VaultApprovalListApi = {
+  can_review: boolean;
+  count: number;
+  results: VaultFileApi[];
+};
+
+export type VaultReviewDecision = "approve" | "request_changes";
 
 /** DRF-style list envelope. */
 export type VaultFileListApi = {
@@ -79,6 +112,27 @@ export type VaultFile = {
   description: string;
   downloadUrl: string | null;
   canRemove: boolean;
+  supersededBy: string | null;
+  reviewNote: string | null;
+};
+
+export type VaultVersion = {
+  version: string;
+  status: VaultFileStatus;
+  updatedBy: string;
+  updatedAt: string;
+  changeNote: string;
+};
+
+export type VaultFileDetail = {
+  file: VaultFile;
+  versions: VaultVersion[];
+  related: VaultFile[];
+};
+
+export type VaultApprovals = {
+  canReview: boolean;
+  files: VaultFile[];
 };
 
 export type VaultFilters = {
