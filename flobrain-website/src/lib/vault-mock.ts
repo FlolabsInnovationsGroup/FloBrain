@@ -4,7 +4,7 @@
  * the FloVault Figma frames; people are placeholders.
  */
 
-import type { VaultFileApi, VaultFilterOptionsApi } from "@/types/vault";
+import type { VaultFileApi, VaultFilterOptionsApi, VaultVersionApi } from "@/types/vault";
 
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
@@ -14,8 +14,12 @@ function ago(ms: number): string {
   return new Date(Date.now() - ms).toISOString();
 }
 
-type Seed = Omit<VaultFileApi, "uploaded_at" | "updated_at" | "download_url" | "can_remove"> & {
+type Seed = Omit<
+  VaultFileApi,
+  "uploaded_at" | "updated_at" | "download_url" | "can_remove" | "superseded_by"
+> & {
   updated_ago: number;
+  superseded_by?: string;
 };
 
 const SEEDS: Seed[] = [
@@ -290,15 +294,127 @@ const SEEDS: Seed[] = [
     description: "Notes from eight intern interviews about the V1 portal.",
     updated_ago: 21 * DAY,
   },
+  {
+    id: "vf-206",
+    title: "FloBrain Color Scales",
+    file_name: "FloBrain Color Scales (old).fig",
+    file_type: "Figma",
+    team: "UX/UI",
+    project: "FloBrain",
+    version: "v0.9",
+    status: "outdated",
+    size_bytes: null,
+    is_starred: false,
+    uploaded_by: "Sam Rivera",
+    document_owner: "Claudia Lopez",
+    tags: ["design system", "colour"],
+    keywords: ["palette", "tokens", "wireframes"],
+    description: "First pass at the V2 colour scales. Replaced by v1.0.",
+    updated_ago: 40 * DAY,
+    superseded_by: "vf-203",
+  },
+  {
+    id: "vf-108",
+    title: "Q3 Brand Guidelines",
+    file_name: "Q3 Brand Guidelines.pdf",
+    file_type: "PDF",
+    team: "Marketing",
+    project: "FloLabs",
+    version: "v1",
+    status: "outdated",
+    size_bytes: 11_900_000,
+    is_starred: false,
+    uploaded_by: "Alex Morgan",
+    document_owner: "Alex Morgan",
+    tags: ["brand"],
+    keywords: ["logo", "colours", "typography"],
+    description: "Brand guidelines for Q3. Replaced by the Q4 guidelines.",
+    updated_ago: 95 * DAY,
+    superseded_by: "vf-106",
+  },
+  {
+    id: "vf-501",
+    title: "User Research Findings",
+    file_name: "User Research Findings.pdf",
+    file_type: "PDF",
+    team: "Research",
+    project: "FloBrain",
+    version: "v1",
+    status: "pending",
+    size_bytes: 2_300_000,
+    is_starred: false,
+    uploaded_by: "Jordan Reyes",
+    document_owner: "Jordan Reyes",
+    tags: ["research"],
+    keywords: ["interviews", "findings"],
+    description: "Summary of the November intern interviews, with the top five pain points.",
+    updated_ago: 3 * HOUR,
+  },
+  {
+    id: "vf-502",
+    title: "MoodChanger — Onboarding Wireframes",
+    file_name: "MoodChanger — Onboarding Wireframes.fig",
+    file_type: "Figma",
+    team: "UX/UI",
+    project: "MoodChanger",
+    version: "v1.0",
+    status: "pending",
+    size_bytes: null,
+    is_starred: false,
+    uploaded_by: "Sam Rivera",
+    document_owner: "Claudia Lopez",
+    tags: ["wireframe", "onboarding"],
+    keywords: ["mood", "first run", "wireframes"],
+    description: "First set of onboarding wireframes for MoodChanger, ready for a lead review.",
+    updated_ago: 26 * HOUR,
+  },
 ];
 
-export const VAULT_MOCK_FILES: VaultFileApi[] = SEEDS.map(({ updated_ago, ...file }) => ({
-  ...file,
-  uploaded_at: ago(updated_ago + 2 * DAY),
-  updated_at: ago(updated_ago),
-  download_url: null,
-  can_remove: false,
-}));
+export const VAULT_MOCK_FILES: VaultFileApi[] = SEEDS.map(
+  ({ updated_ago, superseded_by, ...file }) => ({
+    ...file,
+    uploaded_at: ago(updated_ago + 2 * DAY),
+    updated_at: ago(updated_ago),
+    download_url: null,
+    can_remove: false,
+    superseded_by: superseded_by ?? null,
+    review_note: null,
+  })
+);
+
+const CHANGE_NOTES = [
+  "Updated layout after the design review.",
+  "Fixed spacing and copy from team feedback.",
+  "Added the missing states and annotations.",
+  "Renamed sections to match the new navigation.",
+];
+
+/**
+ * Version history for a file, newest first. The newest row carries the
+ * file's own status; earlier rows are outdated, the first one is the upload.
+ */
+export function mockVersions(file: VaultFileApi): VaultVersionApi[] {
+  const match = /^v(\d+)(?:\.(\d+))?$/.exec(file.version);
+  const major = match ? Number(match[1]) : 1;
+  const minor = match?.[2] !== undefined ? Number(match[2]) : null;
+  const labels: string[] = [];
+  if (minor === null) {
+    for (let v = major; v >= 1 && labels.length < 5; v -= 1) labels.push(`v${v}`);
+  } else {
+    for (let m = minor; m >= 0 && labels.length < 5; m -= 1) labels.push(`v${major}.${m}`);
+  }
+  const people = [file.uploaded_by, file.document_owner];
+  const updated = new Date(file.updated_at).getTime();
+
+  return labels.map((version, index) => ({
+    version,
+    status: index === 0 ? file.status : "outdated",
+    updated_by: people[index % people.length],
+    updated_at: new Date(updated - index * 4 * DAY).toISOString(),
+    change_note:
+      index === labels.length - 1 ? "First upload." : CHANGE_NOTES[index % CHANGE_NOTES.length],
+  }));
+}
 
 export const VAULT_MOCK_FILTERS: VaultFilterOptionsApi = {
   file_types: ["Figma", "PDF", "Doc", "ZIP", "XLSX"],
@@ -312,5 +428,5 @@ export const VAULT_MOCK_FILTERS: VaultFilterOptionsApi = {
     "FloLabs",
   ],
   versions: ["v1", "v2", "v3", "v4", "v5"],
-  statuses: ["wip", "approved"],
+  statuses: ["wip", "approved", "outdated"],
 };
