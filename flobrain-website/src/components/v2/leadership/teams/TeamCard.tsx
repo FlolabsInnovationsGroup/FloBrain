@@ -1,5 +1,5 @@
 import Link from "next/link";
-import type { Team } from "../../types";
+import type { Team } from "./types";
 
 interface TeamCardProps {
   team: Team;

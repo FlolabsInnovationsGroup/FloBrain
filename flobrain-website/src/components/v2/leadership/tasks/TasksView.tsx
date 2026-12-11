@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { getMockTasks } from "@/components/v2/tasks/mockTasks";
 import { ViewTasksScreen } from "@/components/v2/tasks/ViewTasksScreen";
 import { fetchTasksCreatedByMe, v2Keys, type AssignedTaskApi } from "@/lib/v2-api";
 import type { Task } from "@/types/task";
@@ -37,7 +38,9 @@ export function TasksView() {
     queryFn: fetchTasksCreatedByMe,
   });
 
-  const tasks = (data ?? []).map(mapApiTask);
+  const apiTasks = (data ?? []).map(mapApiTask);
+  // Fall back to sample tasks when the API is unavailable or returns nothing.
+  const tasks = !isLoading && apiTasks.length === 0 ? getMockTasks() : apiTasks;
 
   return (
     <ViewTasksScreen

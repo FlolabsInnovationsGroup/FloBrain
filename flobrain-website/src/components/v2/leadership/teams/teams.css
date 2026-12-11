@@ -12,7 +12,7 @@
   --fb-teams-track: #d9d9d9;
   --fb-teams-success: #11a946;
   --fb-teams-radius: 5px;
-  --fb-teams-margin: 24px;
+  --fb-teams-margin: 16px;
 
   background: transparent;
   color: var(--fb-v2-text);
@@ -29,7 +29,7 @@
 
 @media (min-width: 1024px) {
   .fb-teams-page {
-    --fb-teams-margin: 72px;
+    --fb-teams-margin: 20px;
   }
 }
 

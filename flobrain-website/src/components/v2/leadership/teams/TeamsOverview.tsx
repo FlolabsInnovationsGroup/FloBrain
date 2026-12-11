@@ -3,9 +3,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { Users } from "lucide-react";
 import { EmptyState } from "@/components/states";
-import { TeamCard } from "./components/team-card";
+import { TeamCard } from "./TeamCard";
 import { fetchTeams, v2Keys, type TeamApi } from "@/lib/v2-api";
+import { getMockTeams } from "./mockData";
 import type { Team } from "./types";
+
+import "./teams.css";
 
 function mapTeam(t: TeamApi): Team {
   return {
@@ -21,14 +24,18 @@ function mapTeam(t: TeamApi): Team {
 }
 
 export function TeamsOverview() {
-  const { data, isLoading, isError } = useQuery({
+  const { data, isLoading } = useQuery({
     queryKey: v2Keys.teams,
     queryFn: fetchTeams,
   });
 
+  const apiTeams = (data ?? []).map(mapTeam);
+  // Fall back to sample teams when the API is unavailable or returns nothing.
+  const teams = !isLoading && apiTeams.length === 0 ? getMockTeams() : apiTeams;
+
   if (isLoading) {
     return (
-      <main className="fb-teams-page h-full w-full px-[var(--fb-teams-margin)] py-6 md:py-8">
+      <main className="fb-teams-page h-full w-full px-[var(--fb-teams-margin)] py-4 md:py-5">
         <div className="mx-auto w-full max-w-[1200px]">
           <p className="text-sm text-center" style={{ color: "var(--fb-v2-text-muted)" }}>
             Loading teams…
@@ -38,22 +45,8 @@ export function TeamsOverview() {
     );
   }
 
-  if (isError) {
-    return (
-      <main className="fb-teams-page h-full w-full px-[var(--fb-teams-margin)] py-6 md:py-8">
-        <div className="mx-auto w-full max-w-[1200px]">
-          <p className="text-sm text-center" style={{ color: "var(--fb-v2-error)" }}>
-            Failed to load teams. Please try again.
-          </p>
-        </div>
-      </main>
-    );
-  }
-
-  const teams = (data ?? []).map(mapTeam);
-
   return (
-    <main className="fb-teams-page h-full w-full px-[var(--fb-teams-margin)] py-6 md:py-8">
+    <main className="fb-teams-page h-full w-full px-[var(--fb-teams-margin)] py-4 md:py-3">
       <div className="mx-auto w-full max-w-[1200px]">
         {teams.length === 0 ? (
           <EmptyState

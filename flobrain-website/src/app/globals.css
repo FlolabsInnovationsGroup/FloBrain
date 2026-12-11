@@ -23,7 +23,7 @@
   --fb-hero-accent-secondary: #db2777;
   --fb-hero-body: #1a1b25;
 
-  --fb-navbar-bg: #0B0719;
+  --fb-navbar-bg: #0b0719;
   --fb-navbar-border: rgba(255, 255, 255, 0.06);
   --fb-nav-active-bg: rgba(255, 255, 255, 0.1);
   --fb-nav-text: #a1a1aa;
@@ -88,7 +88,7 @@
   --fb-brain-new-chat-border: rgba(112, 42, 205, 0.35);
   --fb-brain-new-chat-text: #ffffff;
 
-  --fb-card-bg: #D596E9;
+  --fb-card-bg: #d596e9;
   --fb-card-border: rgba(91, 33, 182, 0.12);
   --fb-card-inner-bg: #b6a5c4;
   --fb-feature-card-bg: #3d3649;
@@ -96,7 +96,7 @@
   --fb-app-card-bg: #4a4558;
   --fb-app-card-border: rgba(255, 255, 255, 0.08);
 
-  --fb-dashboard-card-bg: #E2D2FF;
+  --fb-dashboard-card-bg: #e2d2ff;
   --fb-dashboard-card-border: transparent;
   --fb-dashboard-card-shadow: none;
   --fb-dashboard-inner-bg: #c9a7d8;
@@ -132,7 +132,6 @@
   --fb-pricing-grid-label: #6b7280;
   --fb-pricing-grid-value: #1a1b25;
   --fb-pricing-check: #22c55e;
-
 
   --fb-auth-bg: linear-gradient(180deg, #d596e9 0%, #e2d2ff 100%);
   --fb-auth-glow: radial-gradient(circle, rgba(213, 150, 233, 0.35) 0%, transparent 70%);
@@ -500,7 +499,7 @@
   --fb-dashboard-heatmap-2: #8b7000;
   --fb-dashboard-heatmap-3: #e8d000;
   --fb-dashboard-heatmap-4: #ffea00;
-  --fb-dashboard-success: #00D492;
+  --fb-dashboard-success: #00d492;
 
   --fb-pricing-card-bg: rgba(26, 21, 37, 0.9);
   --fb-pricing-card-border: rgba(255, 255, 255, 0.1);
@@ -601,7 +600,11 @@
   --fb-stat-card-bg: rgba(30, 20, 50, 0.5);
   --fb-process-card-bg: #0b0719;
 
-  --fb-footer-banner-bg: linear-gradient(135deg, rgba(236, 72, 153, 0.25), rgba(139, 92, 246, 0.25));
+  --fb-footer-banner-bg: linear-gradient(
+    135deg,
+    rgba(236, 72, 153, 0.25),
+    rgba(139, 92, 246, 0.25)
+  );
   --fb-footer-text: #ffffff;
   --fb-footer-subtext: #9ca3af;
 
@@ -1063,7 +1066,6 @@ body {
   background: var(--fb-app-card-bg);
   border: 1px solid var(--fb-app-card-border);
 }
-
 
 /* .fb-auth-glow {
   background: var(--fb-auth-glow);
@@ -1652,7 +1654,10 @@ body {
 .fb-v2-topbar {
   grid-area: top;
   display: grid;
-  grid-template-columns: minmax(194px, 367.5374fr) minmax(160px, 616.7401px) minmax(232px, 527.7225fr);
+  grid-template-columns: minmax(194px, 367.5374fr) minmax(160px, 616.7401px) minmax(
+      232px,
+      527.7225fr
+    );
   align-items: start;
   box-sizing: border-box;
   height: 65px;
@@ -2088,7 +2093,7 @@ body {
   border: 1px solid var(--fb-v2-border);
   border-bottom: 0;
   border-radius: 0.375rem 0.375rem 0 0;
-  background: var(--fb-v2-tab-bg);
+  background: #666666;
   color: var(--fb-v2-text);
   font-size: 0.6875rem;
   font-weight: 600;
@@ -2618,7 +2623,8 @@ body {
 /* Data colours shared by the preview and the V2 route. */
 .fb-v2-preview,
 .fb-v2-dashboard,
-.fb-v2-activity {
+.fb-v2-activity,
+.fb-v2-scorecard {
   --fb-v2-table-header: #292929;
   --fb-v2-table-column: #626060;
   --fb-v2-table-hover: #747171;
@@ -2634,7 +2640,8 @@ body {
 
 .light .fb-v2-preview,
 .light .fb-v2-dashboard,
-.light .fb-v2-activity {
+.light .fb-v2-activity,
+.light .fb-v2-scorecard {
   --fb-v2-table-header: #e4e2e2;
   --fb-v2-table-column: #f1efef;
   --fb-v2-table-hover: #dfe6f5;
@@ -2659,13 +2666,20 @@ body {
   width: 100%;
   min-width: 0;
 }
-.fb-v2-dashboard .fb-v2-table-scroll:focus-visible { outline: 2px solid var(--fb-v2-focus-ring); outline-offset: 3px; }
+.fb-v2-dashboard .fb-v2-table-scroll:focus-visible {
+  outline: 2px solid var(--fb-v2-focus-ring);
+  outline-offset: 3px;
+}
 /* The center column is narrower than the viewport, so KPI columns follow its width. */
 @container fb-v2-dashboard (max-width: 36rem) {
-  .fb-v2-dashboard .fb-v2-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fb-v2-dashboard .fb-v2-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 @container fb-v2-dashboard (max-width: 22rem) {
-  .fb-v2-dashboard .fb-v2-metrics { grid-template-columns: minmax(0, 1fr); }
+  .fb-v2-dashboard .fb-v2-metrics {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /*
@@ -2673,13 +2687,23 @@ body {
  * styles (.fb-v2-task-*, components/v2/tasks/CreateTaskForm.css), which load
  * after this file, so each override below is one step more specific.
  */
-.fb-v2-task-textarea.fb-v2-project-description { min-height: 3.75rem; }
+.fb-v2-task-textarea.fb-v2-project-description {
+  min-height: 3.75rem;
+}
 /* Unselected dropdowns read like the text placeholders (10px in the design). */
-.fb-v2-project-form .fb-v2-task-select select:has(option[value=""]:checked) { font-size: 0.625rem; }
+.fb-v2-project-form .fb-v2-task-select select:has(option[value=""]:checked) {
+  font-size: 0.625rem;
+}
 /* Status tones for the backend's project statuses. */
-.fb-v2-project-form .fb-v2-task-status .fb-v2-task-input[data-tone="on_track"] { border-color: var(--fb-v2-task-success); }
-.fb-v2-project-form .fb-v2-task-status .fb-v2-task-input[data-tone="at_risk"] { border-color: var(--fb-v2-task-warning); }
-.fb-v2-project-form .fb-v2-task-status .fb-v2-task-input[data-tone="completed"] { border-color: var(--fb-v2-task-accent); }
+.fb-v2-project-form .fb-v2-task-status .fb-v2-task-input[data-tone="on_track"] {
+  border-color: var(--fb-v2-task-success);
+}
+.fb-v2-project-form .fb-v2-task-status .fb-v2-task-input[data-tone="at_risk"] {
+  border-color: var(--fb-v2-task-warning);
+}
+.fb-v2-project-form .fb-v2-task-status .fb-v2-task-input[data-tone="completed"] {
+  border-color: var(--fb-v2-task-accent);
+}
 /* Create Project is a filled blue button in the design (Create Task's is outlined). */
 .fb-v2-task-btn.fb-v2-project-submit {
   background: var(--fb-v2-accent);
@@ -2691,7 +2715,10 @@ body {
   border-color: var(--fb-v2-accent-hover);
   color: var(--fb-v2-on-accent);
 }
-.fb-v2-task-btn.fb-v2-project-submit:disabled { cursor: progress; opacity: 0.7; }
+.fb-v2-task-btn.fb-v2-project-submit:disabled {
+  cursor: progress;
+  opacity: 0.7;
+}
 /*
  * Desktop: fit the window with no page scrollbar. The form card takes the
  * height left under the nav and scrolls inside, instead of Create Task's fixed
@@ -2703,7 +2730,9 @@ body {
     min-height: 0;
     grid-template-rows: auto minmax(0, 1fr);
   }
-  .fb-v2-shell:has(.fb-v2-project-form) :is(.fb-v2-center, .fb-v2-content) { min-height: 0; }
+  .fb-v2-shell:has(.fb-v2-project-form) :is(.fb-v2-center, .fb-v2-content) {
+    min-height: 0;
+  }
   .fb-v2-content .fb-v2-task-page:has(.fb-v2-project-form) {
     display: flex;
     flex: 1 1 auto;
@@ -2721,7 +2750,9 @@ body {
     height: auto;
     max-height: none;
   }
-  .fb-v2-task-create-row:has(.fb-v2-project-form) .fb-v2-design-scroll-rail { align-self: stretch; }
+  .fb-v2-task-create-row:has(.fb-v2-project-form) .fb-v2-design-scroll-rail {
+    align-self: stretch;
+  }
 }
 
 /* Leadership preview experiment: scoped so V1 routes keep their existing styles. */
@@ -2762,7 +2793,10 @@ body {
   --fb-v2-input-border: #858080;
 }
 
-.fb-v2-preview .fb-v2-content { display: block; padding: 24px; }
+.fb-v2-preview .fb-v2-content {
+  display: block;
+  padding: 24px;
+}
 .fb-v2-lead-panel {
   max-width: 992px;
   margin: auto;
@@ -2789,7 +2823,11 @@ body {
   padding-bottom: 16px;
   border-bottom: 1px solid var(--fb-v2-divider);
 }
-.fb-v2-metrics { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+.fb-v2-metrics {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
+}
 .fb-v2-metric-card {
   background: var(--fb-v2-metric-bg);
   border: 1px solid var(--fb-v2-border);
@@ -2817,7 +2855,10 @@ body {
   gap: 12px;
   margin-bottom: 6px;
 }
-.fb-v2-section-heading .fb-v2-section-title { min-width: 0; margin: 0; }
+.fb-v2-section-heading .fb-v2-section-title {
+  min-width: 0;
+  margin: 0;
+}
 .fb-v2-view-all {
   flex-shrink: 0;
   color: var(--fb-v2-progress-fill);
@@ -2826,14 +2867,28 @@ body {
   line-height: 1.5;
   white-space: nowrap;
 }
-.fb-v2-view-all:hover { text-decoration: underline; text-underline-offset: 2px; }
-.fb-v2-view-all:focus-visible { outline: 2px solid var(--fb-v2-focus-ring); outline-offset: 3px; border-radius: 2px; }
+.fb-v2-view-all:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.fb-v2-view-all:focus-visible {
+  outline: 2px solid var(--fb-v2-focus-ring);
+  outline-offset: 3px;
+  border-radius: 2px;
+}
 .fb-v2-table-scroll {
   overflow-x: auto;
   border: 1px solid var(--fb-v2-border);
   border-radius: 5px;
 }
-.fb-v2-table { width: 100%; min-width: 650px; table-layout: fixed; text-align: left; font-size: 13px; border-collapse: collapse; }
+.fb-v2-table {
+  width: 100%;
+  min-width: 650px;
+  table-layout: fixed;
+  text-align: left;
+  font-size: 13px;
+  border-collapse: collapse;
+}
 .fb-v2-table th {
   background: var(--fb-v2-table-header);
   color: var(--fb-v2-text);
@@ -2842,11 +2897,30 @@ body {
   font-size: 11px;
   font-weight: 500;
 }
-.fb-v2-table td { padding: 12px; border-top: 1px solid var(--fb-v2-divider); overflow-wrap: anywhere; }
-.fb-v2-table td:nth-child(even) { background: var(--fb-v2-table-column); }
-.fb-v2-table tbody tr:hover td { background: var(--fb-v2-table-hover); }
-.fb-v2-progress { height: 6px; width: 64px; flex-shrink: 0; overflow: hidden; border-radius: 999px; background: var(--fb-v2-progress-track); }
-.fb-v2-progress-fill { height: 100%; border-radius: inherit; background: var(--fb-v2-progress-fill); }
+.fb-v2-table td {
+  padding: 12px;
+  border-top: 1px solid var(--fb-v2-divider);
+  overflow-wrap: anywhere;
+}
+.fb-v2-table td:nth-child(even) {
+  background: var(--fb-v2-table-column);
+}
+.fb-v2-table tbody tr:hover td {
+  background: var(--fb-v2-table-hover);
+}
+.fb-v2-progress {
+  height: 6px;
+  width: 64px;
+  flex-shrink: 0;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--fb-v2-progress-track);
+}
+.fb-v2-progress-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--fb-v2-progress-fill);
+}
 .fb-v2-preview .fb-v2-btn-primary,
 .fb-v2-preview .fb-v2-btn-ghost {
   min-height: 34px;
@@ -2858,17 +2932,64 @@ body {
   cursor: pointer;
   transition: background 150ms;
 }
-.fb-v2-preview .fb-v2-btn-primary { border: 0; }
-.fb-v2-preview .fb-v2-btn-ghost { background: var(--fb-v2-surface); color: var(--fb-v2-text); border: 1px solid var(--fb-v2-border); }
-.fb-v2-preview .fb-v2-btn-ghost:hover { background: var(--fb-v2-surface-raised); }
-.fb-v2-preview .fb-v2-search { display: flex; align-items: center; gap: 8px; width: 100%; height: auto; margin-left: 0; border: 1px solid var(--fb-v2-input-border); border-radius: 5px; padding-inline: 10px; background: var(--fb-v2-input-bg); }
-.fb-v2-search-submit { cursor: pointer; color: var(--fb-v2-text-muted); padding: 7px 0; flex-shrink: 0; }
-.fb-v2-preview .fb-v2-search-input { width: 100%; height: auto; min-width: 0; padding: 7px 0; border: 0; font-size: 12px; line-height: inherit; background: transparent; color: var(--fb-v2-text); outline: none; }
-.fb-v2-preview .fb-v2-search-input:focus { box-shadow: none; }
-.fb-v2-preview .fb-v2-search-input::-webkit-search-cancel-button { -webkit-appearance: searchfield-cancel-button; }
-.fb-v2-preview .fb-v2-input::placeholder { color: var(--fb-v2-text-subtle); }
-.fb-v2-preview :is(button, input, select, [tabindex]):focus-visible { outline: 2px solid var(--fb-v2-focus-ring); outline-offset: 3px; }
-.fb-v2-preview .fb-v2-search:focus-within { outline: 2px solid var(--fb-v2-focus-ring); outline-offset: 2px; }
+.fb-v2-preview .fb-v2-btn-primary {
+  border: 0;
+}
+.fb-v2-preview .fb-v2-btn-ghost {
+  background: var(--fb-v2-surface);
+  color: var(--fb-v2-text);
+  border: 1px solid var(--fb-v2-border);
+}
+.fb-v2-preview .fb-v2-btn-ghost:hover {
+  background: var(--fb-v2-surface-raised);
+}
+.fb-v2-preview .fb-v2-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: auto;
+  margin-left: 0;
+  border: 1px solid var(--fb-v2-input-border);
+  border-radius: 5px;
+  padding-inline: 10px;
+  background: var(--fb-v2-input-bg);
+}
+.fb-v2-search-submit {
+  cursor: pointer;
+  color: var(--fb-v2-text-muted);
+  padding: 7px 0;
+  flex-shrink: 0;
+}
+.fb-v2-preview .fb-v2-search-input {
+  width: 100%;
+  height: auto;
+  min-width: 0;
+  padding: 7px 0;
+  border: 0;
+  font-size: 12px;
+  line-height: inherit;
+  background: transparent;
+  color: var(--fb-v2-text);
+  outline: none;
+}
+.fb-v2-preview .fb-v2-search-input:focus {
+  box-shadow: none;
+}
+.fb-v2-preview .fb-v2-search-input::-webkit-search-cancel-button {
+  -webkit-appearance: searchfield-cancel-button;
+}
+.fb-v2-preview .fb-v2-input::placeholder {
+  color: var(--fb-v2-text-subtle);
+}
+.fb-v2-preview :is(button, input, select, [tabindex]):focus-visible {
+  outline: 2px solid var(--fb-v2-focus-ring);
+  outline-offset: 3px;
+}
+.fb-v2-preview .fb-v2-search:focus-within {
+  outline: 2px solid var(--fb-v2-focus-ring);
+  outline-offset: 2px;
+}
 .fb-v2-preview .fb-v2-dialog {
   margin: auto;
   width: 460px;
@@ -2881,21 +3002,48 @@ body {
   background: var(--fb-v2-surface);
   color: var(--fb-v2-text);
 }
-.fb-v2-preview .fb-v2-label { margin-bottom: 0.375rem; font-size: 12px; font-weight: 500; }
-.fb-v2-preview .fb-v2-input { min-height: 40px; }
-.fb-v2-preview .fb-v2-input:focus { border-color: var(--fb-v2-input-border); box-shadow: none; }
+.fb-v2-preview .fb-v2-label {
+  margin-bottom: 0.375rem;
+  font-size: 12px;
+  font-weight: 500;
+}
+.fb-v2-preview .fb-v2-input {
+  min-height: 40px;
+}
+.fb-v2-preview .fb-v2-input:focus {
+  border-color: var(--fb-v2-input-border);
+  box-shadow: none;
+}
 @media (max-width: 767px) {
-  .fb-v2-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .fb-v2-preview .fb-v2-content { padding: 16px; }
-  .fb-v2-lead-panel { padding: 0 16px 16px; }
-  .fb-v2-page-header { margin-inline: -16px; padding-inline: 16px; }
+  .fb-v2-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .fb-v2-preview .fb-v2-content {
+    padding: 16px;
+  }
+  .fb-v2-lead-panel {
+    padding: 0 16px 16px;
+  }
+  .fb-v2-page-header {
+    margin-inline: -16px;
+    padding-inline: 16px;
+  }
 }
 @media (max-width: 399px) {
-  .fb-v2-metrics { grid-template-columns: minmax(0, 1fr); }
-  .fb-v2-preview .fb-v2-btn-primary { min-height: 40px; }
+  .fb-v2-metrics {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .fb-v2-preview .fb-v2-btn-primary {
+    min-height: 40px;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
-  .fb-v2-preview *, .fb-v2-preview *::before, .fb-v2-preview *::after { scroll-behavior: auto !important; transition: none !important; }
+  .fb-v2-preview *,
+  .fb-v2-preview *::before,
+  .fb-v2-preview *::after {
+    scroll-behavior: auto !important;
+    transition: none !important;
+  }
 }
 
 /* ─── Leadership Team Activity (/leadership/activity) ─── */
@@ -3034,13 +3182,27 @@ body {
   background: var(--fb-v2-surface-raised);
 }
 
-.fb-v2-activity-table th:nth-child(1) { width: 12%; }
-.fb-v2-activity-table th:nth-child(2) { width: 12%; }
-.fb-v2-activity-table th:nth-child(3) { width: 11%; }
-.fb-v2-activity-table th:nth-child(4) { width: 11%; }
-.fb-v2-activity-table th:nth-child(5) { width: 24%; }
-.fb-v2-activity-table th:nth-child(6) { width: 19%; }
-.fb-v2-activity-table th:nth-child(7) { width: 11%; }
+.fb-v2-activity-table th:nth-child(1) {
+  width: 12%;
+}
+.fb-v2-activity-table th:nth-child(2) {
+  width: 12%;
+}
+.fb-v2-activity-table th:nth-child(3) {
+  width: 11%;
+}
+.fb-v2-activity-table th:nth-child(4) {
+  width: 11%;
+}
+.fb-v2-activity-table th:nth-child(5) {
+  width: 24%;
+}
+.fb-v2-activity-table th:nth-child(6) {
+  width: 19%;
+}
+.fb-v2-activity-table th:nth-child(7) {
+  width: 11%;
+}
 
 .fb-v2-activity-user {
   font-weight: 700;
@@ -3109,12 +3271,20 @@ body {
 }
 
 @container fb-v2-dashboard (max-width: 36rem) {
-  .fb-v2-activity-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; }
-  .fb-v2-activity-filters { justify-content: flex-start; gap: 0.5rem 1.25rem; }
+  .fb-v2-activity-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.75rem;
+  }
+  .fb-v2-activity-filters {
+    justify-content: flex-start;
+    gap: 0.5rem 1.25rem;
+  }
 }
 
 @container fb-v2-dashboard (max-width: 22rem) {
-  .fb-v2-activity-metrics { grid-template-columns: minmax(0, 1fr); }
+  .fb-v2-activity-metrics {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* ─── Flo-Chat group conversation ─── */

@@ -81,19 +81,9 @@
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem 1rem;
-  justify-content: space-between;
+  justify-content: flex-end;
   max-width: 45.5625rem; /* align Filter by with the table edge, not the scroll */
   width: 100%;
-}
-
-.fb-v2-tasks-view-title {
-  color: var(--fb-v2-tasks-heading);
-  font-size: 0.9375rem; /* 15px */
-  font-weight: 500;
-  letter-spacing: 0.04em;
-  line-height: 1;
-  margin: 0;
-  text-transform: uppercase;
 }
 
 /* Figma: plain “Filter by” + chevron (value lives in the native select) */
@@ -437,19 +427,8 @@
 }
 
 /*
- * "Back to tasks" belongs in the create-CTA band (same place as Create Team/Project/Task).
- * When shared layout is present we portal into [data-slot="actions"] and hide the toolbar
- * from task CSS only — shared components stay untouched for merge.
+ * "Back to tasks" sits inline at the top of the page content, below the shared nav band.
  */
-.fb-v2-center:has([data-fb-v2-task-detail]) .fb-v2-toolbar {
-  display: none;
-}
-
-.fb-v2-center:has([data-fb-v2-task-detail]) .fb-v2-actions {
-  align-items: center;
-  display: flex;
-}
-
 .fb-v2-task-detail-back {
   align-items: center;
   color: #d9d9d9;
@@ -460,7 +439,7 @@
   width: fit-content;
 }
 
-/* Fallback when shared actions slot is missing (standalone task branch preview) */
+/* Inline back link aligns with the detail panel width. */
 .fb-v2-task-detail > .fb-v2-task-detail-back {
   max-width: calc(45.5rem + 1.35rem + 6px);
   width: 100%;

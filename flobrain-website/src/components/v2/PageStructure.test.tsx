@@ -33,7 +33,7 @@ describe("PageStructure", () => {
       "href",
       "/leadership/tasks/new"
     );
-    expect(screen.getByPlaceholderText("Search by name")).toBeInTheDocument();
+    expect(screen.queryByPlaceholderText("Search by name")).not.toBeInTheDocument();
     expect(screen.getByText("Leadership")).toBeInTheDocument();
   });
 

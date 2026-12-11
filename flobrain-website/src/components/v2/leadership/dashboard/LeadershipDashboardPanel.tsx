@@ -1,16 +1,13 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import DashboardOverview from "./DashboardOverview";
-import { useLeadershipSearch } from "./LeadershipSearchContext";
-import {
-  initialMilestones,
-  type DemoTask,
-} from "./dashboardMockData";
+import DashboardOverview from "@/components/v2/DashboardOverview";
+import { useLeadershipSearch } from "@/components/v2/LeadershipSearchContext";
+import { initialMilestones, type DemoTask } from "@/components/v2/dashboardMockData";
 import { fetchTeams, fetchInterns, fetchProjects, formatIsoDate, v2Keys } from "@/lib/v2-api";
-import type { Team } from "./TeamOverview";
-import type { Intern } from "./InternOverview";
-import type { Milestone } from "./DeadlinesMilestones";
+import type { Team } from "@/components/v2/TeamOverview";
+import type { Intern } from "@/components/v2/InternOverview";
+import type { Milestone } from "@/components/v2/DeadlinesMilestones";
 
 const noTasks: DemoTask[] = [];
 

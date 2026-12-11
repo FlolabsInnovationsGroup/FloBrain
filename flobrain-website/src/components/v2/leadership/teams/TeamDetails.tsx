@@ -4,7 +4,7 @@ import Link from "next/link";
 
 import { DesignScrollbar } from "@/components/v2/tasks/DesignScrollbar";
 
-import { TeamProjectProgress } from "./components/team-project-progress";
+import { TeamProjectProgress } from "./TeamProjectProgress";
 import type { TeamDetail } from "./types";
 
 type TeamDetailsProps = {

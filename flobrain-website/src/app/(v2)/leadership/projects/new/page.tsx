@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { CreateProjectScreen } from "@/components/v2/projects/CreateProjectScreen";
+import { CreateProjectScreen } from "@/components/v2/leadership/projects/CreateProjectScreen";
 
 export const metadata: Metadata = {
   title: "Create Project",

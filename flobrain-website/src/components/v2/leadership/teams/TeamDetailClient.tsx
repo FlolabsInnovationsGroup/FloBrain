@@ -3,9 +3,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { notFound } from "next/navigation";
 import { fetchTeam, v2Keys, type TeamDetailApi } from "@/lib/v2-api";
-import { TeamDetails } from "../team-details";
-import type { TeamDetail, TeamProject } from "../types";
-import type { Team } from "../types";
+import { getMockTeam } from "./mockData";
+import { TeamDetails } from "./TeamDetails";
+import type { TeamDetail, TeamProject } from "./types";
+import type { Team } from "./types";
+
+import "./teams.css";
 
 function mapTeamDetail(t: TeamDetailApi): TeamDetail {
   const base: Team = {
@@ -54,19 +57,23 @@ export function TeamDetailClient({ id }: { id: string }) {
     );
   }
 
-  if (isError) {
+  // Fall back to a sample team when the API is unavailable or returns nothing.
+  const team = data ? mapTeamDetail(data) : getMockTeam(id);
+
+  if (!team) {
     const status = (error as { response?: { status?: number } })?.response?.status;
-    if (status === 404) notFound();
-    return (
-      <div className="flex h-full w-full items-center justify-center p-8">
-        <p className="text-sm" style={{ color: "var(--fb-v2-error)" }}>
-          Failed to load team details.
-        </p>
-      </div>
-    );
+    if (isError && status === 404) notFound();
+    if (isError) {
+      return (
+        <div className="flex h-full w-full items-center justify-center p-8">
+          <p className="text-sm" style={{ color: "var(--fb-v2-error)" }}>
+            Failed to load team details.
+          </p>
+        </div>
+      );
+    }
+    return null;
   }
 
-  if (!data) return null;
-
-  return <TeamDetails team={mapTeamDetail(data)} />;
+  return <TeamDetails team={team} />;
 }

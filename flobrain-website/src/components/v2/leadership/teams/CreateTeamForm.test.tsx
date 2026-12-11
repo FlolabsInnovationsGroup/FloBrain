@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import CreateTeamPage from "@/app/(v2)/leadership/teams/new/page";
 import CreateTeamForm from "./CreateTeamForm";
 import { renderWithProviders } from "@/test/render";
-import { PageStructure } from "../PageStructure";
+import { PageStructure } from "@/components/v2/PageStructure";
 
 function field(label: string, value: string) {
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
