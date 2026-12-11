@@ -32,6 +32,10 @@ from .models import TimeEntry
 from .periods import get_report_timezone, report_week, start_of_day
 from .serializers import StartTimerSerializer, TimeEntrySerializer
 
+# imports
+from . import monthly_reports, reports
+from .months import InvalidMonth, month_window, parse_month
+
 DEFAULT_LIMIT = 100
 MAX_LIMIT = 500
 
@@ -80,6 +84,23 @@ def _already_running(user):
         },
         status=status.HTTP_409_CONFLICT,
     )
+
+def _requested_month(request):
+    """Returns (MonthWindow | None, error_response). None when ?month is absent."""
+    raw = request.query_params.get("month")
+
+    if raw is None or raw == "":
+        return None, None
+
+    if request.query_params.get("week_of"):
+        return None, _bad_request("Use either month or week_of, not both.")
+
+    try:
+        year, month = parse_month(raw)
+    except InvalidMonth as exc:
+        return None, _bad_request(str(exc))
+
+    return month_window(year, month), None
 
 
 @api_view(["POST"])
@@ -364,3 +385,21 @@ def team_report(request, team_id):
     return Response(
         reports.team_report(team, window)
     )
+
+@api_view(["GET"])
+def my_report(request):
+    user = get_user_from_request(request)
+    if not user:
+        return _unauthorized()
+
+    month, error = _requested_month(request)
+    if error:
+        return error
+    if month is not None:
+        return Response(monthly_reports.personal_month_report(user, month))
+
+    window, error = _requested_week(request)
+    if error:
+        return error
+
+    return Response(reports.personal_report(user, window))
