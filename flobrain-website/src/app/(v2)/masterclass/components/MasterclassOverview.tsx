@@ -1,17 +1,35 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { ArrowUpRight, ChevronDown, CircleAlert, FileText } from "lucide-react";
-import { masterclasses as mockMasterclasses } from "./mockMasterclasses";
+import { useEffect, useMemo, useState } from "react";
+import {
+  ArrowUpRight,
+  ChevronDown,
+  CircleAlert,
+  FileText,
+} from "lucide-react";
+import { apiClient } from "@/lib/axios";
 
 type SortOrder = "asc" | "desc";
-type Masterclass = (typeof mockMasterclasses)[number];
 
-type MasterclassOverviewProps = {
-  /** Defaults to the mock data until the real data source is wired up. */
-  items?: readonly Masterclass[];
-  isLoading?: boolean;
-  isError?: boolean;
+type Masterclass = {
+  id: string;
+  title: string;
+  notionUrl: string;
+};
+
+type ApiMasterclass = {
+  notion_id: string;
+  name: string;
+  url: string;
+};
+
+type MasterclassApiResponse = {
+  results: ApiMasterclass[];
+  pagination?: {
+    page?: number;
+    total_pages?: number;
+    total_count?: number;
+  };
 };
 
 const SKELETON_ROWS = [
@@ -23,17 +41,60 @@ const SKELETON_ROWS = [
 ];
 
 /** Masterclass list for the top-level /masterclass route. */
-export function MasterclassOverview({
-  items = mockMasterclasses,
-  isLoading = false,
-  isError = false,
-}: MasterclassOverviewProps) {
+export function MasterclassOverview() {
   const [sortOrder, setSortOrder] = useState<SortOrder>("asc");
+  const [items, setItems] = useState<Masterclass[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isError, setIsError] = useState(false);
+
+  useEffect(() => {
+    let isMounted = true;
+
+    const fetchMasterclasses = async () => {
+      try {
+        setIsLoading(true);
+        setIsError(false);
+
+        const response = await apiClient.get<MasterclassApiResponse>(
+          "/api/masterclasses/"
+        );
+
+        if (!isMounted) return;
+
+        const masterclasses = (response.data.results ?? []).map((item) => ({
+          id: item.notion_id,
+          title: item.name,
+          notionUrl: item.url,
+        }));
+
+        setItems(masterclasses);
+      } catch (error) {
+        console.error("Failed to fetch masterclasses:", error);
+
+        if (isMounted) {
+          setIsError(true);
+          setItems([]);
+        }
+      } finally {
+        if (isMounted) {
+          setIsLoading(false);
+        }
+      }
+    };
+
+    fetchMasterclasses();
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
 
   const sortedMasterclasses = useMemo(
     () =>
       [...items].sort((a, b) =>
-        sortOrder === "asc" ? a.title.localeCompare(b.title) : b.title.localeCompare(a.title)
+        sortOrder === "asc"
+          ? a.title.localeCompare(b.title)
+          : b.title.localeCompare(a.title)
       ),
     [items, sortOrder]
   );
@@ -55,22 +116,28 @@ export function MasterclassOverview({
       </div>
 
       <div className="mb-4 mt-6 flex flex-wrap items-center justify-between gap-3">
-        <p className="text-xl text-[var(--fb-v2-text-muted)]">{count} Masterclasses</p>
+        <p className="text-xl text-[var(--fb-v2-text-muted)]">
+          {count} Masterclasses
+        </p>
 
         {showSort && (
           <div className="flex items-center gap-2 text-[13px] text-[var(--fb-v2-text-muted)]">
             <span>Sort by</span>
+
             <label className="relative inline-flex items-center">
               <select
                 aria-label="Sort masterclasses"
                 value={sortOrder}
                 disabled={isLoading}
-                onChange={(event) => setSortOrder(event.target.value as SortOrder)}
+                onChange={(event) =>
+                  setSortOrder(event.target.value as SortOrder)
+                }
                 className="h-9 min-w-[110px] appearance-none rounded-[5px] border border-[var(--fb-v2-input-border)] bg-[var(--fb-v2-input-bg)] py-1.5 pl-3 pr-8 text-[13px] text-[var(--fb-v2-text)] outline-none transition-colors hover:border-[var(--fb-v2-border)] focus-visible:border-[var(--fb-v2-focus-ring)] focus-visible:ring-2 focus-visible:ring-[var(--fb-v2-accent-subtle)] disabled:cursor-not-allowed disabled:opacity-60 [&>option]:bg-[var(--fb-v2-input-bg)] [&>option]:text-[var(--fb-v2-text)]"
               >
                 <option value="asc">Title (A-Z)</option>
                 <option value="desc">Title (Z-A)</option>
               </select>
+
               <ChevronDown
                 className="pointer-events-none absolute right-2.5 text-[var(--fb-v2-text-muted)]"
                 size={14}
@@ -88,11 +155,15 @@ export function MasterclassOverview({
           aria-busy={isLoading}
         >
           <table className="w-full table-fixed border-collapse text-left text-[13px]">
-            <caption className="sr-only">Masterclasses and their Notion pages</caption>
+            <caption className="sr-only">
+              Masterclasses and their Notion pages
+            </caption>
+
             <colgroup>
               <col />
               <col className="w-[200px]" />
             </colgroup>
+
             <thead className="bg-[var(--fb-v2-surface-raised)] text-xl font-medium uppercase tracking-wide text-[var(--fb-v2-text-muted)]">
               <tr>
                 <th scope="col" className="px-4 py-3 font-medium">
@@ -103,6 +174,7 @@ export function MasterclassOverview({
                 </th>
               </tr>
             </thead>
+
             <tbody className="divide-y divide-[var(--fb-v2-divider)]">
               {isLoading
                 ? SKELETON_ROWS.map((row, index) => (
@@ -127,16 +199,27 @@ export function MasterclassOverview({
                       <td className="break-words px-4 font-medium text-[var(--fb-v2-heading)]">
                         {masterclass.title}
                       </td>
+
                       <td className="px-4">
-                        <a
-                          href={masterclass.notionUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 font-medium text-[var(--fb-masterclass-notion-link)] hover:underline"
-                        >
-                          Open in Notion
-                          <ArrowUpRight size={14} strokeWidth={2} aria-hidden="true" />
-                        </a>
+                        {masterclass.notionUrl ? (
+                          <a
+                            href={masterclass.notionUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 font-medium text-[var(--fb-masterclass-notion-link)] hover:underline"
+                          >
+                            Open in Notion
+                            <ArrowUpRight
+                              size={14}
+                              strokeWidth={2}
+                              aria-hidden="true"
+                            />
+                          </a>
+                        ) : (
+                          <span className="text-[var(--fb-v2-text-muted)]">
+                            Link unavailable
+                          </span>
+                        )}
                       </td>
                     </tr>
                   ))}
@@ -156,7 +239,9 @@ export function MasterclassOverview({
       {isError && (
         <StateCard
           role="alert"
-          icon={<CircleAlert size={20} strokeWidth={1.75} aria-hidden="true" />}
+          icon={
+            <CircleAlert size={20} strokeWidth={1.75} aria-hidden="true" />
+          }
           title="We couldn't load your masterclasses"
           description="Something went wrong while getting them from Notion. Check your connection and try again."
         />
@@ -184,7 +269,11 @@ function StateCard({
       <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-[var(--fb-v2-accent-subtle)] text-[var(--fb-masterclass-notion-link)]">
         {icon}
       </div>
-      <h2 className="text-sm font-semibold text-[var(--fb-v2-heading)]">{title}</h2>
+
+      <h2 className="text-sm font-semibold text-[var(--fb-v2-heading)]">
+        {title}
+      </h2>
+
       <p className="max-w-[420px] text-[12px] leading-relaxed text-[var(--fb-v2-text-muted)]">
         {description}
       </p>

@@ -38,7 +38,10 @@ urlpatterns = [
     path("", include("model_registry.urls")),
     path("", include("contact.urls")),
 
-    # Personal Kanban task routes
+    #masterclasses
+    path("api/masterclasses/", include("masterclasses.urls")),
+
+    # Personal Kanban task routesdocker compose exec web sh -c "grep -n -A65 -B10 'def get_user_from_request' users/views.py"
     path("api/tasks/", include("tasks.urls")),
     path("api/reports/", include("tasks.report_urls")),
     path("api/time-entries/", include("time_tracking.api_urls")),

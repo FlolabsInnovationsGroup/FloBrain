@@ -1,14 +1,14 @@
+
 """
 Read-only mirror of the Notion data FloBrain V2 needs (Floffice workspace):
-Teams, Team Members and Tasks.
+Teams, Team Members, Tasks and Masterclasses.
 
-Dashboards query these tables instead of calling Notion per request: Notion
-allows about 3 requests/second per integration, and a mirror keeps the V2
-endpoints fast and available when Notion is slow or down. The mirror is
-refreshed by ``notion_sync.sync`` (Celery beat or ``manage.py sync_notion``).
+Dashboards query these tables instead of calling Notion per request. The mirror
+is refreshed by notion_sync.sync (Celery beat or manage.py sync_notion).
 
 People are matched to FloBrain users by email (case-insensitive).
 """
+
 from django.db import models
 
 
@@ -154,3 +154,43 @@ class NotionSyncState(models.Model):
 
     def __str__(self):
         return self.source
+
+
+class NotionMasterclass(models.Model):
+    """Read-only mirror of a Masterclass page in the Notion database."""
+
+    notion_id = models.CharField(max_length=36, primary_key=True)
+    name = models.CharField(max_length=500, blank=True, default="")
+    url = models.URLField(max_length=500, blank=True, default="")
+    last_edited_time = models.DateTimeField(null=True, blank=True)
+    synced_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "notion_masterclasses"
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name or self.notion_id
+
+
+class NotionMasterclassTeam(models.Model):
+    """Links a Notion Masterclass page to a Notion team."""
+
+    masterclass = models.ForeignKey(
+        NotionMasterclass,
+        on_delete=models.CASCADE,
+        related_name="team_links",
+    )
+    team_notion_id = models.CharField(max_length=36, db_index=True)
+
+    class Meta:
+        db_table = "notion_masterclass_teams"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["masterclass", "team_notion_id"],
+                name="notion_mclass_team_uniq",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.masterclass} - {self.team_notion_id}"

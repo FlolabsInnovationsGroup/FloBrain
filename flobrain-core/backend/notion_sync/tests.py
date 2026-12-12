@@ -11,7 +11,15 @@ from users.models import Role, User, UserRole
 
 from . import parsing
 from .client import NotionClient, NotionError
-from .models import NotionMember, NotionSyncState, NotionTask, NotionTaskPerson, NotionTeam
+from .models import (
+    NotionMasterclass,
+    NotionMasterclassTeam,
+    NotionMember,
+    NotionSyncState,
+    NotionTask,
+    NotionTaskPerson,
+    NotionTeam,
+)
 from .services import tasks_for_teams, tasks_for_user
 from .sync import SyncAlreadyRunning, run_sync
 
@@ -19,6 +27,7 @@ TEAM_ID = "2a2a1576-9551-80ec-bf33-d12fa39040ee"
 MEMBER_ID = "336a1576-9551-81de-a0c4-f0eec403d7af"
 TASK_ID = "42aa1576-9551-807b-ab4b-d72e9f4200bf"
 TASK_ID_2 = "428a1576-9551-80a4-9717-d0d1c4146293"
+MASTERCLASS_ID = "52aa1576-9551-80ab-bc4d-d72e9f4200bf"
 
 
 def rich(text):
@@ -70,6 +79,23 @@ def task_page(page_id=TASK_ID, status="In Progress", edited="2026-12-02T10:00:00
         },
     }
 
+def masterclass_page():
+    return {
+        "object": "page",
+        "id": MASTERCLASS_ID,
+        "url": f"https://www.notion.so/{MASTERCLASS_ID.replace('-', '')}",
+        "last_edited_time": "2026-12-03T10:00:00.000Z",
+        "properties": {
+            "Name": {
+                "type": "title",
+                "title": rich("Python Masterclass"),
+            },
+            "Teams": {
+                "type": "relation",
+                "relation": [{"id": TEAM_ID}],
+            },
+        },
+    }
 
 class FakeClient:
     def __init__(self, pages_by_source):
@@ -85,6 +111,7 @@ class FakeClient:
     NOTION_TEAMS_DATA_SOURCE_ID="teams-ds",
     NOTION_MEMBERS_DATA_SOURCE_ID="members-ds",
     NOTION_TASKS_DATA_SOURCE_ID="tasks-ds",
+    NOTION_MASTERCLASSES_DATA_SOURCE_ID="masterclasses-ds",
 )
 class SyncTests(TestCase):
     def setUp(self):
@@ -92,16 +119,27 @@ class SyncTests(TestCase):
         self.intern = User.objects.create(username="ada", email="intern@example.test", password_hash="x")
         self.lead = User.objects.create(username="lead", email="lead@example.test", password_hash="x")
 
-    def client_with(self, tasks=None, members=None, teams=None):
+    def client_with(self, tasks=None, members=None, teams=None, masterclasses=None):
         return FakeClient({
             "teams-ds": teams if teams is not None else [team_page()],
             "members-ds": members if members is not None else [member_page()],
             "tasks-ds": tasks if tasks is not None else [task_page()],
+            "masterclasses-ds": (
+                masterclasses if masterclasses is not None else []
+            ),
         })
 
     def test_full_sync_mirrors_and_links_users(self):
         counts = run_sync(full=True, client=self.client_with())
-        self.assertEqual(counts, {"teams": 1, "members": 1, "tasks": 1})
+        self.assertEqual(
+            counts,
+            {
+                "teams": 1,
+                "members": 1,
+                "tasks": 1,
+                "masterclasses": 0,
+            },
+        )
 
         team = NotionTeam.objects.get()
         self.assertEqual((team.name, team.masterclass_count), ("Backend", 2))
@@ -135,6 +173,29 @@ class SyncTests(TestCase):
         run_sync(full=True, client=self.client_with(tasks=[task_page()]))
         self.assertEqual(NotionTask.objects.count(), 1)
 
+    def test_masterclass_sync_mirrors_masterclass_and_team_links(self):
+        counts = run_sync(
+            full=True,
+            client=self.client_with(
+                masterclasses=[masterclass_page()],
+            ),
+        )
+
+        self.assertEqual(counts["masterclasses"], 1)
+
+        masterclass = NotionMasterclass.objects.get(
+            notion_id=MASTERCLASS_ID,
+        )
+
+        self.assertEqual(masterclass.name, "Python Masterclass")
+        self.assertTrue(masterclass.url.startswith("https://www.notion.so/"))
+
+        self.assertTrue(
+            NotionMasterclassTeam.objects.filter(
+                masterclass=masterclass,
+                team_notion_id=TEAM_ID,
+            ).exists()
+        )
     def test_trashed_page_is_removed(self):
         run_sync(full=True, client=self.client_with())
         trashed = task_page()
@@ -189,7 +250,7 @@ class ParsingTests(SimpleTestCase):
         self.assertEqual(parsing.page_url({"url": "javascript:alert(1)"}), "")
 
 
-@override_settings(NOTION_API_TOKEN="secret-test-token", NOTION_HTTP_TIMEOUT_SECONDS=1)
+@override_settings(NOTION_API_TOKEN="secret-test-token", NOTION_HTTP_TIMEOUT_SECONDS=1, NOTION_MASTERCLASSES_DATA_SOURCE_ID="masterclasses-ds",)
 class ClientTests(SimpleTestCase):
     def response(self, status, body=None, headers=None):
         r = mock.Mock()

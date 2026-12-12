@@ -87,6 +87,7 @@ INSTALLED_APPS = [
     "chat",
     "time_tracking",
     "notion_sync",
+    "masterclasses",
     "activity",
     "leadership",
 ]
@@ -434,6 +435,10 @@ NOTION_TEAMS_DATA_SOURCE_ID = os.environ.get(
 )
 NOTION_HTTP_TIMEOUT_SECONDS = float(os.environ.get("NOTION_HTTP_TIMEOUT_SECONDS", "15"))
 NOTION_SYNC_INTERVAL_MINUTES = int(os.environ.get("NOTION_SYNC_INTERVAL_MINUTES", "10"))
+NOTION_MASTERCLASSES_DATA_SOURCE_ID = os.getenv(
+    "NOTION_MASTERCLASSES_DATA_SOURCE_ID",
+    "",
+)
 
 if NOTION_API_TOKEN:
     CELERY_BEAT_SCHEDULE = {
