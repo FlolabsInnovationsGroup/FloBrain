@@ -19,6 +19,10 @@ class ActivityLog(models.Model):
     TYPE_DOC = "doc_created"
     TYPE_FILE = "file_uploaded"
 
+    # Masterclass activity types
+    TYPE_MASTERCLASS_ASSIGNED = "masterclass_assigned"
+    TYPE_MASTERCLASS_COMPLETED = "masterclass_completed"
+
     TYPE_CHOICES = [
         (TYPE_TASK_CREATED, "Task created"),
         (TYPE_TASK_UPDATED, "Task updated"),
@@ -30,6 +34,8 @@ class ActivityLog(models.Model):
         (TYPE_TIME, "Time logged"),
         (TYPE_DOC, "Document created"),
         (TYPE_FILE, "File uploaded"),
+        (TYPE_MASTERCLASS_ASSIGNED, "Masterclass assigned"),
+        (TYPE_MASTERCLASS_COMPLETED, "Masterclass completed"),
     ]
 
     actor = models.ForeignKey(
@@ -56,7 +62,11 @@ class ActivityLog(models.Model):
         blank=True,
         related_name="activity_logs",
     )
-    activity_type = models.CharField(max_length=32, choices=TYPE_CHOICES, db_index=True)
+    activity_type = models.CharField(
+        max_length=32,
+        choices=TYPE_CHOICES,
+        db_index=True,
+    )
     target_type = models.CharField(max_length=32, blank=True, default="")
     target_id = models.CharField(max_length=64, blank=True, default="")
     details = models.CharField(max_length=500, blank=True, default="")
