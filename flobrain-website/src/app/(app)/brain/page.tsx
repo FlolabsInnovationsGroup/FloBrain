@@ -2,7 +2,8 @@
 
 import { useState, useCallback, useEffect, useRef, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import type { ChatHistory, Folder, Message } from '@/types/chat';
+import { useQuery } from '@tanstack/react-query';
+import type { ChatHistory, Folder, Message, RouterMode } from '@/types/chat';
 import { useAuth } from '@/contexts/AuthContext';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
@@ -10,6 +11,8 @@ import { apiChatToChatHistory, apiChatListToChatHistory } from './lib/brainApi';
 import { LeftPanel } from '@/app/home/components/left-panel';
 import ChatArea from './components/ChatArea/index';
 import ChatInput from './components/MessageInput/index';
+import FloRouterControls, { type ModelPickerState } from './components/FloRouterControls/index';
+import { checkFloRouterHealth, routeChat, suggestModels, toRouterMessages } from './lib/florouter';
 import jsPDF from 'jspdf';
 import { BarChart3, PanelLeft, X } from 'lucide-react';
 import { MotionProvider, Reveal, Stagger, StaggerItem } from '@/components/motion';
@@ -237,7 +240,27 @@ function BrainPageContent() {
   const [preferences, setPreferences] = useState<BrainPreferences>(DEFAULT_PREFERENCES);
   const [mobileSessionsOpen, setMobileSessionsOpen] = useState(false);
   const [mobileConfidenceOpen, setMobileConfidenceOpen] = useState(false);
+  const [routerMode, setRouterMode] = useState<RouterMode>('normal');
+  const [autoPilot, setAutoPilot] = useState(true);
+  const [picker, setPicker] = useState<ModelPickerState | null>(null);
+  const pickerImageRef = useRef<string | undefined>(undefined);
+  const messagesRef = useRef<Message[]>([]);
   const router = useRouter();
+
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
+
+  // FloRouter answers the signed-out (local) chat. The backend send endpoint
+  // takes no model, so signed-in chats keep the backend flow unchanged.
+  const { data: routerHealthy, refetch: recheckRouter } = useQuery({
+    queryKey: ['florouter-health'],
+    queryFn: checkFloRouterHealth,
+    enabled: !isAuthenticated,
+    retry: false,
+    refetchInterval: 30_000,
+  });
+  const routerOn = !isAuthenticated && routerHealthy === true;
   const searchParams = useSearchParams();
 
   useEffect(() => {
@@ -267,7 +290,7 @@ function BrainPageContent() {
   }, [closeMobileSidebars]);
 
   // Store pending message to send after chat creation
-  const pendingMessageRef = useRef<{ text: string; image?: string } | null>(null);
+  const pendingMessageRef = useRef<{ text: string; image?: string; model?: string } | null>(null);
 
   // Fetch chats from backend when authenticated
   useEffect(() => {
@@ -416,59 +439,119 @@ function BrainPageContent() {
       .finally(() => setIsLoading(false));
   }, [currentChatId, isAuthenticated, applyChatFromApi]);
 
-  // Send pending message after chat is created (local flow)
-  useEffect(() => {
-    if (!currentChatId || !pendingMessageRef.current || isAuthenticated) return;
-    const { text, image } = pendingMessageRef.current;
-    pendingMessageRef.current = null;
-
-    const userMessage: Message = {
-      id: `msg-${Date.now()}`,
-      type: 'user',
-      text,
-      image,
-      timestamp: new Date(),
-    };
-    setMessages((prev) => [...prev, userMessage]);
-    setChatHistory((prev) =>
-      prev.map((chat) =>
-        chat.id === currentChatId
-          ? {
-              ...chat,
-              messages: [...chat.messages, userMessage],
-              title:
-                chat.title === 'New Chat'
-                  ? text.slice(0, 30) + (text.length > 30 ? '...' : '')
-                  : chat.title,
-            }
-          : chat
-      )
-    );
-
-    setIsLoading(true);
-    setTimeout(() => {
-      const aiMessage: Message = {
+  /** Reply for the local (signed-out) chat: FloRouter when a model is given, else the demo reply. */
+  const localReply = useCallback(
+    async (text: string, history: Message[], model: string | undefined): Promise<Message> => {
+      if (model) {
+        try {
+          const reply = await routeChat(toRouterMessages(history, text), model, routerMode);
+          return {
+            id: `msg-${Date.now()}-ai`,
+            type: 'assistant',
+            text: reply.text,
+            timestamp: new Date(),
+            prompt_tokens: reply.promptTokens,
+            completion_tokens: reply.completionTokens,
+            routing: reply.routing,
+          };
+        } catch {
+          // FloRouter failed: re-check so the controls show the offline notice, then fall back.
+          void recheckRouter();
+        }
+      } else {
+        await new Promise((resolve) => setTimeout(resolve, 800));
+      }
+      return {
         id: `msg-${Date.now()}-ai`,
         type: 'assistant',
         text: `I understand you're asking about "${text}". This is a demo response. Sign in to sync with the backend.`,
         timestamp: new Date(),
       };
-      setMessages((prev) => [...prev, aiMessage]);
+    },
+    [routerMode, recheckRouter]
+  );
+
+  const sendLocal = useCallback(
+    async (chatId: number, text: string, image?: string, model?: string) => {
+      const history = messagesRef.current;
+      const userMessage: Message = {
+        id: `msg-${Date.now()}`,
+        type: 'user',
+        text,
+        image,
+        timestamp: new Date(),
+      };
+      setMessages((prev) => [...prev, userMessage]);
       setChatHistory((prev) =>
         prev.map((chat) =>
-          chat.id === currentChatId
-            ? { ...chat, messages: [...chat.messages, aiMessage] }
+          chat.id === chatId
+            ? {
+                ...chat,
+                messages: [...chat.messages, userMessage],
+                title:
+                  chat.title === 'New Chat'
+                    ? text.slice(0, 30) + (text.length > 30 ? '...' : '')
+                    : chat.title,
+              }
             : chat
         )
       );
+
+      setIsLoading(true);
+      const aiMessage = await localReply(text, history, model);
+      setMessages((prev) => [...prev, aiMessage]);
+      setChatHistory((prev) =>
+        sortChatsByLastUsed(
+          prev.map((chat) =>
+            chat.id === chatId
+              ? { ...chat, messages: [...chat.messages, aiMessage], timestamp: new Date() }
+              : chat
+          )
+        )
+      );
       setIsLoading(false);
-    }, 800);
-  }, [currentChatId, isAuthenticated]);
+    },
+    [localReply]
+  );
+
+  // Send pending message after chat is created (local flow)
+  useEffect(() => {
+    if (!currentChatId || !pendingMessageRef.current || isAuthenticated) return;
+    const { text, image, model } = pendingMessageRef.current;
+    pendingMessageRef.current = null;
+    queueMicrotask(() => void sendLocal(currentChatId, text, image, model));
+  }, [currentChatId, isAuthenticated, sendLocal]);
+
+  /** Auto-pilot off: rank FloRouter's top 5 models for this prompt; the user picks one. */
+  const openModelPicker = useCallback(
+    async (text: string, image?: string) => {
+      pickerImageRef.current = image;
+      setPicker({ prompt: text, loading: true });
+      try {
+        const result = await suggestModels(toRouterMessages(messagesRef.current, text), routerMode, 5);
+        setPicker((p) => (p && p.prompt === text ? { ...p, loading: false, result } : p));
+      } catch {
+        setPicker((p) =>
+          p && p.prompt === text
+            ? { ...p, loading: false, error: 'FloRouter could not rank models right now. Cancel, or turn Auto-pilot on.' }
+            : p
+        );
+        void recheckRouter();
+      }
+    },
+    [routerMode, recheckRouter]
+  );
 
   const handleSendMessage = useCallback(
-    async (text: string, image?: string) => {
+    async (text: string, image?: string, pickedModel?: string) => {
+      if (routerOn && !autoPilot && !pickedModel) {
+        void openModelPicker(text, image);
+        return;
+      }
+      const model = routerOn ? (pickedModel ?? 'auto') : undefined;
+
       if (!currentChatId) {
-        pendingMessageRef.current = { text, image };
+        pendingMessageRef.current = { text, image, model };
         handleNewChat();
         return;
       }
@@ -490,54 +573,26 @@ function BrainPageContent() {
         return;
       }
 
-      const userMessage: Message = {
-        id: `msg-${Date.now()}`,
-        type: 'user',
-        text,
-        image,
-        timestamp: new Date(),
-      };
-      const newMessages = [...messages, userMessage];
-      setMessages(newMessages);
-      setChatHistory((prev) =>
-        prev.map((chat) =>
-          chat.id === currentChatId
-            ? {
-                ...chat,
-                messages: newMessages,
-                title:
-                  chat.title === 'New Chat'
-                    ? text.slice(0, 30) + (text.length > 30 ? '...' : '')
-                    : chat.title,
-              }
-            : chat
-        )
-      );
-
-      setIsLoading(true);
-      setTimeout(() => {
-        const aiMessage: Message = {
-          id: `msg-${Date.now()}-ai`,
-          type: 'assistant',
-          text: `I understand you're asking about "${text}". This is a demo response. Sign in to sync with the backend.`,
-          timestamp: new Date(),
-        };
-        const updated = [...newMessages, aiMessage];
-        setMessages(updated);
-        setChatHistory((prev) =>
-          sortChatsByLastUsed(
-            prev.map((chat) =>
-              chat.id === currentChatId
-                ? { ...chat, messages: updated, timestamp: new Date() }
-                : chat
-            )
-          )
-        );
-        setIsLoading(false);
-      }, 800);
+      await sendLocal(currentChatId, text, image, model);
     },
-    [currentChatId, messages, isAuthenticated, handleNewChat, applyChatFromApi]
+    [currentChatId, isAuthenticated, handleNewChat, applyChatFromApi, routerOn, autoPilot, openModelPicker, sendLocal]
   );
+
+  const handlePickModel = useCallback(
+    (model: string) => {
+      const prompt = picker?.prompt;
+      if (!prompt) return;
+      setPicker(null);
+      void handleSendMessage(prompt, pickerImageRef.current, model);
+    },
+    [picker, handleSendMessage]
+  );
+
+  const handleCancelPick = useCallback(() => {
+    // Put the prompt back in the composer so nothing typed is lost.
+    if (picker) setInitialInputValue(picker.prompt);
+    setPicker(null);
+  }, [picker]);
 
   const handleLoadChat = useCallback(
     async (id: number) => {
@@ -843,10 +898,26 @@ function BrainPageContent() {
                   compactMode={preferences.compactMode}
                   autoScroll={preferences.autoScroll}
                 />
+                {!isAuthenticated && (
+                  <FloRouterControls
+                    available={routerHealthy}
+                    mode={routerMode}
+                    onModeChange={setRouterMode}
+                    autoPilot={autoPilot}
+                    onAutoPilotChange={(on) => {
+                      setAutoPilot(on);
+                      if (on) setPicker(null);
+                    }}
+                    picker={picker}
+                    onPick={handlePickModel}
+                    onCancelPick={handleCancelPick}
+                    disabled={isLoading}
+                  />
+                )}
                 <ChatInput
                   key={initialInputValue ?? 'default'}
                   onSendMessage={handleSendMessage}
-                  disabled={isLoading}
+                  disabled={isLoading || picker !== null}
                   initialText={initialInputValue ?? undefined}
                   allowVoiceInput={preferences.enableVoiceInput}
                   allowImageUpload={preferences.enableImageUpload}

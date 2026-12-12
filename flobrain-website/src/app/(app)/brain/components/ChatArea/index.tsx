@@ -6,6 +6,7 @@ import Image from 'next/image';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import synthesizingCircle from '@/assets/images/synthesiznig-circle.svg';
+import { describeRouting } from '../../lib/florouter';
 
 interface ChatAreaProps {
   messages: Message[];
@@ -41,6 +42,16 @@ function MarkdownText({ text, compactMode = false }: { text: string; compactMode
       >
       <ReactMarkdown remarkPlugins={[remarkGfm]}>{text}</ReactMarkdown>
     </div>
+  );
+}
+
+/** Small line under a FloRouter reply: which model answered and why. */
+function RoutingNote({ message }: { message: Message }) {
+  if (!message.routing) return null;
+  return (
+    <p className="mt-2 text-[10px] text-[var(--fb-brain-text-subtle)] sm:text-[11px]" data-testid="routing-note">
+      {describeRouting(message.routing)}
+    </p>
   );
 }
 
@@ -120,6 +131,7 @@ function MessageBubble({ message, compactMode = false }: { message: Message; com
               {message.prompt_tokens ?? 0} in · {message.completion_tokens ?? 0} out tokens
             </p>
           )}
+        {message.type === 'assistant' && <RoutingNote message={message} />}
       </div>
     </div>
   );
@@ -168,7 +180,10 @@ function ResponsePanel({
                 </p>
               </div>
             ) : assistantMessage?.text ? (
-              <MarkdownText text={assistantMessage.text} compactMode={compactMode} />
+              <>
+                <MarkdownText text={assistantMessage.text} compactMode={compactMode} />
+                <RoutingNote message={assistantMessage} />
+              </>
             ) : null}
           </div>
         </div>

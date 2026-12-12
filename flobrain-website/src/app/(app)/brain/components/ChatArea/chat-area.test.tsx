@@ -120,4 +120,21 @@ describe('ChatArea Component', () => {
       expect(image).toBeInTheDocument();
     });
   });
+
+  test('shows which model FloRouter used on a routed reply', () => {
+    render(
+      <ChatArea
+        messages={[
+          { id: 'u1', type: 'user', text: 'hi' },
+          {
+            id: 'a1',
+            type: 'assistant',
+            text: 'hello',
+            routing: { model: 'groq/x', auto: true, mode: 'eco', taskType: 'qa', difficulty: 'easy' },
+          },
+        ]}
+      />
+    );
+    expect(screen.getByTestId('routing-note')).toHaveTextContent('Auto-pilot picked groq/x · qa, easy · Eco mode');
+  });
 });
