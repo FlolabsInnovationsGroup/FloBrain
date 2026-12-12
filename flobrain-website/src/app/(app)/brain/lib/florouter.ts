@@ -129,7 +129,9 @@ export function formatCost(usd: number | null): string {
 export function describeRouting(routing: MessageRouting): string {
   const parts = [routing.model];
   if (routing.auto) {
-    const label = [routing.taskType, routing.difficulty].filter(Boolean).join(", ");
+    const label = [routing.taskType?.replace(/_/g, " "), routing.difficulty]
+      .filter(Boolean)
+      .join(", ");
     if (label) parts.push(label);
     parts.push(`${modeLabel(routing.mode)} mode`);
     if (routing.cause && routing.cause !== "routed") parts.push(routing.cause.replace(/_/g, " "));
