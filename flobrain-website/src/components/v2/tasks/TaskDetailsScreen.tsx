@@ -2,8 +2,7 @@
 
 import Link from "next/link";
 import { ChevronLeft } from "lucide-react";
-import { useEffect, useId, useState, type ChangeEvent } from "react";
-import { createPortal } from "react-dom";
+import { useId, useState, type ChangeEvent } from "react";
 
 import type { Task } from "@/types/task";
 import { CollapsibleSection } from "@/components/v2/form/CollapsibleSection";
@@ -186,9 +185,7 @@ function CollaborationPanel({ panel }: { panel: CollaborationPanelConfig }) {
       >
         <span className="fb-v2-task-detail-panel-label">
           <span className="fb-v2-task-detail-panel-title">{panel.title}</span>
-          {panel.hint ? (
-            <span className="fb-v2-task-detail-panel-hint"> {panel.hint}</span>
-          ) : null}
+          {panel.hint ? <span className="fb-v2-task-detail-panel-hint"> {panel.hint}</span> : null}
         </span>
         <span className="fb-v2-task-detail-panel-add" aria-hidden="true">
           {open ? "−" : "+"}
@@ -236,88 +233,72 @@ function CollaborationPanel({ panel }: { panel: CollaborationPanelConfig }) {
 
 /**
  * Task Details template from Lead Controls Figma (node 47:207).
- * "Back to tasks" targets the shared create-CTA band (`[data-slot="actions"]`) when
- * the shared layout is present — without editing shared components — so merge keeps
- * the same place as Create Team/Project/Task. Falls back inline when that slot is absent.
+ * "Back to tasks" renders inline above the detail content, below the shared nav band.
  */
 export function TaskDetailsScreen({ task }: TaskDetailsScreenProps) {
-  const [actionsSlot, setActionsSlot] = useState<Element | null>(null);
-
-  useEffect(() => {
-    // Defer setState to avoid synchronous setState in effect (react-hooks/set-state-in-effect)
-    queueMicrotask(() => {
-      setActionsSlot(document.querySelector('[data-slot="actions"]'));
-    });
-  }, []);
-
-  const backLink = <BackToTasksLink />;
-
   return (
     <div className="fb-v2-task-detail" data-fb-v2-task-detail="">
-      {actionsSlot ? createPortal(backLink, actionsSlot) : backLink}
+      <BackToTasksLink />
 
-      <DesignScrollbar
-        className="fb-v2-task-detail-row"
-        viewportClassName="fb-v2-task-detail-lead"
-      >
-          <div className="fb-v2-task-detail-main">
-            <h2 className="fb-v2-task-detail-title">{task.title}</h2>
+      <DesignScrollbar className="fb-v2-task-detail-row" viewportClassName="fb-v2-task-detail-lead">
+        <div className="fb-v2-task-detail-main">
+          <h2 className="fb-v2-task-detail-title">{task.title}</h2>
 
-            <dl className="fb-v2-task-detail-meta">
-              <div>
-                <dt>Assignees:</dt>
-                <dd>{formatAssigneeSummary(task.assignedTo)}</dd>
-              </div>
-              <div>
-                <dt>Status:</dt>
-                <dd data-tone={task.status}>{taskListStatusLabel(task.status)}</dd>
-              </div>
-              <div>
-                <dt>Team:</dt>
-                <dd>{task.team.name}</dd>
-              </div>
-              <div>
-                <dt>Project</dt>
-                <dd>{task.project.name}</dd>
-              </div>
-            </dl>
-
-            <div className="fb-v2-task-sections fb-v2-task-detail-sections">
-              {DETAIL_SECTIONS.map((section) => {
-                const value = task.sections[section.key];
-                return (
-                  <CollapsibleSection
-                    key={section.key}
-                    title={section.title}
-                    filled={sectionFilled(value)}
-                  >
-                    {sectionBody(value)}
-                  </CollapsibleSection>
-                );
-              })}
+          <dl className="fb-v2-task-detail-meta">
+            <div>
+              <dt>Assignees:</dt>
+              <dd>{formatAssigneeSummary(task.assignedTo)}</dd>
             </div>
-
-            <div className="fb-v2-task-detail-panels">
-              {COLLABORATION_PANELS.map((panel) => (
-                <CollaborationPanel key={panel.id} panel={panel} />
-              ))}
+            <div>
+              <dt>Status:</dt>
+              <dd data-tone={task.status}>{taskListStatusLabel(task.status)}</dd>
             </div>
+            <div>
+              <dt>Team:</dt>
+              <dd>{task.team.name}</dd>
+            </div>
+            <div>
+              <dt>Project</dt>
+              <dd>{task.project.name}</dd>
+            </div>
+          </dl>
 
-            <section className="fb-v2-task-detail-meeting" aria-label="Meeting details">
-              <p>
-                <span className="fb-v2-task-detail-meeting-label">Meeting Link:</span>{" "}
-                <span className="fb-v2-task-detail-meeting-value">{MEETING_DETAILS.linkLabel}</span>
-              </p>
-              <p>
-                <span className="fb-v2-task-detail-meeting-label">FloLabs Email:</span>{" "}
-                <span className="fb-v2-task-detail-meeting-value">{MEETING_DETAILS.email}</span>
-              </p>
-              <p>
-                <span className="fb-v2-task-detail-meeting-label">Password:</span>{" "}
-                <span className="fb-v2-task-detail-meeting-value">{MEETING_DETAILS.password}</span>
-              </p>
-            </section>
+          <div className="fb-v2-task-sections fb-v2-task-detail-sections">
+            {DETAIL_SECTIONS.map((section) => {
+              const value = task.sections[section.key];
+              return (
+                <CollapsibleSection
+                  key={section.key}
+                  title={section.title}
+                  filled={sectionFilled(value)}
+                >
+                  {sectionBody(value)}
+                </CollapsibleSection>
+              );
+            })}
           </div>
+
+          <div className="fb-v2-task-detail-panels">
+            {COLLABORATION_PANELS.map((panel) => (
+              <CollaborationPanel key={panel.id} panel={panel} />
+            ))}
+          </div>
+
+          <section className="fb-v2-task-detail-meeting" aria-label="Meeting details">
+            <p>
+              <span className="fb-v2-task-detail-meeting-label">Meeting Link:</span>{" "}
+              <span className="fb-v2-task-detail-meeting-value">{MEETING_DETAILS.linkLabel}</span>
+            </p>
+            <p>
+              <span className="fb-v2-task-detail-meeting-label">FloLabs Email:</span>{" "}
+              <span className="fb-v2-task-detail-meeting-value">{MEETING_DETAILS.email}</span>
+            </p>
+            <p>
+              <span className="fb-v2-task-detail-meeting-label">Password:</span>{" "}
+              <span className="fb-v2-task-detail-meeting-value">{MEETING_DETAILS.password}</span>
+            </p>
+          </section>
+        </div>
       </DesignScrollbar>
     </div>
   );

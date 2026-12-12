@@ -46,20 +46,21 @@ class TeamProjectSerializer(serializers.ModelSerializer):
     Compact serializer used inside TeamDetailSerializer.projects[].
     Matches the frontend TeamProject interface:
       { id, name, activeTasks, closedTasks, activeInterns, progress }
-    active_tasks and closed_tasks are placeholders until a Task→Project
-    relationship is introduced.
+    Task counts come from Task.project (BE-02).
     """
     active_tasks = serializers.SerializerMethodField()
     closed_tasks = serializers.SerializerMethodField()
     active_interns = serializers.SerializerMethodField()
 
     def get_active_tasks(self, obj):
-        # Placeholder until Task gets a project FK
-        return 0
+        from tasks.models import Task
+
+        return obj.tasks.exclude(status=Task.STATUS_DONE).count()
 
     def get_closed_tasks(self, obj):
-        # Placeholder until Task gets a project FK
-        return 0
+        from tasks.models import Task
+
+        return obj.tasks.filter(status=Task.STATUS_DONE).count()
 
     def get_active_interns(self, obj):
         return TeamMember.objects.filter(team=obj.team, role="intern").count()

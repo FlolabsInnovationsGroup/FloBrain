@@ -27,3 +27,5 @@ tiktoken>=0.5.0
 celery>=5.3.0
 prometheus_client>=0.19.0
 tzdata
+pypdf>=5.0.0
+python-docx>=1.1.0

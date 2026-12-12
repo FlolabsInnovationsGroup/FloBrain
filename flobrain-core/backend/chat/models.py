@@ -106,3 +106,68 @@ class Message(models.Model):
 
     def __str__(self):
         return f"{self.sender_type}: {self.content[:50]}"
+
+class ChatRoomResource(models.Model):
+    """A FloBrain document or attachment linked into a chat room (BE-16).
+
+    Exactly one of ``document`` / ``attachment`` is set. Linking does not
+    change the doc's owner; room members read it through the room API only.
+    """
+
+    room = models.ForeignKey(
+        ChatRoom,
+        on_delete=models.CASCADE,
+        related_name="resources",
+    )
+    document = models.ForeignKey(
+        "docs.Document",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="chat_room_links",
+    )
+    attachment = models.ForeignKey(
+        "docs.DocumentAttachment",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="chat_room_links",
+    )
+    added_by = models.ForeignKey(
+        "users.User",
+        on_delete=models.SET_NULL,
+        null=True,
+        related_name="chat_room_resources",
+    )
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        db_table = "chat_room_resources"
+        ordering = ["-created_at", "-id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    models.Q(document__isnull=False, attachment__isnull=True)
+                    | models.Q(document__isnull=True, attachment__isnull=False)
+                ),
+                name="chat_resource_exactly_one_target",
+            ),
+            models.UniqueConstraint(
+                fields=["room", "document"],
+                condition=models.Q(document__isnull=False),
+                name="chat_resource_unique_room_document",
+            ),
+            models.UniqueConstraint(
+                fields=["room", "attachment"],
+                condition=models.Q(attachment__isnull=False),
+                name="chat_resource_unique_room_attachment",
+            ),
+        ]
+
+    @property
+    def resource_type(self):
+        return "document" if self.document_id else "attachment"
+
+    def __str__(self):
+        target = self.document or self.attachment
+        return f"{self.room} -> {target}"

@@ -33,8 +33,8 @@ describe("MyTasksScreen", () => {
     }
 
     expect(screen.getByText(tasks[0].title)).toBeInTheDocument();
-    expect(screen.getAllByText("Design Team").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("Brand Refresh").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("UX/UI Design").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("FloHealth").length).toBeGreaterThan(0);
     expect(screen.getAllByTitle("Amara Okafor").length).toBeGreaterThan(0);
     expect(screen.getByText("Today")).toBeInTheDocument();
     expect(screen.getByText("2 days ago")).toBeInTheDocument();

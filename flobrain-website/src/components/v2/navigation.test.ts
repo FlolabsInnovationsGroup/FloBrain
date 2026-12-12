@@ -11,6 +11,9 @@ describe("V2 navigation active state", () => {
   it("marks the matching primary item and keeps Leadership active on nested routes", () => {
     expect(isSidebarNavActive("/leadership/dashboard", "/leadership/teams")).toBe(true);
     expect(isSidebarNavActive("/leadership/dashboard", "/leadership/dashboard")).toBe(true);
+    expect(isSidebarNavActive("/leadership", "/leadership")).toBe(true);
+    expect(isSidebarNavActive("/leadership", "/leadership/teams")).toBe(false);
+    expect(isSidebarNavActive("/leadership/dashboard", "/leadership")).toBe(false);
     expect(isSidebarNavActive("/tasks", "/leadership/teams")).toBe(false);
     expect(isSidebarNavActive("/docs", "/docs")).toBe(true);
     expect(isSidebarNavActive("/tasks", "/tasks/later")).toBe(true);
@@ -23,10 +26,10 @@ describe("V2 navigation active state", () => {
     expect(isLeadershipNavActive("/leadership/activity", "/leadership/activity")).toBe(true);
   });
 
-  it("shows search only on dashboard, teams, and interns", () => {
+  it("shows search only on the leadership dashboard", () => {
     expect(showLeadershipSearch("/leadership/dashboard")).toBe(true);
-    expect(showLeadershipSearch("/leadership/teams")).toBe(true);
-    expect(showLeadershipSearch("/leadership/interns")).toBe(true);
+    expect(showLeadershipSearch("/leadership/teams")).toBe(false);
+    expect(showLeadershipSearch("/leadership/interns")).toBe(false);
     expect(showLeadershipSearch("/leadership/projects")).toBe(false);
     expect(showLeadershipSearch("/leadership/tasks")).toBe(false);
     expect(showLeadershipSearch("/docs")).toBe(false);
@@ -49,6 +52,8 @@ describe("V2 navigation active state", () => {
 
   it("titles the workspace tab after the current section", () => {
     expect(workspaceTabLabel("/leadership/activity")).toBe("Leadership");
+    expect(workspaceTabLabel("/tasks")).toBe("My Tasks");
+    expect(workspaceTabLabel("/tasks/my-task-1")).toBe("My Tasks");
     expect(workspaceTabLabel("/docs")).toBe("Flo-Docs");
     expect(workspaceTabLabel("/intern-dashboard")).toBe("Intern Dashboard");
     expect(workspaceTabLabel("/ai-buddies")).toBe("Intern Chat.ai");

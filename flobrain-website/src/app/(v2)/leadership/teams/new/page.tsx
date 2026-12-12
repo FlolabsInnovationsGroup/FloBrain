@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import CreateTeamForm from "@/components/v2/teams/CreateTeamForm";
+import CreateTeamForm from "@/components/v2/leadership/teams/CreateTeamForm";
 
 export const metadata: Metadata = {
   title: "Create Team",

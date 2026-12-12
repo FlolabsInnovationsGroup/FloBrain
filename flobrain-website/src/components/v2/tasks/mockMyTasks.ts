@@ -1,4 +1,11 @@
-import type { Task, TaskPerson, TaskReference, TaskStatus } from "@/types/task";
+import type {
+  Task,
+  TaskPerson,
+  TaskPriority,
+  TaskReference,
+  TaskStatus,
+  TaskSubmission,
+} from "@/types/task";
 
 import { mockPeople, mockProjects, mockTeams } from "./mockTaskOptions";
 
@@ -15,6 +22,13 @@ type MyTaskSeed = {
   status: TaskStatus;
   /** How long ago the row was last accessed. */
   daysSinceAccess: number;
+  /** Fixed due date for rows drawn from the intern task details reference. */
+  dueDate?: string;
+  priority?: TaskPriority;
+  /** Fixed ISO datetime for rows with a hand-authored submission history. */
+  createdAt?: string;
+  /** Short display names for the details page (the picker keeps the full names). */
+  assigneeDisplayNames?: Readonly<Record<string, string>>;
 };
 
 const seeds: readonly MyTaskSeed[] = [
@@ -22,9 +36,13 @@ const seeds: readonly MyTaskSeed[] = [
     id: "my-task-1",
     title: "Update Product Structure and Web Experience",
     teamId: "team-4",
-    projectId: "project-4",
-    assigneeIds: ["person-1", "person-2"],
+    projectId: "project-flohealth",
+    assigneeIds: ["person-3", "person-1", "person-2", "person-4", "person-5", "person-7"],
+    assigneeDisplayNames: { "person-3": "Ceren G." },
     status: "active",
+    dueDate: "2026-11-29",
+    priority: "high",
+    createdAt: "2026-11-05T09:00:00",
     daysSinceAccess: 0,
   },
   {
@@ -34,6 +52,7 @@ const seeds: readonly MyTaskSeed[] = [
     projectId: "project-1",
     assigneeIds: ["person-3", "person-4", "person-5"],
     status: "active",
+    createdAt: "2026-11-08T09:00:00",
     daysSinceAccess: 0,
   },
   {
@@ -43,6 +62,7 @@ const seeds: readonly MyTaskSeed[] = [
     projectId: "project-4",
     assigneeIds: ["person-7", "person-11"],
     status: "active",
+    createdAt: "2026-11-04T09:00:00",
     daysSinceAccess: 1,
   },
   {
@@ -61,6 +81,7 @@ const seeds: readonly MyTaskSeed[] = [
     projectId: "project-3",
     assigneeIds: ["person-8", "person-9"],
     status: "completed",
+    createdAt: "2026-11-02T09:00:00",
     daysSinceAccess: 3,
   },
   {
@@ -91,6 +112,88 @@ const seeds: readonly MyTaskSeed[] = [
     daysSinceAccess: 12,
   },
 ];
+
+const REVIEWERS = {
+  design: { id: "reviewer-design", name: "UX/UI Design lead" },
+  frontend: { id: "reviewer-frontend", name: "Front End lead" },
+  robotics: { id: "reviewer-robotics", name: "AI & Robotics lead" },
+} as const;
+
+const CEREN: TaskPerson = { id: "person-ceren", name: "Ceren Genc" };
+
+/**
+ * One row per workflow state so the details page can be checked without a backend:
+ * my-task-1 in progress · my-task-2 in review · my-task-3 changes requested · my-task-5 approved.
+ */
+const submissions: Readonly<Record<string, TaskSubmission>> = {
+  "my-task-1": {
+    workflowStatus: "in_progress",
+    reviewer: REVIEWERS.design,
+    deliverableTitle: "Product structure & web experience · Figma",
+    deliverableKind: "Figma design link",
+    deliverableUrl: "figma.com/file/product-structure",
+    note: "Updated the product structure, navigation, and responsive web layouts.\nThe design includes a handoff and notes for development.",
+    files: [],
+  },
+  "my-task-2": {
+    workflowStatus: "in_review",
+    reviewer: REVIEWERS.frontend,
+    submittedAt: "2026-11-22T15:05:00",
+    deliverableTitle: "Caretaker onboarding flow",
+    deliverableKind: "Figma design link",
+    deliverableUrl: "flohealth.com/onboarding-flow",
+    note: "Shipped the caretaker onboarding flow end to end, including the empty and error states.\nAdded a short walkthrough for the handoff.",
+    files: [
+      { id: "file-onboarding-spec", name: "onboarding-flow-spec.pdf", size: "2.4 MB" },
+      { id: "file-onboarding-walkthrough", name: "caretaker-walkthrough.mp4", size: "18.1 MB" },
+    ],
+  },
+  "my-task-3": {
+    workflowStatus: "changes_requested",
+    reviewer: REVIEWERS.design,
+    submittedAt: "2026-11-22T15:05:00",
+    deliverableTitle: "Design system handoff notes",
+    deliverableKind: "Notion doc",
+    deliverableUrl: "notion.so/design-system-handoff",
+    note: "First pass at the handoff notes, covering tokens, components and the open questions for engineering.",
+    files: [{ id: "file-handoff-v1", name: "handoff-notes-v1.pdf", size: "1.1 MB" }],
+    review: {
+      decision: "changes_requested",
+      reviewer: REVIEWERS.design,
+      reviewedAt: "2026-11-22T15:30:00",
+      message: "Please resolve these two points before resubmitting:",
+      requestedChanges: [
+        "Add usage examples for the new spacing tokens.",
+        "Call out which components are deprecated and what replaces them.",
+      ],
+    },
+    previous: {
+      submittedAt: "2026-11-22T15:05:00",
+      deliverableTitle: "Design system handoff notes",
+      deliverableKind: "Notion doc",
+      deliverableUrl: "notion.so/design-system-handoff",
+      note: "First pass at the handoff notes, covering tokens, components and the open questions for engineering.",
+      files: [{ id: "file-handoff-v1", name: "handoff-notes-v1.pdf", size: "1.1 MB" }],
+    },
+  },
+  "my-task-5": {
+    workflowStatus: "approved",
+    reviewer: REVIEWERS.robotics,
+    submittedAt: "2026-11-22T15:05:00",
+    deliverableTitle: "Sprint scope & demo checklist",
+    deliverableKind: "Notion doc",
+    deliverableUrl: "robo-sprint-scope.notion.site",
+    note: "Final sprint scope with capacity, risks and the demo checklist for the stakeholder review.",
+    files: [{ id: "file-sprint-scope", name: "sprint-scope-final.pdf", size: "860 KB" }],
+    review: {
+      decision: "approved",
+      reviewer: REVIEWERS.robotics,
+      reviewedAt: "2026-11-22T15:30:00",
+      message: "The updated scope and demo checklist are clear. Approved.",
+      requestedChanges: [],
+    },
+  },
+};
 
 function person(id: string): TaskPerson {
   const option = mockPeople.find((entry) => entry.id === id);
@@ -126,16 +229,28 @@ export const mockMyTasks: Task[] = seeds.map((seed) => ({
   project: reference(seed.projectId, mockProjects),
   team: reference(seed.teamId, mockTeams),
   projectManager: person("person-3"),
-  createdBy: person("person-1"),
-  assignedTo: seed.assigneeIds.map(person),
-  dueDate: dateDaysFromNow(14).toISOString().slice(0, 10),
-  priority: "medium",
+  createdBy: CEREN,
+  assignedTo: seed.assigneeIds.map((id) => ({
+    id,
+    name: seed.assigneeDisplayNames?.[id] ?? person(id).name,
+  })),
+  dueDate: seed.dueDate ?? dateDaysFromNow(14).toISOString().slice(0, 10),
+  priority: seed.priority ?? "medium",
   status: seed.status,
   sections: emptySections(),
-  createdAt: dateDaysFromNow(-seed.daysSinceAccess - 14).toISOString(),
+  submission: submissions[seed.id] ?? {
+    workflowStatus: "in_progress",
+    reviewer: REVIEWERS.design,
+    files: [],
+  },
+  createdAt: seed.createdAt ?? dateDaysFromNow(-seed.daysSinceAccess - 14).toISOString(),
   updatedAt: dateDaysFromNow(-seed.daysSinceAccess).toISOString(),
 }));
 
 export function getMockMyTasks(): Task[] {
   return mockMyTasks;
+}
+
+export function getMockMyTask(id: string): Task | undefined {
+  return mockMyTasks.find((task) => task.id === id);
 }

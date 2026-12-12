@@ -52,7 +52,7 @@ type LeadershipSearchProps = {
   onSubmit: () => void;
 };
 
-/** "Search by name" field shown above Dashboard, Teams, and Interns content. */
+/** "Search by name" field shown above Dashboard and Interns content. */
 export function LeadershipSearch({ value, onChange, onSubmit }: LeadershipSearchProps) {
   return (
     <div className="fb-v2-search-row">

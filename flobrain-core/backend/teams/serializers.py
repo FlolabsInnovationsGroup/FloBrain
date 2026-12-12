@@ -1,5 +1,7 @@
 from rest_framework import serializers
 from django.db import transaction
+
+from flobrain.sanitize import PlainTextField
 from .models import Team, TeamMember
 from users.models import User
 from tasks.models import Task
@@ -166,6 +168,7 @@ class TeamDetailSerializer(serializers.ModelSerializer):
             "id",
             "name",
             "description",
+            "department",
             "lead",
             "created_by",
             "members",
@@ -183,25 +186,64 @@ class TeamDetailSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
-class TeamCreateSerializer(serializers.ModelSerializer):
+MAX_TEAM_PEOPLE = 100
+# When someone appears in several lists, the strongest role wins
+# (lead > member > intern): see the order in validate().
 
-    class Meta:
-        model = Team
-        fields = ["name", "description"]
+
+class TeamCreateSerializer(serializers.Serializer):
+    """POST /api/teams/ (BE-07).
+
+    name (required), description, department, lead_id, co_lead_id,
+    member_ids[], intern_ids[]. The creator always joins as a lead, so they
+    keep control of the team they made; lead_id and co_lead_id join as
+    leads too. Everything is created in one transaction.
+    """
+
+    name = PlainTextField(max_length=255, multiline=False)
+    description = PlainTextField(max_length=2000, required=False, allow_blank=True, allow_null=True)
+    department = PlainTextField(max_length=100, multiline=False, required=False, allow_blank=True)
+    lead_id = serializers.UUIDField(required=False, allow_null=True)
+    co_lead_id = serializers.UUIDField(required=False, allow_null=True)
+    member_ids = serializers.ListField(
+        child=serializers.UUIDField(), required=False, allow_empty=True, max_length=MAX_TEAM_PEOPLE
+    )
+    intern_ids = serializers.ListField(
+        child=serializers.UUIDField(), required=False, allow_empty=True, max_length=MAX_TEAM_PEOPLE
+    )
+
+    def validate(self, attrs):
+        wanted = {}
+        for key, role in (("intern_ids", "intern"), ("member_ids", "member")):
+            for user_id in attrs.get(key) or []:
+                wanted[user_id] = role
+        for key in ("co_lead_id", "lead_id"):
+            if attrs.get(key):
+                wanted[attrs[key]] = "lead"
+        if len(wanted) > MAX_TEAM_PEOPLE:
+            raise serializers.ValidationError(
+                {"member_ids": f"A team can be created with at most {MAX_TEAM_PEOPLE} people."}
+            )
+        found = set(User.objects.filter(id__in=wanted).values_list("id", flat=True))
+        missing = sorted(str(u) for u in wanted if u not in found)
+        if missing:
+            raise serializers.ValidationError({"member_ids": f"Unknown users: {', '.join(missing)}"})
+        attrs["_people"] = wanted
+        return attrs
 
     @transaction.atomic
     def create(self, validated_data):
         user = self.context["user"]
+        people = dict(validated_data.pop("_people", {}))
+        people[user.id] = "lead"
 
         team = Team.objects.create(
             created_by=user,
-            **validated_data
+            name=validated_data["name"],
+            description=validated_data.get("description"),
+            department=validated_data.get("department") or "",
         )
-
-        TeamMember.objects.create(
-            team=team,
-            user=user,
-            role="lead"
+        TeamMember.objects.bulk_create(
+            [TeamMember(team=team, user_id=uid, role=role) for uid, role in people.items()]
         )
-
         return team

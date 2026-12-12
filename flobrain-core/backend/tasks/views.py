@@ -3,10 +3,12 @@ from django.db.models import F, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
+from django.db import transaction
 from rest_framework import status
-from rest_framework.decorators import api_view
+from rest_framework.decorators import api_view, throttle_classes
 from rest_framework.response import Response
 
+from flobrain.api_support import V2WriteThrottle
 from teams.models import Team, TeamMember
 from users.models import User
 from users.views import get_user_from_request
@@ -16,7 +18,12 @@ from .assignment_serializers import (
     AssignTaskInputSerializer,
 )
 from .models import Board, Task
-from .serializers import TaskSerializer, TaskDetailSerializer, TaskUpdateSerializer
+from .serializers import (
+    TaskDetailSerializer,
+    TaskSerializer,
+    TaskUpdateSerializer,
+    TaskWriteSerializer,
+)
 
 
 def get_personal_board(user):
@@ -26,6 +33,81 @@ def get_personal_board(user):
         defaults={"name": "Personal Board"},
     )
     return board
+
+
+def track_completion(task, old_status, user):
+    """Record who completed a task and when (personal AND team boards)."""
+    if old_status != Task.STATUS_DONE and task.status == Task.STATUS_DONE:
+        task.completed_by = user
+        task.completed_at = timezone.now()
+        task.save(update_fields=["completed_by", "completed_at"])
+    elif old_status == Task.STATUS_DONE and task.status != Task.STATUS_DONE:
+        task.completed_by = None
+        task.completed_at = None
+        task.save(update_fields=["completed_by", "completed_at"])
+
+
+def _can_manage_people(user, board, task=None):
+    """Who may set assignees / project manager (same rule as the B4 API)."""
+    if board.board_type == Board.BOARD_TYPE_PERSONAL:
+        return task is None or task.created_by_id == user.id
+    return TeamMember.objects.filter(
+        team_id=board.team_id, user=user, role=TEAM_ROLE_LEAD
+    ).exists()
+
+
+def save_task(*, board, user, data, instance=None):
+    """Create or update a task from a V2 request body.
+
+    Returns ``(task, None)`` or ``(None, error_response)``.
+    """
+    serializer = TaskWriteSerializer(
+        instance=instance,
+        data=data,
+        partial=instance is not None,
+        context={"board": board, "user": user},
+    )
+    if not serializer.is_valid():
+        return None, Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+    attrs = dict(serializer.validated_data)
+
+    manager = _can_manage_people(user, board, instance)
+    if not manager:
+        if "project_manager" in attrs and (
+            instance is None or attrs["project_manager"] != instance.project_manager
+        ):
+            return None, Response(
+                {"detail": "Only a team lead can set the project manager."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        if "assignees" in attrs:
+            old_ids = set(instance.assignees.values_list("id", flat=True)) if instance else set()
+            new_ids = {u.id for u in attrs["assignees"]}
+            if (old_ids ^ new_ids) - {user.id}:
+                return None, Response(
+                    {"detail": "Only a team lead can assign other people. "
+                               "You can only add or remove yourself."},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+
+    assignees = attrs.pop("assignees", None)
+    with transaction.atomic():
+        if instance is None:
+            task = Task(board=board, created_by=user)
+            old_status = None
+        else:
+            task = instance
+            old_status = instance.status
+        for field, value in attrs.items():
+            setattr(task, field, value)
+        if assignees is not None:
+            task.assigned_to = assignees[0] if assignees else None
+        task.save()
+        if assignees is not None:
+            task.assignees.set(assignees)
+        if old_status is not None or task.status == Task.STATUS_DONE:
+            track_completion(task, old_status, user)
+    return task, None
 
 
 @api_view(["GET"])
@@ -59,6 +141,7 @@ def personal_board(request):
 
 
 @api_view(["POST"])
+@throttle_classes([V2WriteThrottle])
 def create_personal_task(request):
     user = get_user_from_request(request)
 
@@ -69,25 +152,14 @@ def create_personal_task(request):
         )
 
     board = get_personal_board(user)
-    serializer = TaskSerializer(data=request.data)
-
-    if serializer.is_valid():
-        task = serializer.save(
-            board=board,
-            created_by=user,
-        )
-        return Response(
-            TaskSerializer(task).data,
-            status=status.HTTP_201_CREATED,
-        )
-
-    return Response(
-        serializer.errors,
-        status=status.HTTP_400_BAD_REQUEST,
-    )
+    task, error = save_task(board=board, user=user, data=request.data)
+    if error:
+        return error
+    return Response(TaskSerializer(task).data, status=status.HTTP_201_CREATED)
 
 
 @api_view(["PATCH", "DELETE"])
+@throttle_classes([V2WriteThrottle])
 def personal_task_detail(request, task_id):
     user = get_user_from_request(request)
 
@@ -120,27 +192,7 @@ def personal_task_detail(request, task_id):
 
         if serializer.is_valid():
             task = serializer.save()
-
-            if (
-                old_status != Task.STATUS_DONE
-                and task.status == Task.STATUS_DONE
-            ):
-                task.completed_by = user
-                task.completed_at = timezone.now()
-                task.save(
-                    update_fields=["completed_by", "completed_at"]
-                )
-
-            elif (
-                old_status == Task.STATUS_DONE
-                and task.status != Task.STATUS_DONE
-            ):
-                task.completed_by = None
-                task.completed_at = None
-                task.save(
-                    update_fields=["completed_by", "completed_at"]
-                )
-
+            track_completion(task, old_status, user)
             return Response(TaskSerializer(task).data)
 
         return Response(
@@ -203,6 +255,7 @@ def team_board(request, team_id):
 
 
 @api_view(["POST"])
+@throttle_classes([V2WriteThrottle])
 def create_team_task(request, team_id):
     user = get_user_from_request(request)
 
@@ -231,25 +284,14 @@ def create_team_task(request, team_id):
         defaults={"name": f"{team.name} Board"},
     )
 
-    serializer = TaskSerializer(data=request.data)
-
-    if serializer.is_valid():
-        task = serializer.save(
-            board=board,
-            created_by=user,
-        )
-        return Response(
-            TaskSerializer(task).data,
-            status=status.HTTP_201_CREATED,
-        )
-
-    return Response(
-        serializer.errors,
-        status=status.HTTP_400_BAD_REQUEST,
-    )
+    task, error = save_task(board=board, user=user, data=request.data)
+    if error:
+        return error
+    return Response(TaskSerializer(task).data, status=status.HTTP_201_CREATED)
 
 
 @api_view(["PATCH", "DELETE"])
+@throttle_classes([V2WriteThrottle])
 def team_task_detail(request, team_id, task_id):
     user = get_user_from_request(request)
 
@@ -285,6 +327,7 @@ def team_task_detail(request, team_id, task_id):
     )
 
     if request.method == "PATCH":
+        old_status = task.status
         serializer = TaskUpdateSerializer(
             task,
             data=request.data,
@@ -293,6 +336,7 @@ def team_task_detail(request, team_id, task_id):
 
         if serializer.is_valid():
             serializer.save()
+            track_completion(task, old_status, user)
             return Response(TaskSerializer(task).data)
 
         return Response(
@@ -329,8 +373,12 @@ def accessible_tasks_for(user):
     """
     member_team_ids = TeamMember.objects.filter(user=user).values("team_id")
 
+    multi_assigned = Task.assignees.through.objects.filter(user=user).values("task_id")
     personal = Q(board__board_type=Board.BOARD_TYPE_PERSONAL) & (
-        Q(board__owner=user) | Q(created_by=user) | Q(assigned_to=user)
+        Q(board__owner=user)
+        | Q(created_by=user)
+        | Q(assigned_to=user)
+        | Q(id__in=multi_assigned)
     )
     team = Q(
         board__board_type=Board.BOARD_TYPE_TEAM,
@@ -338,7 +386,7 @@ def accessible_tasks_for(user):
     )
 
     return Task.objects.filter(personal | team).select_related(
-        "board", "assigned_to"
+        "board", "assigned_to", "created_by", "project", "project_manager"
     )
 
 
@@ -356,6 +404,7 @@ def _can_manage_assignment(user, task):
 
 
 @api_view(["POST", "DELETE"])
+@throttle_classes([V2WriteThrottle])
 def task_assign(request, task_id):
     user = get_user_from_request(request)
 
@@ -377,6 +426,8 @@ def task_assign(request, task_id):
         )
 
     if request.method == "DELETE":
+        if task.assigned_to_id:
+            task.assignees.remove(task.assigned_to_id)
         task.assigned_to = None
         task.save(update_fields=["assigned_to", "updated_at"])
         return Response(AssignmentTaskSerializer(task).data)
@@ -412,6 +463,7 @@ def task_assign(request, task_id):
 
     task.assigned_to = assignee
     task.save(update_fields=["assigned_to", "updated_at"])
+    task.assignees.add(assignee)
     return Response(AssignmentTaskSerializer(task).data)
 
 
@@ -422,7 +474,10 @@ def tasks_assigned_to_me(request):
     if not user:
         return _unauthorized()
 
-    tasks = accessible_tasks_for(user).filter(assigned_to=user).order_by(
+    multi_assigned = Task.assignees.through.objects.filter(user=user).values("task_id")
+    tasks = accessible_tasks_for(user).filter(
+        Q(assigned_to=user) | Q(id__in=multi_assigned)
+    ).order_by(
         F("due_date").asc(nulls_last=True),
         "id",
     )
@@ -445,11 +500,26 @@ def tasks_created_by_me(request):
     return Response(AssignmentTaskSerializer(tasks, many=True).data)
 
 
-@api_view(["GET"])
+def can_edit_task(user, task):
+    """Same rules as the kanban PATCH endpoints: personal board -> creator,
+    assignee or board owner; team board -> any current team member."""
+    if task.board.board_type == Board.BOARD_TYPE_PERSONAL:
+        return (
+            task.created_by_id == user.id
+            or task.assigned_to_id == user.id
+            or task.board.owner_id == user.id
+            or task.assignees.filter(id=user.id).exists()
+        )
+    return TeamMember.objects.filter(team_id=task.board.team_id, user=user).exists()
+
+
+@api_view(["GET", "PATCH"])
+@throttle_classes([V2WriteThrottle])
 def task_by_id(request, task_id):
     """
-    GET /api/tasks/{task_id}/
-    Fetch a single task by ID regardless of board type.
+    GET   /api/tasks/{task_id}/  - a single task (any board type).
+    PATCH /api/tasks/{task_id}/  - update it, including the V2 fields
+          project_id, project_manager_id, assignee_ids and sections (BE-03).
     Returns 404 for tasks the requesting user cannot access.
     """
     user = get_user_from_request(request)
@@ -458,4 +528,15 @@ def task_by_id(request, task_id):
         return _unauthorized()
 
     task = get_object_or_404(accessible_tasks_for(user), id=task_id)
+    if request.method == "GET":
+        return Response(TaskDetailSerializer(task).data)
+
+    if not can_edit_task(user, task):
+        return Response(
+            {"detail": "You do not have permission to modify this task."},
+            status=status.HTTP_403_FORBIDDEN,
+        )
+    task, error = save_task(board=task.board, user=user, data=request.data, instance=task)
+    if error:
+        return error
     return Response(TaskDetailSerializer(task).data)

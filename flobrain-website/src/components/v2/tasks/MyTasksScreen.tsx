@@ -1,7 +1,7 @@
-
 "use client";
 
 import { ChevronDown } from "lucide-react";
+import Link from "next/link";
 import { useMemo, useState } from "react";
 
 import StatusBadge from "../StatusBadge";
@@ -35,13 +35,7 @@ const ASSIGNEE_COLORS = [
 const TABLE_BG = "bg-[#17191f]";
 const TABLE_RING = "ring-[#17191f]";
 
-function FilterSelect({
-  label,
-  value,
-  options,
-  allLabel,
-  onChange,
-}: FilterSelectProps) {
+function FilterSelect({ label, value, options, allLabel, onChange }: FilterSelectProps) {
   return (
     <label className="relative inline-flex items-center text-[13px] text-gray-400">
       <select
@@ -96,9 +90,7 @@ export function formatLastAccessed(iso: string, now: Date): string {
   const startOfDay = (date: Date) =>
     new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
 
-  const days = Math.round(
-    (startOfDay(now) - startOfDay(accessed)) / 86_400_000
-  );
+  const days = Math.round((startOfDay(now) - startOfDay(accessed)) / 86_400_000);
 
   if (days <= 0) return "Today";
   if (days === 1) return "Yesterday";
@@ -106,10 +98,7 @@ export function formatLastAccessed(iso: string, now: Date): string {
   return `${days} days ago`;
 }
 
-export function MyTasksScreen({
-  tasks = getMockMyTasks(),
-  now = new Date(),
-}: MyTasksScreenProps) {
+export function MyTasksScreen({ tasks = getMockMyTasks(), now = new Date() }: MyTasksScreenProps) {
   const [teamFilter, setTeamFilter] = useState("all");
   const [projectFilter, setProjectFilter] = useState("all");
 
@@ -117,10 +106,7 @@ export function MyTasksScreen({
     () =>
       Array.from(
         new Map(
-          tasks.map((task) => [
-            task.team.id,
-            { id: task.team.id, label: task.team.name },
-          ])
+          tasks.map((task) => [task.team.id, { id: task.team.id, label: task.team.name }])
         ).values()
       ).sort((a, b) => a.label.localeCompare(b.label)),
     [tasks]
@@ -130,10 +116,7 @@ export function MyTasksScreen({
     () =>
       Array.from(
         new Map(
-          tasks.map((task) => [
-            task.project.id,
-            { id: task.project.id, label: task.project.name },
-          ])
+          tasks.map((task) => [task.project.id, { id: task.project.id, label: task.project.name }])
         ).values()
       ).sort((a, b) => a.label.localeCompare(b.label)),
     [tasks]
@@ -153,9 +136,7 @@ export function MyTasksScreen({
     <main className="flex h-full w-full flex-col">
       <div className="w-full">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <p className="text-[13px] text-gray-400">
-            {visibleTasks.length} tasks
-          </p>
+          <p className="text-[13px] text-gray-400">{visibleTasks.length} tasks</p>
 
           <div className="flex flex-wrap items-center justify-end gap-2">
             <FilterSelect
@@ -176,13 +157,9 @@ export function MyTasksScreen({
           </div>
         </div>
 
-        <div
-          className={`overflow-x-auto rounded-[5px] border border-white/10 ${TABLE_BG}`}
-        >
+        <div className={`overflow-x-auto rounded-[5px] border border-white/10 ${TABLE_BG}`}>
           <table className="w-full table-fixed border-collapse text-left text-[13px]">
-            <caption className="sr-only">
-              My tasks, filtered by team and project
-            </caption>
+            <caption className="sr-only">My tasks, filtered by team and project</caption>
 
             <colgroup>
               <col className="w-[26%]" />
@@ -219,35 +196,29 @@ export function MyTasksScreen({
             <tbody className="divide-y divide-white/10">
               {visibleTasks.length === 0 ? (
                 <tr>
-                  <td
-                    colSpan={6}
-                    className="px-4 py-10 text-center text-gray-400"
-                  >
+                  <td colSpan={6} className="px-4 py-10 text-center text-gray-400">
                     No tasks match these filters.
                   </td>
                 </tr>
               ) : (
                 visibleTasks.map((task) => {
                   const shownAssignees = task.assignedTo.slice(0, 3);
-                  const extraCount =
-                    task.assignedTo.length - shownAssignees.length;
+                  const extraCount = task.assignedTo.length - shownAssignees.length;
 
                   return (
-                    <tr
-                      key={task.id}
-                      className="transition-colors hover:bg-[#22242b]"
-                    >
+                    <tr key={task.id} className="transition-colors hover:bg-[#22242b]">
                       <td className="break-words px-4 py-3 font-medium text-gray-100">
-                        {task.title}
+                        <Link
+                          href={`/tasks/${task.id}`}
+                          className="underline-offset-4 transition-colors hover:text-[var(--fb-v2-accent)] hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--fb-v2-focus-ring)]"
+                        >
+                          {task.title}
+                        </Link>
                       </td>
 
-                      <td className="break-words px-4 py-3 text-gray-400">
-                        {task.team.name}
-                      </td>
+                      <td className="break-words px-4 py-3 text-gray-400">{task.team.name}</td>
 
-                      <td className="break-words px-4 py-3 text-gray-400">
-                        {task.project.name}
-                      </td>
+                      <td className="break-words px-4 py-3 text-gray-400">{task.project.name}</td>
 
                       <td className="px-4 py-3">
                         <div className="-space-x-2 flex items-center">

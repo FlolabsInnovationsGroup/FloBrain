@@ -86,6 +86,9 @@ INSTALLED_APPS = [
     "webchat",
     "chat",
     "time_tracking",
+    "notion_sync",
+    "activity",
+    "leadership",
 ]
 
 MIDDLEWARE = [
@@ -97,6 +100,8 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    # Lets activity.signals attribute changes to the JWT user of the request.
+    "activity.context.ActivityRequestMiddleware",
 ]
 
 ROOT_URLCONF = "flobrain.urls"
@@ -287,6 +292,12 @@ REST_FRAMEWORK = {
         "rest_framework.renderers.JSONRenderer",
     ],
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
+    # Write-endpoint limits, keyed on the JWT user (flobrain.api_support).
+    "DEFAULT_THROTTLE_RATES": {
+        "v2_write": os.environ.get("THROTTLE_V2_WRITE", "120/min"),
+        "v2_upload": os.environ.get("THROTTLE_V2_UPLOAD", "20/min"),
+        "v2_admin": os.environ.get("THROTTLE_V2_ADMIN", "6/min"),
+    },
 }
 
 SPECTACULAR_SETTINGS = {
@@ -362,19 +373,32 @@ MEMORY_COLD_STORAGE_KEY = os.environ.get("AES_MASTER_KEY", "")
 
 
 # Django Channels - Redis Configuration
-CHANNEL_LAYERS = {
-    "default": {
-        "BACKEND": "channels_redis.core.RedisChannelLayer",
-        "CONFIG": {
-            "hosts": [
-                os.environ.get(
-                    "REDIS_URL",
-                    "redis://redis:6379/0",
-                )
-],
+# CHANNEL_LAYER=inmemory is for local development and tests on a machine
+# without Redis only: it does not work across processes, so never use it in
+# production (messages would only reach sockets on the same worker).
+if os.environ.get("CHANNEL_LAYER", "redis").lower() == "inmemory":
+    CHANNEL_LAYERS = {
+        "default": {"BACKEND": "channels.layers.InMemoryChannelLayer"},
+    }
+else:
+    CHANNEL_LAYERS = {
+        "default": {
+            "BACKEND": "channels_redis.core.RedisChannelLayer",
+            "CONFIG": {
+                "hosts": [
+                    os.environ.get(
+                        "REDIS_URL",
+                        "redis://redis:6379/0",
+                    )
+                ],
+            },
         },
-    },
-}
+    }
+
+# Chat WebSocket limits (chat.consumers).
+CHAT_MESSAGE_MAX_LENGTH = int(os.environ.get("CHAT_MESSAGE_MAX_LENGTH", "4000"))
+CHAT_RATE_LIMIT_MESSAGES = int(os.environ.get("CHAT_RATE_LIMIT_MESSAGES", "10"))
+CHAT_RATE_LIMIT_WINDOW_SECONDS = float(os.environ.get("CHAT_RATE_LIMIT_WINDOW_SECONDS", "5"))
 
 # Celery Configuration
 CELERY_BROKER_URL = os.environ.get(
@@ -391,3 +415,40 @@ CELERY_ACCEPT_CONTENT = ["json"]
 CELERY_TASK_SERIALIZER = "json"
 CELERY_RESULT_SERIALIZER = "json"
 CELERY_TIMEZONE = TIME_ZONE
+
+# Notion integration (notion_sync). The token is a Notion internal-integration
+# secret; never commit it. Without it the sync is disabled and the V2 endpoints
+# serve FloBrain data only. The IDs are Notion *data source* IDs (API version
+# 2025-09-03), not secrets; override them per environment if needed.
+NOTION_API_TOKEN = os.environ.get("NOTION_API_TOKEN", "")
+NOTION_API_VERSION = os.environ.get("NOTION_API_VERSION", "2025-09-03")
+NOTION_API_BASE_URL = "https://api.notion.com/v1"
+NOTION_TASKS_DATA_SOURCE_ID = os.environ.get(
+    "NOTION_TASKS_DATA_SOURCE_ID", "88a7599a-86f4-4cb1-ba53-1af64ffbbf17"
+)
+NOTION_MEMBERS_DATA_SOURCE_ID = os.environ.get(
+    "NOTION_MEMBERS_DATA_SOURCE_ID", "286a1576-9551-80fa-bc7c-000bc1bd2cbe"
+)
+NOTION_TEAMS_DATA_SOURCE_ID = os.environ.get(
+    "NOTION_TEAMS_DATA_SOURCE_ID", "f84f44df-7c8a-4c2f-9231-22d91b2057b0"
+)
+NOTION_HTTP_TIMEOUT_SECONDS = float(os.environ.get("NOTION_HTTP_TIMEOUT_SECONDS", "15"))
+NOTION_SYNC_INTERVAL_MINUTES = int(os.environ.get("NOTION_SYNC_INTERVAL_MINUTES", "10"))
+
+if NOTION_API_TOKEN:
+    CELERY_BEAT_SCHEDULE = {
+        "notion-sync": {
+            "task": "notion_sync.tasks.sync_notion",
+            "schedule": NOTION_SYNC_INTERVAL_MINUTES * 60,
+        },
+        # Nightly full sync also removes pages deleted in Notion.
+        "notion-full-sync": {
+            "task": "notion_sync.tasks.sync_notion",
+            "schedule": 24 * 60 * 60,
+            "kwargs": {"full": True},
+        },
+    }
+
+# V2 uploads (task progress-update files).
+TASK_UPDATE_FILE_MAX_BYTES = int(os.environ.get("TASK_UPDATE_FILE_MAX_BYTES", str(10 * 1024 * 1024)))
+TASK_UPDATE_MAX_FILES = int(os.environ.get("TASK_UPDATE_MAX_FILES", "5"))

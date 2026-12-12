@@ -19,7 +19,7 @@ export const SIDEBAR_NAV_ITEMS: readonly V2NavItem[] = [
   { label: "FLO-MEETINGS", href: "/meetings" },
   { label: "FLO-VAULT", href: "/vault" },
   { label: "CHAT AI", href: "/ai-buddies", emphasis: true },
-  { label: "LEADERBOARD", href: "/leaderboard" },
+  { label: "LEADERBOARD", href: "/leadership" },
   { label: "MASTER-CLASSES", href: "/masterclass" },
 ];
 
@@ -44,8 +44,12 @@ export function isPathActive(href: string, pathname: string): boolean {
 }
 
 export function isSidebarNavActive(href: string, pathname: string): boolean {
-  // Lead Controls enters at /leadership/dashboard, but the whole section stays selected.
-  if (href === "/leadership/dashboard") return isLeadershipSection(pathname);
+  // The leaderboard is the leadership default at /leadership, so it only selects on that exact route.
+  if (href === "/leadership") return pathname === "/leadership";
+  // Lead Controls enters at /leadership/dashboard, but the rest of the section stays selected.
+  if (href === "/leadership/dashboard") {
+    return pathname !== "/leadership" && isLeadershipSection(pathname);
+  }
   return isPathActive(href, pathname);
 }
 
@@ -65,18 +69,15 @@ export function isV2ShellRoute(pathname: string): boolean {
   return SIDEBAR_NAV_ITEMS.some((item) => isPathActive(item.href, pathname));
 }
 
-/** Dashboard, View Teams, and View Interns show the leadership search field. */
+/** Only the leadership dashboard shows the search field; Teams and Interns have their own filtering. */
 export function showLeadershipSearch(pathname: string): boolean {
-  return (
-    pathname === "/leadership/dashboard" ||
-    pathname === "/leadership/teams" ||
-    pathname === "/leadership/interns"
-  );
+  return pathname === "/leadership/dashboard";
 }
 
 /** Title shown on the workspace tab above the center panel. */
 export function workspaceTabLabel(pathname: string): string {
   if (isLeadershipSection(pathname)) return "Leadership";
+  if (isPathActive("/tasks", pathname)) return "My Tasks";
   if (isPathActive("/masterclass", pathname)) return "Masterclass";
   // Tab name from the "intern ai chat" frame.
   if (isPathActive("/ai-buddies", pathname)) return "Intern Chat.ai";
