@@ -29,7 +29,7 @@ describe("QuickPromptsScreen", () => {
     expect(screen.getAllByRole("link")).toHaveLength(1);
     expect(screen.getByRole("link", { name: /Plan a project/ })).toHaveAttribute(
       "href",
-      expect.stringContaining("/chats?prompt=")
+      expect.stringContaining("/ai-buddies?prompt=")
     );
   });
 

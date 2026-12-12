@@ -56,5 +56,7 @@ describe("V2 navigation active state", () => {
     expect(workspaceTabLabel("/tasks/my-task-1")).toBe("My Tasks");
     expect(workspaceTabLabel("/docs")).toBe("Flo-Docs");
     expect(workspaceTabLabel("/intern-dashboard")).toBe("Intern Dashboard");
+    expect(workspaceTabLabel("/ai-buddies")).toBe("Intern Chat.ai");
+    expect(workspaceTabLabel("/ai-buddies/rooms/abc")).toBe("Intern Chat.ai");
   });
 });

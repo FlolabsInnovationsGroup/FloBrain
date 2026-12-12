@@ -19,12 +19,31 @@
   margin: 1rem 1rem 1rem 0;
 }
 
+/* Inside the V2 portal (CHAT AI): fill the content area edge to edge. */
+.fb-v2-content:has(> .fb-v2-ws--embedded) {
+  padding: 0;
+}
+
+.fb-v2-ws--embedded {
+  flex: 1 1 auto;
+  height: 100%;
+  min-height: 0;
+}
+
+.fb-v2-ws--embedded .fb-v2-ws-main {
+  min-height: 0;
+}
+
 /* Phones and narrow tablets: content first, then the sidebar, and the page scrolls. */
 @media (max-width: 899px) {
   .fb-v2-ws {
     grid-template-columns: minmax(0, 1fr);
     height: auto;
     min-height: 100dvh;
+  }
+
+  .fb-v2-ws--embedded {
+    min-height: 0;
   }
 
   .fb-v2-ws-main {

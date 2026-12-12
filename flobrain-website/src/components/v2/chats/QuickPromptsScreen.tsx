@@ -71,7 +71,7 @@ export function QuickPromptsScreen() {
                 return (
                   <Link
                     key={prompt.id}
-                    href={`/chats?prompt=${encodeURIComponent(prompt.prompt)}`}
+                    href={`/ai-buddies?prompt=${encodeURIComponent(prompt.prompt)}`}
                     className="fb-v2-chat-card fb-v2-chat-card-lg"
                   >
                     <span className="fb-v2-chat-card-top">

@@ -79,6 +79,8 @@ export function workspaceTabLabel(pathname: string): string {
   if (isLeadershipSection(pathname)) return "Leadership";
   if (isPathActive("/tasks", pathname)) return "My Tasks";
   if (isPathActive("/masterclass", pathname)) return "Masterclass";
+  // Tab name from the "intern ai chat" frame.
+  if (isPathActive("/ai-buddies", pathname)) return "Intern Chat.ai";
   const item = SIDEBAR_NAV_ITEMS.find((nav) => isPathActive(nav.href, pathname));
   if (!item) return "FloBrain";
   return item.label

@@ -10,12 +10,19 @@ import type { ReactNode } from "react";
 export default function V2Layout({ children }: { children: ReactNode }) {
   const pathname = usePathname();
 
-  // AI Chat uses the 1300x750 frame layout: its own full-height sidebar, no top nav.
-  const isChat = pathname === "/chats" || pathname.startsWith("/chats/");
+  // CHAT AI ("intern ai chat" frame): the 1300x750 AI chat, with its own chat sidebar,
+  // sits inside the portal's content area. Flo-Chat (/chats) is person-to-person chat.
+  const isChatAi = pathname === "/ai-buddies" || pathname.startsWith("/ai-buddies/");
 
-  if (isChat) {
-    return <WorkspaceShell sidebar={<ChatSidebar />}>{children}</WorkspaceShell>;
-  }
-
-  return <PageStructure>{children}</PageStructure>;
+  return (
+    <PageStructure>
+      {isChatAi ? (
+        <WorkspaceShell sidebar={<ChatSidebar />} embedded>
+          {children}
+        </WorkspaceShell>
+      ) : (
+        children
+      )}
+    </PageStructure>
+  );
 }
