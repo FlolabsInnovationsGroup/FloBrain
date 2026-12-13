@@ -28,13 +28,16 @@ def connected(user_id):
 
 
 def disconnected(user_id):
+    """Count one socket closed. Returns True if the user is still online."""
     key = _key(user_id)
     try:
         remaining = cache.decr(key)
     except ValueError:
-        return
+        return False
     if remaining <= 0:
         cache.delete(key)
+        return False
+    return True
 
 
 def heartbeat(user_id):

@@ -54,3 +54,17 @@ async def close_quietly(*communicators):
             await communicator.disconnect()
         except Exception:
             pass
+
+
+def fresh_channel_layer():
+    """Give the next test its own channel layer instance.
+
+    Every test runs its sockets in a new event loop (async_to_sync), but
+    the channel layer is a process-wide singleton. With Redis (as in CI)
+    its receive lock is bound to the loop that first used it, so state
+    left by one test must not leak into the next. Production processes
+    have a single event loop and never need this.
+    """
+    from channels.layers import channel_layers
+
+    channel_layers.backends = {}

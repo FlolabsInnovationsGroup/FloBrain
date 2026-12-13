@@ -11,7 +11,7 @@ from users.jwt_utils import make_access_token
 
 from . import presence
 from .models import ChatRoom, ChatRoomMember, Message
-from .test_support import client_for, close_quietly, make_room, make_user
+from .test_support import client_for, close_quietly, fresh_channel_layer, make_room, make_user
 from .test_websockets_realtime import HEADERS, TIMEOUT, run
 
 
@@ -148,6 +148,7 @@ class PresenceUnitTests(TestCase):
 
 class PresenceSocketTests(TransactionTestCase):
     def setUp(self):
+        fresh_channel_layer()
         cache.clear()
         self.ana = make_user("Ana")
         self.ben = make_user("Ben")

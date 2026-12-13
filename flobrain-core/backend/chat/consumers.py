@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 import re
@@ -5,6 +6,7 @@ import time
 from collections import deque
 from urllib.parse import parse_qs
 
+from asgiref.sync import sync_to_async
 from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncJsonWebsocketConsumer
 from django.conf import settings
@@ -20,6 +22,9 @@ from .tasks import generate_flobrain_response
 
 
 logger = logging.getLogger(__name__)
+
+# Upper bound for presence work in connect/disconnect.
+PRESENCE_STEP_SECONDS = 0.5
 
 CLOSE_CODE_UNAUTHENTICATED = 4401
 # Raw frame cap: the content limit plus room for JSON framing and escapes.
@@ -103,8 +108,7 @@ class ChatRoomConsumer(AsyncJsonWebsocketConsumer):
         )
 
         await self.accept()
-        await database_sync_to_async(presence.connected)(self.user_id)
-        await self._broadcast_presence(True)
+        await self._presence_update(presence.connected, online=True)
 
     async def disconnect(self, close_code):
         if getattr(self, "room_group_name", None) and self.user_id:
@@ -112,10 +116,25 @@ class ChatRoomConsumer(AsyncJsonWebsocketConsumer):
                 self.room_group_name,
                 self.channel_name,
             )
-            await database_sync_to_async(presence.disconnected)(self.user_id)
             # Still online if another tab or room socket is open.
-            online = await database_sync_to_async(presence.is_online)(self.user_id)
-            await self._broadcast_presence(online)
+            await self._presence_update(presence.disconnected)
+
+    async def _presence_update(self, change, online=None):
+        """Record a presence change and tell the room, as best effort.
+
+        Presence only touches the cache (no database), so it runs in a
+        worker thread without waiting for the thread-sensitive executor,
+        and the whole step is capped: a slow cache or channel layer must
+        never delay connect/disconnect (Channels gives a closing consumer
+        about a second before it cancels it, and a cancelled consumer can
+        leave the Redis layer's receive lock in a broken state).
+        """
+        try:
+            async with asyncio.timeout(PRESENCE_STEP_SECONDS):
+                result = await sync_to_async(change, thread_sensitive=False)(self.user_id)
+                await self._broadcast_presence(result if online is None else online)
+        except Exception:  # timeouts and outages: presence is not critical
+            logger.warning("Presence update skipped for room %s", getattr(self, "room_id", "?"), exc_info=True)
 
     async def _broadcast_presence(self, online):
         try:
@@ -165,7 +184,7 @@ class ChatRoomConsumer(AsyncJsonWebsocketConsumer):
 
         if content.get("type") == "ping":
             self.presence_aware = True
-            await database_sync_to_async(presence.heartbeat)(self.user_id)
+            await sync_to_async(presence.heartbeat, thread_sensitive=False)(self.user_id)
             await self.send_json({"event": "pong"})
             return
 

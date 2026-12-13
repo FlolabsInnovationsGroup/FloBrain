@@ -14,7 +14,7 @@ from users.jwt_utils import make_access_token
 
 from .models import ChatAttachment, ChatRoomMember, Message
 from .tasks import cleanup_orphan_chat_attachments
-from .test_support import client_for, close_quietly, make_room, make_user
+from .test_support import client_for, close_quietly, fresh_channel_layer, make_room, make_user
 from .test_websockets_realtime import HEADERS, TIMEOUT, run
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
@@ -191,6 +191,10 @@ class AttachmentApiTests(_MediaMixin, TestCase):
 
 @override_settings(MEDIA_ROOT=_MEDIA)
 class AttachmentWebSocketTests(_MediaMixin, TransactionTestCase):
+    def setUp(self):
+        fresh_channel_layer()
+        super().setUp()
+
     def comm(self, user):
         return WebsocketCommunicator(
             application, f"/ws/chat/{self.room.id}/?token={make_access_token(str(user.id))}", headers=HEADERS

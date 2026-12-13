@@ -13,7 +13,7 @@ from users.jwt_utils import make_access_token, make_refresh_token
 
 from .events import CLOSE_CODE_REMOVED, CLOSE_CODE_ROOM_DELETED
 from .models import ChatRoom, ChatRoomMember, Message
-from .test_support import client_for, make_room, make_user
+from .test_support import client_for, fresh_channel_layer, make_room, make_user
 
 HEADERS = [(b"host", b"localhost"), (b"origin", b"http://localhost")]
 TIMEOUT = 3
@@ -27,6 +27,7 @@ def run(coro_fn):
 class RealtimeChatTests(TransactionTestCase):
 
     def setUp(self):
+        fresh_channel_layer()
         self.alice = make_user("Alice")  # admin
         self.bob = make_user("Bob")
         self.carol = make_user("Carol")  # not a member initially
