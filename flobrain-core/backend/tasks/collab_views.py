@@ -148,8 +148,14 @@ class ProgressUpdateInputSerializer(serializers.Serializer):
     )
 
 
-def _validate_upload(upload):
-    """Return (extension, content_type) or raise ValidationError."""
+def _validate_upload(upload, max_bytes=None):
+    """Return (extension, content_type) or raise ValidationError.
+
+    ``max_bytes`` defaults to TASK_UPDATE_FILE_MAX_BYTES; other features
+    (chat attachments) pass their own cap.
+    """
+    if max_bytes is None:
+        max_bytes = settings.TASK_UPDATE_FILE_MAX_BYTES
     name = os.path.basename(upload.name or "")
     ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
     if ext not in ALLOWED_UPLOADS:
@@ -157,10 +163,10 @@ def _validate_upload(upload):
             f"'{clean_text(name)[:100]}': file type not allowed. Allowed: "
             f"{', '.join(sorted(ALLOWED_UPLOADS))}."
         )
-    if upload.size > settings.TASK_UPDATE_FILE_MAX_BYTES:
+    if upload.size > max_bytes:
         raise serializers.ValidationError(
             f"'{clean_text(name)[:100]}' is larger than "
-            f"{settings.TASK_UPDATE_FILE_MAX_BYTES // (1024 * 1024)} MB."
+            f"{max_bytes // (1024 * 1024)} MB."
         )
     if upload.size == 0:
         raise serializers.ValidationError(f"'{clean_text(name)[:100]}' is empty.")

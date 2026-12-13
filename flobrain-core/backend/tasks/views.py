@@ -386,7 +386,7 @@ def accessible_tasks_for(user):
     )
 
     return Task.objects.filter(personal | team).select_related(
-        "board", "assigned_to", "created_by", "project", "project_manager"
+        "board", "board__team", "assigned_to", "created_by", "project", "project_manager"
     )
 
 
@@ -482,6 +482,7 @@ def tasks_assigned_to_me(request):
         "id",
     )
 
+    tasks = tasks.select_related("project", "project_manager").prefetch_related("assignees")
     return Response(AssignmentTaskSerializer(tasks, many=True).data)
 
 
@@ -497,6 +498,7 @@ def tasks_created_by_me(request):
         "-id",
     )
 
+    tasks = tasks.select_related("project", "project_manager").prefetch_related("assignees")
     return Response(AssignmentTaskSerializer(tasks, many=True).data)
 
 

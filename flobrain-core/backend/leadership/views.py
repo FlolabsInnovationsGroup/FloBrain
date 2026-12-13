@@ -92,6 +92,60 @@ def _by_due_date(item):
     )
 
 
+def _team_overview(team_list):
+    """TEAM OVERVIEW rows: id, name, lead, members, progress, status."""
+    from teams.health import STATUS_LABELS, team_health
+
+    rows = []
+    for team in team_list:
+        lead = (
+            TeamMember.objects.filter(team=team, role="lead")
+            .select_related("user").order_by("joined_at").first()
+        )
+        tasks = Task.objects.filter(board__team=team)
+        total = tasks.count()
+        done = tasks.filter(status=Task.STATUS_DONE).count()
+        health = team_health(team)
+        rows.append({
+            "id": team.id,
+            "name": team.name,
+            "lead": _name(lead.user) if lead else "",
+            "members": team.members.count(),
+            "progress": round(done * 100 / total) if total else 0,
+            "status": health,
+            "status_label": STATUS_LABELS[health],
+        })
+    return rows
+
+
+def _intern_overview(team_ids):
+    """INTERN OVERVIEW rows, one per intern (first team by name)."""
+    from users.directory_views import build_intern_rows
+
+    memberships = list(
+        TeamMember.objects.filter(team_id__in=team_ids, role="intern")
+        .select_related("user", "team").order_by("team__name", "user__username")
+    )
+    seen, unique = set(), []
+    for m in memberships:
+        if m.user_id not in seen:
+            seen.add(m.user_id)
+            unique.append(m)
+    return [
+        {
+            "id": row["id"],
+            "name": row["name"],
+            "team": row["team"],
+            "team_id": row["team_id"],
+            "tasks": row["open_tasks"],
+            "hours": row["hours"],
+            "progress": row["progress"],
+            "status": row["status"],
+        }
+        for row in build_intern_rows(unique)
+    ]
+
+
 class LeadershipSummaryView(APIView):
     def get(self, request):
         user = authenticate(request)
@@ -231,7 +285,31 @@ class LeadershipSummaryView(APIView):
             ).order_by("target_date")[:LIST_LIMIT]
         ]
 
+        # Real project milestones join the project deadlines.
+        from projects.models import ProjectMilestone
+
+        for m in ProjectMilestone.objects.filter(
+            project__in=active_projects,
+            progress__lt=100,
+            target_date__isnull=False,
+            target_date__lte=today + timedelta(days=MILESTONE_DAYS),
+        ).select_related("project__team").order_by("target_date")[:LIST_LIMIT]:
+            milestones.append({
+                "id": f"milestone-{m.id}",
+                "project_name": m.project.name,
+                "milestone": m.label,
+                "type": "Milestone",
+                "team": m.project.team.name,
+                "target_date": m.target_date.isoformat(),
+                "status": m.project.status,
+                "overdue": m.target_date < today,
+            })
+        milestones.sort(key=lambda item: item["target_date"])
+        milestones = milestones[:LIST_LIMIT]
+
         return Response({
+            "teams": _team_overview(team_list),
+            "interns": _intern_overview(team_ids),
             "scope": {
                 "teams": [
                     {

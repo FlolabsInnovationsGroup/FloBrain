@@ -40,6 +40,7 @@ urlpatterns = [
 
     #masterclasses
     path("api/masterclasses/", include("masterclasses.urls")),
+    path("api/scorecards/", include("scorecards.urls")),
 
     # Personal Kanban task routesdocker compose exec web sh -c "grep -n -A65 -B10 'def get_user_from_request' users/views.py"
     path("api/tasks/", include("tasks.urls")),
@@ -74,5 +75,6 @@ urlpatterns = [
     path("", include("webchat.urls")),
     path("", include("leadership.urls")),
     path("api/activity/", include("activity.urls")),
+    path("api/vault/", include("vault.urls")),
     path("api/integrations/notion/", include("notion_sync.urls")),
 ] + static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

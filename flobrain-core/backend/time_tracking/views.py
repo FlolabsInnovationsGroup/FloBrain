@@ -18,16 +18,18 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
 from rest_framework import status
-from rest_framework.decorators import api_view
+from rest_framework.decorators import api_view, throttle_classes
 from rest_framework.response import Response
 
-from projects.models import Project
-from tasks.models import Task
-from tasks.views import TEAM_ROLE_LEAD, accessible_tasks_for
+from tasks.views import TEAM_ROLE_LEAD
 from teams.models import Team, TeamMember
 from users.views import get_user_from_request
 
-from . import reports
+from flobrain.api_support import V2WriteThrottle
+
+from . import reports, timer
+from .links import resolve_links
+from .timer import TimerError
 from .models import TimeEntry
 from .periods import get_report_timezone, report_week, start_of_day
 from .serializers import StartTimerSerializer, TimeEntrySerializer
@@ -54,6 +56,7 @@ def _entries():
     return TimeEntry.objects.select_related(
         "task__board",
         "project",
+        "room",
         "todo",
         "calendar_event",
     )
@@ -83,7 +86,13 @@ def _already_running(user):
 
 
 @api_view(["POST"])
+@throttle_classes([V2WriteThrottle])
 def start_timer(request):
+    """
+    Start a session. Body: ``task_id`` and/or ``task_label``, optional
+    ``description``, ``room_id``, ``project_id``. 409 while another
+    session is running or paused.
+    """
     user = get_user_from_request(request)
     if not user:
         return _unauthorized()
@@ -95,41 +104,10 @@ def start_timer(request):
             status=status.HTTP_400_BAD_REQUEST,
         )
 
-    task = get_object_or_404(
-        Task.objects.select_related("board"),
-        id=serializer.validated_data["task_id"],
-    )
-
-    if not accessible_tasks_for(user).filter(pk=task.pk).exists():
-        return Response(
-            {"detail": "You do not have access to this task's board."},
-            status=status.HTTP_403_FORBIDDEN,
-        )
-
-    project = None
-    project_id = serializer.validated_data.get("project_id")
-
-    if project_id is not None:
-        project = Project.objects.filter(id=project_id).first()
-
-        if project is None:
-            return Response(
-                {"project_id": ["Project not found."]},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        board_team_id = task.board.team_id
-
-        if board_team_id is None or project.team_id != board_team_id:
-            return Response(
-                {
-                    "project_id": [
-                        "The project must belong to the same team as "
-                        "the task's board."
-                    ]
-                },
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+    try:
+        fields = resolve_links(user, serializer.validated_data)
+    except TimerError as exc:
+        return Response(exc.detail, status=exc.status)
 
     if _running_entry(user):
         return _already_running(user)
@@ -138,11 +116,11 @@ def start_timer(request):
         with transaction.atomic():
             entry = TimeEntry.objects.create(
                 user=user,
-                task=task,
-                project=project,
                 start_time=timezone.now(),
                 status=TimeEntry.Status.RUNNING,
+                **fields,
             )
+            timer.open_session(entry)
     except IntegrityError:
         return _already_running(user)
 
@@ -155,20 +133,14 @@ def start_timer(request):
 
 
 @api_view(["POST"])
+@throttle_classes([V2WriteThrottle])
 def stop_timer(request):
     user = get_user_from_request(request)
     if not user:
         return _unauthorized()
 
     with transaction.atomic():
-        entry = (
-            TimeEntry.objects.select_for_update()
-            .filter(
-                user=user,
-                status=TimeEntry.Status.RUNNING,
-            )
-            .first()
-        )
+        entry = timer.active_entry_for_update(user)
 
         if entry is None:
             return Response(
@@ -176,23 +148,7 @@ def stop_timer(request):
                 status=status.HTTP_404_NOT_FOUND,
             )
 
-        # Never store an end time before the start time.
-        end_time = max(timezone.now(), entry.start_time)
-
-        entry.end_time = end_time
-        entry.duration = int(
-            (end_time - entry.start_time).total_seconds()
-        )
-        entry.status = TimeEntry.Status.COMPLETED
-
-        entry.save(
-            update_fields=[
-                "end_time",
-                "duration",
-                "status",
-                "updated_at",
-            ]
-        )
+        timer.stop_locked(entry)
 
     entry = _entries().get(pk=entry.pk)
 
@@ -234,9 +190,13 @@ def _date_param(request, name):
         )
 
 
-@api_view(["GET"])
+@api_view(["GET", "POST"])
+@throttle_classes([V2WriteThrottle])
 def list_entries(request):
     """
+    GET lists the member's entries; POST logs time by hand (see
+    timer_views.create_manual_entry).
+
     Optional query parameters:
     - task_id: filter by task
     - from, to: inclusive dates (YYYY-MM-DD)
@@ -247,6 +207,11 @@ def list_entries(request):
 
     if not user:
         return _unauthorized()
+
+    if request.method == "POST":
+        from .timer_views import create_manual_entry
+
+        return create_manual_entry(request, user)
 
     task_id, error = _int_param(request, "task_id", 1)
     if error:

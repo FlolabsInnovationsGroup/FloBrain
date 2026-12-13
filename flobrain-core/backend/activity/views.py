@@ -45,6 +45,10 @@ def _day_bounds(day):
     return start, start + timedelta(days=1)
 
 
+def _clock(moment):
+    return timezone.localtime(moment).strftime("%H:%M:%S") if moment else None
+
+
 def _serialize(log):
     return {
         "id": log.id,
@@ -59,6 +63,10 @@ def _serialize(log):
         "target": {"type": log.target_type, "id": log.target_id} if log.target_type else None,
         "start_time": log.started_at,
         "end_time": log.ended_at,
+        # 24h local clock (hh:mm:ss) for the "Time Logged" column; events
+        # without a time span use the moment they happened as the start.
+        "start_clock": _clock(log.started_at or log.created_at),
+        "end_clock": _clock(log.ended_at),
         "minutes": log.minutes,
         "created_at": log.created_at,
     }

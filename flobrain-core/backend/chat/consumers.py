@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 import re
@@ -5,21 +6,25 @@ import time
 from collections import deque
 from urllib.parse import parse_qs
 
+from asgiref.sync import sync_to_async
 from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncJsonWebsocketConsumer
 from django.conf import settings
-from django.utils import timezone
 
-from flobrain.sanitize import clean_text
 from users.jwt_utils import decode_token
 from users.models import User
 
+from . import presence
 from .events import CLOSE_CODE_REMOVED, room_group_name
-from .models import ChatRoom, ChatRoomMember, Message
+from .messaging import MessageRejected, NotAMember, clean_message_input, create_user_message
+from .models import ChatRoomMember
 from .tasks import generate_flobrain_response
 
 
 logger = logging.getLogger(__name__)
+
+# Upper bound for presence work in connect/disconnect.
+PRESENCE_STEP_SECONDS = 0.5
 
 CLOSE_CODE_UNAUTHENTICATED = 4401
 # Raw frame cap: the content limit plus room for JSON framing and escapes.
@@ -36,11 +41,19 @@ class ChatRoomConsumer(AsyncJsonWebsocketConsumer):
     WebSocket URL:
         /ws/chat/<room_id>/?token=<access_token>
 
-    Client -> server frames: ``{"content": "..."}``.
+
+    Client -> server frames:
+        - ``{"content": "text", "attachment_ids": [1, 2]}`` send a message;
+          ids come from ``POST /api/chat/rooms/<id>/attachments/`` and
+          content may be empty when attachments are given
+        - ``{"type": "ping"}`` keep presence alive (send right after
+          connecting, then every ~30 s); answered with ``{"event": "pong"}``.
+          Only sockets that have pinged receive ``presence.updated``.
 
     Server -> client frames:
+        - ``{"event": "presence.updated", room_id, user_id, online}``
         - ``{"event": "message.created", id, sender_id, sender_name,
-          sender_type, content, created_at}``
+          sender_type, content, attachments, created_at}``
         - room events from the REST API (``member.added``,
           ``member.removed``, ``member.promoted``, ``room.updated``,
           ``room.deleted``, ``resource.added``, ``resource.removed``)
@@ -54,6 +67,7 @@ class ChatRoomConsumer(AsyncJsonWebsocketConsumer):
         self.room_id = self.scope["url_route"]["kwargs"]["room_id"]
         self.room_group_name = room_group_name(self.room_id)
         self.user_id = None
+        self.presence_aware = False
         self._sent_at = deque()
 
         # Read the JWT access token from the query string.
@@ -94,6 +108,7 @@ class ChatRoomConsumer(AsyncJsonWebsocketConsumer):
         )
 
         await self.accept()
+        await self._presence_update(presence.connected, online=True)
 
     async def disconnect(self, close_code):
         if getattr(self, "room_group_name", None) and self.user_id:
@@ -101,6 +116,42 @@ class ChatRoomConsumer(AsyncJsonWebsocketConsumer):
                 self.room_group_name,
                 self.channel_name,
             )
+            # Still online if another tab or room socket is open.
+            await self._presence_update(presence.disconnected)
+
+    async def _presence_update(self, change, online=None):
+        """Record a presence change and tell the room, as best effort.
+
+        Presence only touches the cache (no database), so it runs in a
+        worker thread without waiting for the thread-sensitive executor,
+        and the whole step is capped: a slow cache or channel layer must
+        never delay connect/disconnect (Channels gives a closing consumer
+        about a second before it cancels it, and a cancelled consumer can
+        leave the Redis layer's receive lock in a broken state).
+        """
+        try:
+            async with asyncio.timeout(PRESENCE_STEP_SECONDS):
+                result = await sync_to_async(change, thread_sensitive=False)(self.user_id)
+                await self._broadcast_presence(result if online is None else online)
+        except Exception:  # timeouts and outages: presence is not critical
+            logger.warning("Presence update skipped for room %s", getattr(self, "room_id", "?"), exc_info=True)
+
+    async def _broadcast_presence(self, online):
+        try:
+            await self.channel_layer.group_send(
+                self.room_group_name,
+                {
+                    "type": "chat.event",
+                    "payload": {
+                        "event": "presence.updated",
+                        "room_id": int(self.room_id),
+                        "user_id": self.user_id,
+                        "online": online,
+                    },
+                },
+            )
+        except Exception:  # pragma: no cover - channel layer outage
+            logger.exception("Presence broadcast failed for room %s", self.room_id)
 
     async def receive(self, text_data=None, bytes_data=None, **kwargs):
         """Reject binary, oversized and non-JSON frames before parsing."""
@@ -131,22 +182,18 @@ class ChatRoomConsumer(AsyncJsonWebsocketConsumer):
             await self._send_error("Invalid message format")
             return
 
-        message_content = content.get("content")
-
-        if not isinstance(message_content, str):
-            await self._send_error("Message content must be a string")
+        if content.get("type") == "ping":
+            self.presence_aware = True
+            await sync_to_async(presence.heartbeat, thread_sensitive=False)(self.user_id)
+            await self.send_json({"event": "pong"})
             return
 
-        message_content = clean_text(message_content)
-
-        if not message_content:
-            await self._send_error("Message content cannot be empty")
-            return
-
-        if len(message_content) > settings.CHAT_MESSAGE_MAX_LENGTH:
-            await self._send_error(
-                f"Message is longer than {settings.CHAT_MESSAGE_MAX_LENGTH} characters"
+        try:
+            message_content, attachment_ids = clean_message_input(
+                content.get("content"), content.get("attachment_ids")
             )
+        except MessageRejected as exc:
+            await self._send_error(str(exc))
             return
 
         if self._rate_limited():
@@ -154,11 +201,16 @@ class ChatRoomConsumer(AsyncJsonWebsocketConsumer):
             return
 
         # Membership can change while the socket is open; check every time.
-        message_data = await self.create_message(
-            self.room_id,
-            self.user_id,
-            message_content,
-        )
+        try:
+            message_data = await self.create_message(
+                self.room_id,
+                self.user_id,
+                message_content,
+                attachment_ids,
+            )
+        except MessageRejected as exc:
+            await self._send_error(str(exc))
+            return
 
         if message_data is None:
             await self.close(code=CLOSE_CODE_REMOVED)
@@ -201,7 +253,17 @@ class ChatRoomConsumer(AsyncJsonWebsocketConsumer):
 
     async def chat_event(self, event):
         """Forward a room event published by the REST API."""
-        await self.send_json(event["payload"])
+        payload = event["payload"]
+        # Presence is opt-in: only sockets that have pinged get it, so
+        # clients that don't track presence never see these frames.
+        if payload.get("event") == "presence.updated":
+            if not self.presence_aware:
+                return
+            # A client knows its own state; with a real (Redis) layer our
+            # own connect broadcast can arrive after the first ping.
+            if payload.get("user_id") == self.user_id:
+                return
+        await self.send_json(payload)
 
     async def chat_kick(self, event):
         """Close this socket if it's targeted (or if the whole room is)."""
@@ -244,42 +306,13 @@ class ChatRoomConsumer(AsyncJsonWebsocketConsumer):
         return user if is_member else None
 
     @database_sync_to_async
-    def create_message(self, room_id, user_id, content):
+    def create_message(self, room_id, user_id, content, attachment_ids=None):
         """
-        Save a user message and return JSON-serializable message data,
-        or None if the user is no longer a member of the room.
+        Save a user message (claiming its attachments) and return the
+        ``message.created`` payload, or None if the user is no longer a
+        member of the room. Raises MessageRejected for bad attachment ids.
         """
-
-        member = (
-            ChatRoomMember.objects.select_related("user")
-            .filter(room_id=room_id, user_id=user_id)
-            .first()
-        )
-        if member is None:
+        try:
+            return create_user_message(room_id, user_id, content, attachment_ids or [])
+        except NotAMember:
             return None
-        user = member.user
-
-        message = Message.objects.create(
-            room_id=room_id,
-            sender=user,
-            sender_type=Message.SENDER_USER,
-            content=content,
-        )
-        # Keep room lists sorted by latest activity.
-        ChatRoom.objects.filter(pk=room_id).update(updated_at=timezone.now())
-
-        sender_name = (
-            getattr(user, "full_name", None)
-            or user.username
-            or user.email
-        )
-
-        return {
-            "event": "message.created",
-            "id": message.id,
-            "sender_id": str(user.id),
-            "sender_name": sender_name,
-            "sender_type": message.sender_type,
-            "content": message.content,
-            "created_at": message.created_at.isoformat(),
-        }
