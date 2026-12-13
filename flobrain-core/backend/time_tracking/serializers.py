@@ -1,5 +1,10 @@
 
+from decimal import Decimal
+
+from django.utils import timezone
 from rest_framework import serializers
+
+from flobrain.sanitize import PlainTextField
 
 from calendar_app.models import CalendarEvent, Todo
 from projects.models import Project
@@ -50,6 +55,15 @@ class TimeEntrySerializer(serializers.ModelSerializer):
     )
 
     is_running = serializers.BooleanField(read_only=True)
+    is_paused = serializers.BooleanField(read_only=True)
+    state = serializers.SerializerMethodField()
+    title = serializers.SerializerMethodField()
+    room_id = serializers.IntegerField(read_only=True, allow_null=True)
+    room_name = serializers.SerializerMethodField()
+    paused_at = serializers.DateTimeField(read_only=True, allow_null=True)
+    paused_seconds = serializers.IntegerField(read_only=True)
+    elapsed_seconds = serializers.SerializerMethodField()
+    kimai_sync = serializers.SerializerMethodField()
 
     class Meta:
         model = TimeEntry
@@ -57,29 +71,183 @@ class TimeEntrySerializer(serializers.ModelSerializer):
             "id",
             "task_id",
             "task_title",
+            "task_label",
+            "title",
+            "description",
             "board_id",
             "board_name",
             "project_id",
             "project_name",
+            "room_id",
+            "room_name",
+            "source",
             "started_at",
             "stopped_at",
             "duration_seconds",
+            "elapsed_seconds",
+            "paused_at",
+            "paused_seconds",
             "is_running",
+            "is_paused",
+            "state",
+            "kimai_sync",
         ]
         read_only_fields = fields
 
     def get_project_name(self, obj):
         return obj.project.name if obj.project_id else None
 
+    def get_room_name(self, obj):
+        return obj.room.title if obj.room_id else None
+
+    def get_title(self, obj):
+        if obj.task_id:
+            return obj.task.title
+        return obj.task_label or obj.description[:80] or "Untitled session"
+
+    def get_state(self, obj):
+        if not obj.is_running:
+            return "stopped"
+        return "paused" if obj.paused_at else "running"
+
+    def get_elapsed_seconds(self, obj):
+        """Worked seconds so far; the UI ticks it forward while running."""
+        return obj.worked_seconds(timezone.now())
+
+    def get_kimai_sync(self, obj):
+        from .kimai.client import kimai_enabled
+
+        if not kimai_enabled():
+            return "disabled"
+        if not obj.kimai_pending:
+            return "synced"
+        if obj.kimai_attempts and obj.kimai_next_attempt_at is None:
+            return "failed"
+        return "pending"
+
 
 class StartTimerSerializer(serializers.Serializer):
-    """Input serializer for the existing task timer endpoint."""
+    """
+    POST /api/time/start/.
 
-    task_id = serializers.IntegerField()
-    project_id = serializers.IntegerField(
-        required=False,
-        allow_null=True,
+    Pick an assigned task (``task_id``) or type what you are working on
+    (``task_label``); ``description``, ``room_id`` and ``project_id`` are
+    optional.
+    """
+
+    task_id = serializers.IntegerField(required=False, allow_null=True)
+    task_label = PlainTextField(multiline=False, max_length=255, required=False, allow_blank=True)
+    description = PlainTextField(max_length=2000, required=False, allow_blank=True)
+    room_id = serializers.IntegerField(required=False, allow_null=True)
+    project_id = serializers.IntegerField(required=False, allow_null=True)
+
+    def validate(self, attrs):
+        # Unknown keys (e.g. a client-sent start time) are ignored: the
+        # server always sets the start time.
+        if not attrs.get("task_id") and not attrs.get("task_label") and not attrs.get("description"):
+            raise serializers.ValidationError({
+                "task_id": ["Pick a task, or type what you are working on."],
+            })
+        return attrs
+
+
+class SessionUpdateSerializer(serializers.Serializer):
+    """PATCH /api/time/current/ and PATCH /api/time/entries/{id}/."""
+
+    task_id = serializers.IntegerField(required=False, allow_null=True)
+    task_label = PlainTextField(multiline=False, max_length=255, required=False, allow_blank=True)
+    description = PlainTextField(max_length=2000, required=False, allow_blank=True)
+    room_id = serializers.IntegerField(required=False, allow_null=True)
+    project_id = serializers.IntegerField(required=False, allow_null=True)
+    # Completed entries only.
+    start_time = serializers.DateTimeField(required=False)
+    end_time = serializers.DateTimeField(required=False)
+
+    def validate(self, attrs):
+        unknown = set(self.initial_data) - set(self.fields)
+        if unknown:
+            raise serializers.ValidationError({key: ["Unknown field."] for key in sorted(unknown)})
+        if not attrs:
+            raise serializers.ValidationError({"detail": ["Nothing to update."]})
+        return attrs
+
+
+class ManualEntrySerializer(serializers.Serializer):
+    """
+    POST /api/time/entries/ ("Log time").
+
+    Either ``start_time``/``end_time`` (ISO date-times) or ``date`` with
+    ``start``/``end`` clock times (``HH:MM``) in the report time zone.
+    """
+
+    task_id = serializers.IntegerField(required=False, allow_null=True)
+    task_label = PlainTextField(multiline=False, max_length=255, required=False, allow_blank=True)
+    description = PlainTextField(max_length=2000, required=False, allow_blank=True)
+    room_id = serializers.IntegerField(required=False, allow_null=True)
+    project_id = serializers.IntegerField(required=False, allow_null=True)
+    start_time = serializers.DateTimeField(required=False)
+    end_time = serializers.DateTimeField(required=False)
+    date = serializers.DateField(required=False)
+    start = serializers.TimeField(required=False, format="%H:%M")
+    end = serializers.TimeField(required=False, format="%H:%M")
+
+    def validate(self, attrs):
+        from datetime import datetime
+
+        from .periods import get_report_timezone
+
+        unknown = set(self.initial_data) - set(self.fields)
+        if unknown:
+            raise serializers.ValidationError({key: ["Unknown field."] for key in sorted(unknown)})
+        if not attrs.get("task_id") and not attrs.get("task_label") and not attrs.get("description"):
+            raise serializers.ValidationError({
+                "task_id": ["Pick a task, or type what you worked on."],
+            })
+
+        if attrs.get("date") is not None:
+            if attrs.get("start") is None or attrs.get("end") is None:
+                raise serializers.ValidationError({"start": ["Start and end times are required."]})
+            tz = get_report_timezone()
+            attrs["start_time"] = datetime.combine(attrs["date"], attrs["start"], tzinfo=tz)
+            attrs["end_time"] = datetime.combine(attrs["date"], attrs["end"], tzinfo=tz)
+        elif attrs.get("start_time") is None or attrs.get("end_time") is None:
+            raise serializers.ValidationError({
+                "start_time": ["Give start_time and end_time, or date with start and end."],
+            })
+        for key in ("date", "start", "end"):
+            attrs.pop(key, None)
+        return attrs
+
+
+class TimeGoalSerializer(serializers.Serializer):
+    title = PlainTextField(multiline=False, max_length=120)
+    project_id = serializers.IntegerField(required=False, allow_null=True)
+    target_hours = serializers.DecimalField(
+        max_digits=6, decimal_places=2, min_value=Decimal("0.25"), max_value=Decimal("1000")
     )
+    period = serializers.ChoiceField(choices=["deadline", "weekly", "monthly"], required=False)
+    deadline = serializers.DateField(required=False, allow_null=True)
+
+    def validate(self, attrs):
+        unknown = set(self.initial_data) - set(self.fields)
+        if unknown:
+            raise serializers.ValidationError({key: ["Unknown field."] for key in sorted(unknown)})
+        instance = self.instance
+        period = attrs.get("period", getattr(instance, "period", None) or "deadline")
+        deadline = attrs.get("deadline", getattr(instance, "deadline", None))
+        if period == "deadline" and deadline is None:
+            raise serializers.ValidationError({"deadline": ["Pick a deadline, or choose a weekly or monthly goal."]})
+        if period != "deadline":
+            attrs["deadline"] = None
+        if (
+            period == "deadline"
+            and "deadline" in attrs
+            and instance is None
+            and deadline < timezone.localdate()
+        ):
+            raise serializers.ValidationError({"deadline": ["The deadline cannot be in the past."]})
+        attrs["period"] = period
+        return attrs
 
 
 class TimeEntryAPISerializer(serializers.ModelSerializer):

@@ -1,7 +1,10 @@
 from django.urls import path
 
 from .views import (
+    ChatAttachmentDownloadView,
+    ChatAttachmentUploadView,
     ChatRoomDetailView,
+    DirectRoomView,
     ChatRoomListView,
     ChatRoomMembersView,
     ChatRoomMessagesView,
@@ -10,6 +13,17 @@ from .views import (
 )
 
 urlpatterns = [
+    path(
+        "rooms/<int:room_id>/attachments/",
+        ChatAttachmentUploadView.as_view(),
+        name="chat-room-attachments",
+    ),
+    path(
+        "rooms/<int:room_id>/attachments/<int:attachment_id>/download/",
+        ChatAttachmentDownloadView.as_view(),
+        name="chat-room-attachment-download",
+    ),
+    path("direct/", DirectRoomView.as_view(), name="chat-direct"),
     path(
         "rooms/",
         ChatRoomListView.as_view(),

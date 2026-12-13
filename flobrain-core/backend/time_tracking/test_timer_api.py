@@ -578,6 +578,19 @@ class ListEntriesTests(TimeTrackingTestCase):
                 "stopped_at",
                 "duration_seconds",
                 "is_running",
+                # Flo-Timer V2 (Kimai) fields.
+                "task_label",
+                "title",
+                "description",
+                "room_id",
+                "room_name",
+                "source",
+                "elapsed_seconds",
+                "paused_at",
+                "paused_seconds",
+                "is_paused",
+                "state",
+                "kimai_sync",
             },
         )
 

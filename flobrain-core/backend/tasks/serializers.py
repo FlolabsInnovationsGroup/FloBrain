@@ -32,13 +32,53 @@ def project_ref(project):
     return {"id": project.id, "name": project.name}
 
 
+# The V2 frontend's status vocabulary. Read: ui_status(); write: the
+# TaskWriteSerializer accepts these as aliases of the stored statuses.
+UI_STATUS_WRITE_MAP = {
+    "active": Task.STATUS_IN_PROGRESS,
+    "pending": Task.STATUS_TODO,
+    "completed": Task.STATUS_DONE,
+    "inactive": Task.STATUS_BLOCKED,
+}
+
+
+def ui_status(task, today=None):
+    """active | pending | overdue | inactive | completed."""
+    from django.utils import timezone
+
+    if task.status == Task.STATUS_DONE:
+        return "completed"
+    if task.status == Task.STATUS_BLOCKED:
+        return "inactive"
+    if task.due_date and task.due_date < (today or timezone.localdate()):
+        return "overdue"
+    if task.status in (Task.STATUS_IN_PROGRESS, Task.STATUS_IN_REVIEW):
+        return "active"
+    return "pending"
+
+
+def team_ref(task):
+    board = task.board
+    if board.board_type == Board.BOARD_TYPE_TEAM and board.team_id:
+        return {"id": board.team_id, "name": board.team.name}
+    return None
+
+
 class TaskRelationsMixin(serializers.Serializer):
     """Read-only V2 fields shared by the task serializers (BE-02/BE-03)."""
 
+    team_info = serializers.SerializerMethodField()
+    ui_status = serializers.SerializerMethodField()
     project_info = serializers.SerializerMethodField()
     project_manager_info = serializers.SerializerMethodField()
     assignees_info = serializers.SerializerMethodField()
     created_by_user = serializers.SerializerMethodField()
+
+    def get_team_info(self, obj):
+        return team_ref(obj)
+
+    def get_ui_status(self, obj):
+        return ui_status(obj)
 
     def get_project_info(self, obj):
         return project_ref(obj.project) if obj.project_id else None
@@ -54,6 +94,8 @@ class TaskRelationsMixin(serializers.Serializer):
 
 
 V2_TASK_FIELDS = (
+    "team_info",
+    "ui_status",
     "project_info",
     "project_manager_info",
     "assignees_info",
@@ -123,6 +165,8 @@ class TaskDetailSerializer(TaskRelationsMixin, serializers.ModelSerializer):
             "project",
             "project_manager",
             "sections",
+            "team_info",
+            "ui_status",
             "project_info",
             "project_manager_info",
             "assignees_info",
@@ -295,7 +339,13 @@ class TaskWriteSerializer(serializers.Serializer):
 
     title = PlainTextField(max_length=255, multiline=False, required=False)
     description = PlainTextField(max_length=10000, required=False, allow_blank=True)
-    status = serializers.ChoiceField(choices=Task.STATUS_CHOICES, required=False)
+    status = serializers.ChoiceField(
+        choices=[c[0] for c in Task.STATUS_CHOICES] + list(UI_STATUS_WRITE_MAP),
+        required=False,
+    )
+
+    def validate_status(self, value):
+        return UI_STATUS_WRITE_MAP.get(value, value)
     priority = serializers.ChoiceField(choices=Task.PRIORITY_CHOICES, required=False)
     due_date = serializers.DateField(required=False, allow_null=True)
     project_id = serializers.IntegerField(required=False, allow_null=True, min_value=1)

@@ -20,6 +20,7 @@ from tasks.views import accessible_tasks_for
 from teams.models import TeamMember
 from users.views import get_user_from_request
 
+from . import timer
 from .models import TimeEntry
 from .serializers import TimeEntryAPISerializer
 
@@ -233,6 +234,7 @@ def time_entry_list_create(request):
     try:
         with transaction.atomic():
             entry = serializer.save(user=user)
+            timer.register_new(entry)
     except IntegrityError:
         # The database constraint protects against simultaneous starts.
         return _already_running(user)
@@ -292,22 +294,7 @@ def stop_time_entry(request):
                 status=status.HTTP_404_NOT_FOUND,
             )
 
-        end_time = max(timezone.now(), entry.start_time)
-
-        entry.end_time = end_time
-        entry.duration = int(
-            (end_time - entry.start_time).total_seconds()
-        )
-        entry.status = TimeEntry.Status.COMPLETED
-
-        entry.save(
-            update_fields=[
-                "end_time",
-                "duration",
-                "status",
-                "updated_at",
-            ]
-        )
+        timer.stop_locked(entry)
 
     entry = _entries().get(pk=entry.pk)
 
@@ -337,7 +324,8 @@ def time_entry_detail(request, pk):
         return Response(_serialize_entry(entry))
 
     if request.method == "DELETE":
-        entry.delete()
+        with transaction.atomic():
+            timer.delete_entry(entry)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
     # Timer state transitions must happen through the stop endpoint.
@@ -393,11 +381,21 @@ def time_entry_detail(request, pk):
         update_data["duration"] = int(
             (end_time - start_time).total_seconds()
         )
+        # Edited times replace the recorded pauses.
+        update_data["paused_seconds"] = 0
+        times_changed = True
+    else:
+        times_changed = False
 
-    for field, value in update_data.items():
-        setattr(entry, field, value)
+    with transaction.atomic():
+        for field, value in update_data.items():
+            setattr(entry, field, value)
 
-    entry.save()
+        entry.save()
+
+        if times_changed:
+            timer.reset_segments(entry)
+        timer.entry_changed(entry)
 
     entry = _entries().get(pk=entry.pk)
 

@@ -1,10 +1,21 @@
 # Create your models here.
+import os
+import uuid
+
 from django.db import models
 from django.utils import timezone
 
 
 class ChatRoom(models.Model):
+    KIND_GROUP = "group"
+    KIND_DIRECT = "direct"
+    KIND_CHOICES = [(KIND_GROUP, "Group chat"), (KIND_DIRECT, "Direct message")]
+
     title = models.CharField(max_length=255, default="New Chat Room")
+    kind = models.CharField(max_length=10, choices=KIND_CHOICES, default=KIND_GROUP, db_index=True)
+    # "<smaller user id>:<larger user id>" for direct rooms, so two people
+    # only ever have one DM room. Null for group rooms.
+    direct_key = models.CharField(max_length=80, unique=True, null=True, blank=True)
 
     created_by = models.ForeignKey(
         "users.User",
@@ -171,3 +182,44 @@ class ChatRoomResource(models.Model):
     def __str__(self):
         target = self.document or self.attachment
         return f"{self.room} -> {target}"
+
+
+def chat_attachment_path(instance, filename):
+    """chat_attachments/<room_id>/<uuid>.<ext>: never the uploader's file name."""
+    ext = os.path.splitext(filename)[1].lower().lstrip(".")
+    ext = ext if ext.isalnum() and len(ext) <= 10 else "bin"
+    return f"chat_attachments/{instance.room_id}/{uuid.uuid4().hex}.{ext}"
+
+
+class ChatAttachment(models.Model):
+    """A file uploaded to a room, then attached to one message when sent.
+
+    ``message`` stays null until the uploader sends a message that claims
+    it; unclaimed uploads are deleted by ``cleanup_orphan_chat_attachments``.
+    """
+
+    KIND_IMAGE = "image"
+    KIND_FILE = "file"
+    KIND_CHOICES = [(KIND_IMAGE, "Image"), (KIND_FILE, "File")]
+
+    room = models.ForeignKey(ChatRoom, on_delete=models.CASCADE, related_name="attachments")
+    message = models.ForeignKey(
+        Message, on_delete=models.CASCADE, null=True, blank=True, related_name="attachments",
+    )
+    uploaded_by = models.ForeignKey(
+        "users.User", on_delete=models.SET_NULL, null=True, related_name="chat_attachments",
+    )
+    file = models.FileField(upload_to=chat_attachment_path, max_length=255)
+    original_name = models.CharField(max_length=255)
+    content_type = models.CharField(max_length=150)
+    size = models.PositiveBigIntegerField()
+    kind = models.CharField(max_length=10, choices=KIND_CHOICES, default=KIND_FILE)
+    created_at = models.DateTimeField(default=timezone.now, db_index=True)
+
+    class Meta:
+        db_table = "chat_attachments"
+        ordering = ["id"]
+        indexes = [models.Index(fields=["room", "uploaded_by", "message"])]
+
+    def __str__(self):
+        return self.original_name

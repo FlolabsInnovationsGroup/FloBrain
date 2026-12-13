@@ -155,6 +155,7 @@ def generate_flobrain_response(self, room_id, triggering_user_id):
         "id": bot_message.id,
         "sender_id": str(bot.id),
         "sender_name": BOT_NAME,
+        "sender_initials": "FB",
         "sender_type": Message.SENDER_BOT,
         "content": bot_message.content,
         "created_at": bot_message.created_at.isoformat(),
@@ -203,3 +204,32 @@ def generate_flobrain_response(self, room_id, triggering_user_id):
         "status": "success",
         "broadcasted": broadcasted,
     }
+
+ORPHAN_ATTACHMENT_HOURS = 24
+
+
+@shared_task(name="chat.tasks.cleanup_orphan_chat_attachments")
+def cleanup_orphan_chat_attachments(older_than_hours=ORPHAN_ATTACHMENT_HOURS):
+    """Delete uploads that were never sent with a message (row and file).
+
+    Files are removed by the ChatAttachment post_delete handler after commit.
+    Returns the number of attachments deleted.
+    """
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    from .models import ChatAttachment
+
+    cutoff = timezone.now() - timedelta(hours=older_than_hours)
+    deleted = 0
+    stale = ChatAttachment.objects.filter(message__isnull=True, created_at__lt=cutoff)
+    # Row by row so each post_delete handler runs (queryset.delete() also
+    # sends it, but batching keeps memory flat on a large backlog).
+    for attachment_id in stale.values_list("id", flat=True).iterator():
+        with transaction.atomic():
+            count, _ = ChatAttachment.objects.filter(id=attachment_id, message__isnull=True).delete()
+            deleted += count
+    if deleted:
+        logger.info("Deleted %s unsent chat attachments", deleted)
+    return deleted

@@ -48,3 +48,9 @@ def broadcast_event(room_id, event, **payload):
 def kick(room_id, *, user_id=None, code=CLOSE_CODE_REMOVED):
     message = {"type": "chat.kick", "user_id": str(user_id) if user_id else None, "code": code}
     transaction.on_commit(lambda: _send(room_id, message))
+
+
+def broadcast_message(room_id, message):
+    """Send a saved message to every socket in the room (as ``chat.message``)."""
+    payload = {"type": "chat.message", "message": message}
+    transaction.on_commit(lambda: _send(room_id, payload))

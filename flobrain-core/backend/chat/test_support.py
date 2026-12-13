@@ -7,12 +7,24 @@ from users.models import User
 from .models import ChatRoom, ChatRoomMember
 
 
-def make_user(name):
-    return User.objects.create(
+def make_user(name, *, shared_team=True):
+    """
+    A user. By default everyone joins one shared team, so they can find
+    (and add) each other: chat only lets you add people from your directory.
+    """
+    user = User.objects.create(
         username=name,
         email=f"{name.lower()}@example.test",
         password_hash="unused",
     )
+    if shared_team:
+        from teams.models import Team, TeamMember
+
+        team = Team.objects.filter(name="Chat test team").first()
+        if team is None:
+            team = Team.objects.create(name="Chat test team", created_by=user)
+        TeamMember.objects.create(team=team, user=user, role="member")
+    return user
 
 
 def make_room(admin, *members, title="Room"):

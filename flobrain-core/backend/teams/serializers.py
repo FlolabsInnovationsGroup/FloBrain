@@ -129,6 +129,19 @@ class TeamDetailSerializer(serializers.ModelSerializer):
     active_interns = serializers.SerializerMethodField()
     active_projects = serializers.SerializerMethodField()
     projects = serializers.SerializerMethodField()
+    status = serializers.SerializerMethodField()
+    status_label = serializers.SerializerMethodField()
+
+    def get_status(self, obj):
+        from .health import team_health
+
+        self._health = team_health(obj)
+        return self._health
+
+    def get_status_label(self, obj):
+        from .health import STATUS_LABELS, team_health
+
+        return STATUS_LABELS[getattr(self, "_health", None) or team_health(obj)]
 
     def get_lead(self, obj):
         return _lead_name(obj)
@@ -180,6 +193,8 @@ class TeamDetailSerializer(serializers.ModelSerializer):
             "active_interns",
             "active_projects",
             "projects",
+            "status",
+            "status_label",
             "created_at",
             "updated_at",
         ]
