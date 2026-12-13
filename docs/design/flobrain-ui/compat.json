@@ -1,0 +1,45 @@
+{
+  "v": 1,
+  "mode": "omelette",
+  "root": "project/",
+  "title": "FloBrain UI",
+  "entry": "FloBrain.dc.html",
+  "pages": [
+    {
+      "path": "FloBrain.dc.html",
+      "title": "FloBrain",
+      "kind": "page"
+    },
+    {
+      "path": "FloBrain.html",
+      "title": "Bundled Page",
+      "kind": "plain"
+    },
+    {
+      "path": "export/FloBrain.dc.html",
+      "title": "FloBrain",
+      "kind": "page"
+    }
+  ],
+  "migratorVersion": "artifact-migrator (claude-design-backend e687d566509f)",
+  "createdAt": "2026-12-13T03:11:06.736Z",
+  "source": {
+    "v": 1,
+    "app": "claude-design",
+    "url": "https://claude.ai/design/p/f2d5db2b-d18e-45ca-a405-e569425e36c5",
+    "projectId": "f2d5db2b-d18e-45ca-a405-e569425e36c5",
+    "exportedAt": "2026-12-13T03:11:06.736Z"
+  },
+  "report": {
+    "itemsVersion": 2,
+    "pages": {
+      "total": 3,
+      "ok": 3,
+      "partial": 0,
+      "notMigrated": 0
+    },
+    "items": [],
+    "truncated": 0,
+    "truncatedLeftOut": 0
+  }
+}
