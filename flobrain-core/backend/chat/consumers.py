@@ -237,8 +237,13 @@ class ChatRoomConsumer(AsyncJsonWebsocketConsumer):
         payload = event["payload"]
         # Presence is opt-in: only sockets that have pinged get it, so
         # clients that don't track presence never see these frames.
-        if payload.get("event") == "presence.updated" and not self.presence_aware:
-            return
+        if payload.get("event") == "presence.updated":
+            if not self.presence_aware:
+                return
+            # A client knows its own state; with a real (Redis) layer our
+            # own connect broadcast can arrive after the first ping.
+            if payload.get("user_id") == self.user_id:
+                return
         await self.send_json(payload)
 
     async def chat_kick(self, event):

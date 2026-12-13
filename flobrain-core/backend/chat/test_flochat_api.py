@@ -11,7 +11,7 @@ from users.jwt_utils import make_access_token
 
 from . import presence
 from .models import ChatRoom, ChatRoomMember, Message
-from .test_support import client_for, make_room, make_user
+from .test_support import client_for, close_quietly, make_room, make_user
 from .test_websockets_realtime import HEADERS, TIMEOUT, run
 
 
@@ -158,6 +158,22 @@ class PresenceSocketTests(TransactionTestCase):
             application, f"/ws/chat/{self.room.id}/?token={make_access_token(str(user.id))}", headers=HEADERS
         )
 
+    def test_no_presence_events_about_yourself(self):
+        async def body():
+            first = self.comm(self.ana)
+            second = self.comm(self.ana)  # same member, second tab
+            try:
+                self.assertTrue((await first.connect(timeout=TIMEOUT))[0])
+                await first.send_json_to({"type": "ping"})
+                self.assertEqual(await first.receive_json_from(timeout=TIMEOUT), {"event": "pong"})
+                self.assertTrue((await second.connect(timeout=TIMEOUT))[0])
+                await first.send_json_to({"content": "after"})
+                frame = await first.receive_json_from(timeout=TIMEOUT)
+                self.assertEqual((frame["event"], frame["content"]), ("message.created", "after"))
+            finally:
+                await close_quietly(first, second)
+        run(body)
+
     def test_ping_pong_and_presence_events(self):
         async def body():
             ana = self.comm(self.ana)
@@ -182,5 +198,8 @@ class PresenceSocketTests(TransactionTestCase):
                 event = await ana.receive_json_from(timeout=TIMEOUT)
                 self.assertEqual((event["event"], event["online"]), ("presence.updated", False))
             finally:
-                await ana.disconnect()
+                # Close every socket even after a failure: a socket left open
+                # keeps the Redis channel layer's receive lock on this event
+                # loop and breaks the next WebSocket test.
+                await close_quietly(ana, ben)
         run(body)

@@ -40,3 +40,17 @@ def client_for(user=None):
     if user is not None:
         client.credentials(HTTP_AUTHORIZATION=f"Bearer {make_access_token(str(user.id))}")
     return client
+
+
+async def close_quietly(*communicators):
+    """Disconnect test WebSocket clients, ignoring ones already closed.
+
+    Always call it in ``finally``: an open socket keeps the Redis channel
+    layer's receive lock bound to the test's event loop, which breaks the
+    next WebSocket test (CI uses Redis, not the in-memory layer).
+    """
+    for communicator in communicators:
+        try:
+            await communicator.disconnect()
+        except Exception:
+            pass

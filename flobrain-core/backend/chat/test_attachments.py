@@ -14,7 +14,7 @@ from users.jwt_utils import make_access_token
 
 from .models import ChatAttachment, ChatRoomMember, Message
 from .tasks import cleanup_orphan_chat_attachments
-from .test_support import client_for, make_room, make_user
+from .test_support import client_for, close_quietly, make_room, make_user
 from .test_websockets_realtime import HEADERS, TIMEOUT, run
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
@@ -223,8 +223,7 @@ class AttachmentWebSocketTests(_MediaMixin, TransactionTestCase):
                 plain = await ana.receive_json_from(timeout=TIMEOUT)
                 self.assertEqual((plain["content"], plain["attachments"]), ("plain", []))
             finally:
-                await ana.disconnect()
-                await ben.disconnect()
+                await close_quietly(ana, ben)
 
         run(body)
         self.assertEqual(ChatAttachment.objects.get(id=mine).message.content, "")
@@ -243,6 +242,6 @@ class AttachmentWebSocketTests(_MediaMixin, TransactionTestCase):
                 frame = await ben.receive_json_from(timeout=TIMEOUT)
                 self.assertEqual((frame["event"], frame["content"]), ("message.created", "via rest"))
             finally:
-                await ben.disconnect()
+                await close_quietly(ben)
 
         run(body)
