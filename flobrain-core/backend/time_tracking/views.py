@@ -1,4 +1,3 @@
-
 """
 Time tracking API.
 
@@ -12,6 +11,7 @@ Authentication uses the custom Bearer-token helper.
 """
 
 from datetime import date, timedelta
+import re
 
 from django.db import IntegrityError, transaction
 from django.shortcuts import get_object_or_404
@@ -31,7 +31,12 @@ from . import reports, timer
 from .links import resolve_links
 from .timer import TimerError
 from .models import TimeEntry
-from .periods import get_report_timezone, report_week, start_of_day
+from .periods import (
+    get_report_timezone,
+    month_window_for,
+    report_week,
+    start_of_day,
+)
 from .serializers import StartTimerSerializer, TimeEntrySerializer
 
 DEFAULT_LIMIT = 100
@@ -264,6 +269,51 @@ def list_entries(request):
     )
 
 
+def _has_conflicting_report_periods(request):
+    """Both non-empty month and week_of parameters are not allowed."""
+    month = request.query_params.get("month")
+    week_of = request.query_params.get("week_of")
+
+    return bool(month) and bool(week_of)
+
+
+def _requested_month(request):
+    """Returns (MonthWindow, error_response); None when month is absent."""
+    raw = request.query_params.get("month")
+
+    if raw is None or raw == "":
+        return None, None
+
+    if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", raw):
+        return None, _bad_request(
+            "month must use the YYYY-MM format, for example 2026-11."
+        )
+
+    year, month = map(int, raw.split("-"))
+
+    # Python dates do not support year zero.
+    if year < 1:
+        return None, _bad_request(
+            "month must contain a valid year."
+        )
+
+    tz = get_report_timezone()
+    current_date = timezone.now().astimezone(tz).date()
+
+    requested_index = year * 12 + month
+    current_index = current_date.year * 12 + current_date.month
+
+    if requested_index > current_index:
+        return None, _bad_request("Future months are not allowed.")
+
+    if current_index - requested_index > 24:
+        return None, _bad_request(
+            "Reports are limited to the current month and previous 24 months."
+        )
+
+    return month_window_for(date(year, month, 1), tz), None
+
+
 def _requested_week(request):
     """Returns (WeekWindow, error_response) from optional ?week_of=."""
     raw = request.query_params.get("week_of")
@@ -286,6 +336,21 @@ def my_report(request):
     if not user:
         return _unauthorized()
 
+    if _has_conflicting_report_periods(request):
+        return _bad_request(
+            "Use either month or week_of, not both."
+        )
+
+    month_window, error = _requested_month(request)
+
+    if error:
+        return error
+
+    if month_window is not None:
+        return Response(
+            reports.personal_month_report(user, month_window)
+        )
+
     window, error = _requested_week(request)
 
     if error:
@@ -305,20 +370,37 @@ def team_report(request, team_id):
 
     team = get_object_or_404(Team, id=team_id)
 
+    is_admin = user.roles.filter(name="admin").exists()
+
     is_lead = TeamMember.objects.filter(
         team=team,
         user=user,
         role=TEAM_ROLE_LEAD,
     ).exists()
 
-    if not is_lead:
+    if not (is_lead or is_admin):
         return Response(
             {
                 "detail": (
-                    "Only a lead of this team can view its time report."
+                    "Only a team lead or admin can view this team's time report."
                 )
             },
             status=status.HTTP_403_FORBIDDEN,
+        )
+
+    if _has_conflicting_report_periods(request):
+        return _bad_request(
+            "Use either month or week_of, not both."
+        )
+
+    month_window, error = _requested_month(request)
+
+    if error:
+        return error
+
+    if month_window is not None:
+        return Response(
+            reports.team_month_report(team, month_window)
         )
 
     window, error = _requested_week(request)
