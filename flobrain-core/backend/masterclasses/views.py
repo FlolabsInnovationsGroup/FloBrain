@@ -1,5 +1,16 @@
+"""
+Masterclass API.
+
+GET   /api/masterclasses/?search=&page=&page_size=   catalogue visible to me
+GET   /api/masterclasses/{notion_id}/                one, with its Notion link
+GET   /api/masterclasses/assigned-to-me/             mine, with status/progress
+POST  /api/masterclasses/{notion_id}/assign/         leads/admins assign
+PATCH /api/masterclasses/{notion_id}/progress/       I update my own progress
+
+Masterclasses the caller cannot see answer 404, never 403, so their
+existence is not revealed. Visibility rules live in masterclasses.access.
+"""
 from django.db import transaction
-from django.db.models import Q
 from django.utils import timezone
 
 from rest_framework import status
@@ -15,11 +26,18 @@ from flobrain.api_support import (
     unauthorized,
     V2WriteThrottle,
 )
-from notion_sync.models import NotionMasterclass
-from teams.models import Team, TeamMember
+from flobrain.sanitize import clean_text
+from teams.models import TeamMember
 from users.directory_views import is_admin
 from users.models import User
 
+from .access import (
+    assigned_rows,
+    catalogue_masterclasses,
+    lead_memberships,
+    live_masterclasses,
+    visible_masterclasses,
+)
 from .models import MasterclassAssignment
 from .serializers import (
     MasterclassSerializer,
@@ -29,46 +47,25 @@ from .serializers import (
 )
 
 
-def _user_team_ids(user):
-    """Return the Notion team IDs for teams the user belongs to."""
-    return list(
-        Team.objects.filter(
-            members__user=user,
-            notion_team_id__isnull=False,
-        ).exclude(
-            notion_team_id=""
-        ).values_list("notion_team_id", flat=True).distinct()
-    )
+def _not_found(detail="Masterclass not found."):
+    return Response({"detail": detail}, status=status.HTTP_404_NOT_FOUND)
 
 
-def _lead_team_ids(user):
-    """Return the Notion team IDs for teams led by this user."""
-    return list(
-        Team.objects.filter(
-            members__user=user,
-            members__role="lead",
-            notion_team_id__isnull=False,
-        ).exclude(
-            notion_team_id=""
-        ).values_list("notion_team_id", flat=True).distinct()
-    )
+def _activity_details(prefix, masterclass):
+    # ActivityLog.details is returned as-is by the activity feed, and stored
+    # names may contain markup (admin edits, fixtures), so clean it here.
+    return f"{prefix}: {clean_text(masterclass.name, multiline=False)}"
 
 
-def _visible_masterclasses(user):
-    """Masterclasses accessible through team links or explicit assignments."""
-    if is_admin(user):
-        return NotionMasterclass.objects.all().distinct()
-
-    team_ids = _user_team_ids(user)
-
-    return NotionMasterclass.objects.filter(
-        Q(team_links__team_notion_id__in=team_ids)
-        | Q(assignments__user=user)
-    ).distinct()
-
-
-def _assignment_payload(assignment):
-    return MasterclassAssignmentSerializer(assignment).data
+def _team_for_activity(user, masterclass):
+    """The FloBrain team to file an activity event under: preferably one
+    linked to the masterclass in Notion, else any team of the user."""
+    memberships = TeamMember.objects.filter(user=user).select_related("team")
+    linked = memberships.filter(
+        team__notion_team_id__in=masterclass.team_links.values("team_notion_id")
+    ).first()
+    membership = linked or memberships.order_by("joined_at").first()
+    return membership.team if membership else None
 
 
 class MasterclassListView(APIView):
@@ -79,11 +76,11 @@ class MasterclassListView(APIView):
         if not user:
             return unauthorized()
 
-        queryset = _visible_masterclasses(user).order_by("name")
+        queryset = catalogue_masterclasses(user).order_by("name", "notion_id")
 
         search = request.query_params.get("search", "").strip()
         if search:
-            queryset = queryset.filter(name__icontains=search)
+            queryset = queryset.filter(name__icontains=search[:200])
 
         items, meta, error = paginate(queryset, request)
         if error:
@@ -103,76 +100,43 @@ class MasterclassDetailView(APIView):
         if not user:
             return unauthorized()
 
-        masterclass = _visible_masterclasses(user).filter(
+        masterclass = catalogue_masterclasses(user).filter(
             notion_id=masterclass_id
         ).first()
-
         if not masterclass:
-            return Response(
-                {"detail": "Masterclass not found."},
-                status=status.HTTP_404_NOT_FOUND,
-            )
+            return _not_found()
 
         return Response(MasterclassSerializer(masterclass).data)
 
 
 class AssignedMasterclassesView(APIView):
-    """GET /api/masterclasses/assigned-to-me/"""
+    """GET /api/masterclasses/assigned-to-me/
+
+    Explicit assignment rows plus masterclasses linked in Notion to the
+    caller's teams (which count as assigned even without a row)."""
 
     def get(self, request):
         user = authenticate(request)
         if not user:
             return unauthorized()
 
-        # Explicit assignment records, including their saved progress.
-        assignments = MasterclassAssignment.objects.filter(
-            user=user
-        ).select_related(
-            "masterclass",
-            "assigned_by",
-        )
-
-        assignment_by_masterclass = {
-            assignment.masterclass_id: assignment
-            for assignment in assignments
-        }
-
-        # Notion team links also count as assignments, even without a
-        # MasterclassAssignment database row.
-        team_ids = _user_team_ids(user)
-
-        linked_masterclasses = NotionMasterclass.objects.filter(
-            team_links__team_notion_id__in=team_ids
-        ).distinct().order_by("name")
-
         results = []
-
-        for assignment in assignments:
-            results.append({
-                **_assignment_payload(assignment),
-                "assignment_source": "explicit",
-            })
-
-        for masterclass in linked_masterclasses:
-            if masterclass.notion_id in assignment_by_masterclass:
-                continue
-
-            results.append({
-                "id": None,
-                "masterclass": MasterclassSerializer(masterclass).data,
-                "assigned_by_name": None,
-                "due_date": None,
-                "status": MasterclassAssignment.STATUS_NOT_STARTED,
-                "progress": 0,
-                "completed_at": None,
-                "assignment_source": "notion_team",
-            })
-
-        results.sort(
-            key=lambda item: (
-                item["masterclass"]["name"].lower()
-            )
-        )
+        for masterclass, assignment, source in assigned_rows(user):
+            if assignment is not None:
+                item = MasterclassAssignmentSerializer(assignment).data
+            else:
+                # Team-linked only: no row yet, so report the defaults.
+                item = {
+                    "id": None,
+                    "masterclass": MasterclassSerializer(masterclass).data,
+                    "assigned_by_name": None,
+                    "due_date": None,
+                    "status": MasterclassAssignment.STATUS_NOT_STARTED,
+                    "progress": 0,
+                    "completed_at": None,
+                }
+            item["assignment_source"] = source
+            results.append(item)
 
         return Response({
             "count": len(results),
@@ -181,7 +145,11 @@ class AssignedMasterclassesView(APIView):
 
 
 class MasterclassAssignView(APIView):
-    """POST /api/masterclasses/{id}/assign/"""
+    """POST /api/masterclasses/{id}/assign/  body {user_ids, due_date}
+
+    Admins may assign any masterclass to any user. Team leads may assign any
+    live masterclass, but only to members of teams they lead (that member
+    check is the permission that protects users)."""
 
     throttle_classes = [V2WriteThrottle]
 
@@ -191,32 +159,24 @@ class MasterclassAssignView(APIView):
             return unauthorized()
 
         admin = is_admin(user)
-        lead_team_ids = _lead_team_ids(user)
+        led_team_ids = list(
+            lead_memberships(user).values_list("team_id", flat=True)
+        )
 
-        if not admin and not lead_team_ids:
+        # Role check, not an object check, so 403 is right here.
+        if not admin and not led_team_ids:
             return forbidden(
                 "Only workspace admins and team leads can assign masterclasses."
             )
 
-        masterclass = NotionMasterclass.objects.filter(
+        # The whole live catalogue, not just masterclasses linked to the
+        # lead's teams: many FloBrain teams have no notion_team_id, and a lead
+        # may want to assign something not yet linked to their team.
+        masterclass = live_masterclasses().filter(
             notion_id=masterclass_id
         ).first()
-
         if not masterclass:
-            return Response(
-                {"detail": "Masterclass not found."},
-                status=status.HTTP_404_NOT_FOUND,
-            )
-
-        if not admin:
-            # A lead can only assign a masterclass linked to a team they lead.
-            if not masterclass.team_links.filter(
-                team_notion_id__in=lead_team_ids
-            ).exists():
-                return Response(
-                    {"detail": "Masterclass not found."},
-                    status=status.HTTP_404_NOT_FOUND,
-                )
+            return _not_found()
 
         serializer = MasterclassAssignRequestSerializer(data=request.data)
         if not serializer.is_valid():
@@ -226,38 +186,35 @@ class MasterclassAssignView(APIView):
             )
 
         user_ids = list(dict.fromkeys(serializer.validated_data["user_ids"]))
+        # Omitting due_date on a re-assign keeps the existing one; sending
+        # null clears it.
+        due_date_given = "due_date" in serializer.validated_data
         due_date = serializer.validated_data.get("due_date")
 
-        # A lead may only assign to users in teams they lead.
-        memberships = TeamMember.objects.filter(
-            user_id__in=user_ids
-        ).select_related("team", "user")
-
-        if not admin:
-            memberships = memberships.filter(
-                team__notion_team_id__in=lead_team_ids
+        # Team each target is filed under in the activity log; for leads it
+        # must be a team they lead, which is also the permission check.
+        team_by_user = {}
+        if admin:
+            existing = set(
+                User.objects.filter(id__in=user_ids).values_list("id", flat=True)
             )
+            for membership in TeamMember.objects.filter(
+                user_id__in=user_ids
+            ).select_related("team").order_by("joined_at"):
+                team_by_user.setdefault(membership.user_id, membership.team)
+        else:
+            memberships = TeamMember.objects.filter(
+                user_id__in=user_ids, team_id__in=led_team_ids
+            ).select_related("team").order_by("joined_at")
+            for membership in memberships:
+                team_by_user.setdefault(membership.user_id, membership.team)
+            existing = set(team_by_user)
 
-        memberships_by_user = {}
-        for membership in memberships:
-            memberships_by_user.setdefault(
-                membership.user_id, membership
-            )
-
-        missing_ids = [
-            user_id for user_id in user_ids
-            if user_id not in memberships_by_user
-        ]
-
-        if missing_ids:
-            return Response(
-                {
-                    "detail": (
-                        "One or more users are not members of a team "
-                        "you are allowed to assign to."
-                    )
-                },
-                status=status.HTTP_404_NOT_FOUND,
+        if any(user_id not in existing for user_id in user_ids):
+            # 404, not 403: don't reveal whether such users exist.
+            return _not_found(
+                "One or more users are not members of a team "
+                "you are allowed to assign to."
             )
 
         created_count = 0
@@ -266,33 +223,48 @@ class MasterclassAssignView(APIView):
 
         with transaction.atomic():
             for user_id in user_ids:
-                membership = memberships_by_user[user_id]
-
+                # get_or_create (not filter().first() + create()): when no
+                # row exists there is nothing to lock, so a concurrent insert
+                # (intern's first progress PATCH, another lead) would hit the
+                # unique constraint. get_or_create inserts in a savepoint and
+                # re-reads on IntegrityError instead of failing the batch.
                 assignment, created = (
-                    MasterclassAssignment.objects.update_or_create(
+                    MasterclassAssignment.objects.select_for_update().get_or_create(
                         user_id=user_id,
                         masterclass=masterclass,
-                        defaults={
-                            "assigned_by": user,
-                            "due_date": due_date,
-                        },
+                        defaults={"assigned_by": user, "due_date": due_date},
                     )
                 )
 
                 if created:
                     created_count += 1
+                    changed = True
                 else:
+                    # Re-assigning (or assigning a masterclass the user
+                    # already recorded progress on) only updates who
+                    # assigned it and the due date; progress is kept.
+                    new_due = due_date if due_date_given else assignment.due_date
+                    changed = (
+                        assignment.due_date != new_due
+                        or assignment.assigned_by_id != user.id
+                    )
+                    assignment.assigned_by = user
+                    assignment.due_date = new_due
+                    assignment.save(update_fields=["assigned_by", "due_date"])
                     updated_count += 1
 
-                record(
-                    ActivityLog.TYPE_MASTERCLASS_ASSIGNED,
-                    actor=user,
-                    team=membership.team,
-                    target=assignment,
-                    details=(
-                        f"Assigned masterclass: {masterclass.name}"
-                    ),
-                )
+                # Only log real changes, so re-submitting the same request
+                # does not flood the activity feed.
+                if changed:
+                    record(
+                        ActivityLog.TYPE_MASTERCLASS_ASSIGNED,
+                        actor=user,
+                        team=team_by_user.get(user_id),
+                        target=assignment,
+                        details=_activity_details(
+                            "Assigned masterclass", masterclass
+                        ),
+                    )
 
                 response_assignments.append(assignment)
 
@@ -310,7 +282,11 @@ class MasterclassAssignView(APIView):
 
 
 class MasterclassProgressView(APIView):
-    """PATCH /api/masterclasses/{id}/progress/"""
+    """PATCH /api/masterclasses/{id}/progress/  body {status, progress}
+
+    Always acts on the caller's own assignment (keyed on request user), so
+    nobody can change another person's progress. Creates the row on first
+    update for a team-linked masterclass."""
 
     throttle_classes = [V2WriteThrottle]
 
@@ -319,15 +295,11 @@ class MasterclassProgressView(APIView):
         if not user:
             return unauthorized()
 
-        masterclass = _visible_masterclasses(user).filter(
+        masterclass = visible_masterclasses(user).filter(
             notion_id=masterclass_id
         ).first()
-
         if not masterclass:
-            return Response(
-                {"detail": "Masterclass not found."},
-                status=status.HTTP_404_NOT_FOUND,
-            )
+            return _not_found()
 
         serializer = MasterclassProgressSerializer(data=request.data)
         if not serializer.is_valid():
@@ -339,48 +311,36 @@ class MasterclassProgressView(APIView):
         new_status = serializer.validated_data["status"]
         new_progress = serializer.validated_data["progress"]
 
-        assignment, _ = MasterclassAssignment.objects.get_or_create(
-            user=user,
-            masterclass=masterclass,
-            defaults={
-                "status": MasterclassAssignment.STATUS_NOT_STARTED,
-                "progress": 0,
-            },
-        )
+        with transaction.atomic():
+            assignment, _ = MasterclassAssignment.objects.select_for_update().get_or_create(
+                user=user,
+                masterclass=masterclass,
+            )
 
-        was_completed = (
-            assignment.status == MasterclassAssignment.STATUS_COMPLETED
-        )
+            was_completed = (
+                assignment.status == MasterclassAssignment.STATUS_COMPLETED
+            )
+            assignment.status = new_status
+            assignment.progress = new_progress
 
-        assignment.status = new_status
-        assignment.progress = new_progress
+            # completed_at marks the first completion; repeating "completed"
+            # keeps the original time, any other status clears it.
+            if new_status == MasterclassAssignment.STATUS_COMPLETED:
+                if not was_completed or assignment.completed_at is None:
+                    assignment.completed_at = timezone.now()
+            else:
+                assignment.completed_at = None
 
-        if new_status == MasterclassAssignment.STATUS_COMPLETED:
-            if not was_completed:
-                assignment.completed_at = timezone.now()
-        else:
-            assignment.completed_at = None
+            assignment.save()
 
-        assignment.save()
-
-        if (
-            new_status == MasterclassAssignment.STATUS_COMPLETED
-            and not was_completed
-        ):
-            team = Team.objects.filter(
-                members__user=user,
-                notion_team_id__in=masterclass.team_links.values(
-                    "team_notion_id"
-                ),
-            ).first()
-
+        if new_status == MasterclassAssignment.STATUS_COMPLETED and not was_completed:
             record(
                 ActivityLog.TYPE_MASTERCLASS_COMPLETED,
                 actor=user,
-                team=team,
+                team=_team_for_activity(user, masterclass),
                 target=assignment,
-                details=(
-                    f"Completed masterclass: {masterclass.name}"
+                details=_activity_details(
+                    "Completed masterclass", masterclass
                 ),
             )
 

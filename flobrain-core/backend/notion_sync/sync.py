@@ -1,17 +1,16 @@
-
 """
-Mirror Notion Teams, Team Members, Tasks and Masterclasses into local
+Mirror Notion Teams, Team Members, Tasks and Masterclasses into the local
 notion_* tables.
 
 Incremental runs ask Notion only for pages edited since the last high-water
 mark (minus a small overlap). A full run re-reads everything and deletes
 mirror rows Notion no longer returns (deleted, trashed or moved pages).
+Masterclasses are the exception: they are archived, never deleted, because
+user progress (masterclasses.MasterclassAssignment) points at them.
 
-Sync order:
-1. Teams
-2. Members
-3. Tasks
-4. Masterclasses
+Order matters: teams, then members (so task "Team Members" relations can be
+resolved to emails), then tasks. Masterclasses run last; they only need
+Notion team IDs, which are plain strings and need no other source first.
 """
 import logging
 from datetime import timedelta
@@ -50,18 +49,21 @@ SOURCE_MEMBERS = "members"
 SOURCE_TASKS = "tasks"
 SOURCE_MASTERCLASSES = "masterclasses"
 
+# Accepted names of the Masterclasses -> Teams relation, in priority order.
+MASTERCLASS_TEAM_PROPERTIES = ("Teams", "Team")
+
 
 class SyncAlreadyRunning(Exception):
     pass
 
 
 def run_sync(*, full=False, client=None):
-    """
-    Sync configured Notion data sources.
+    """Sync every configured data source. Returns {source: rows_upserted}.
 
-    Returns a dictionary containing the number of rows synced per source.
+    Raises SyncAlreadyRunning if another sync holds the lock, NotionError on
+    API failures (the failing source's state records the error).
 
-    Masterclasses are skipped until
+    Masterclasses are skipped (count 0) until
     NOTION_MASTERCLASSES_DATA_SOURCE_ID is configured.
     """
     if client is None and not is_configured():
@@ -117,7 +119,9 @@ def run_sync(*, full=False, client=None):
             )
         else:
             results[SOURCE_MASTERCLASSES] = 0
-            logger.warning(
+            # INFO, not WARNING: this runs every few minutes and is an
+            # expected state until the environment sets the ID.
+            logger.info(
                 "Skipping Masterclasses sync: "
                 "NOTION_MASTERCLASSES_DATA_SOURCE_ID is not configured."
             )
@@ -160,9 +164,10 @@ def _sync_source(source, data_source_id, upsert, model, client, full):
                 continue
 
             if page.get("in_trash") or page.get("archived"):
-                model.objects.filter(
-                    pk=parsing.normalize_id(page_id)
-                ).delete()
+                _remove_rows(
+                    model,
+                    model.objects.filter(pk=parsing.normalize_id(page_id)),
+                )
                 continue
 
             with transaction.atomic():
@@ -194,7 +199,7 @@ def _sync_source(source, data_source_id, upsert, model, client, full):
 
     if not incremental:
         # Full sync: remove mirror rows no longer returned by Notion.
-        model.objects.exclude(pk__in=seen).delete()
+        _remove_rows(model, model.objects.exclude(pk__in=seen))
         state.last_full_sync_at = timezone.now()
 
     state.high_watermark = watermark
@@ -207,6 +212,20 @@ def _sync_source(source, data_source_id, upsert, model, client, full):
         link_members_to_users()
 
     return count
+
+
+def _remove_rows(model, queryset):
+    """Drop mirror rows Notion no longer has.
+
+    Masterclasses are only flagged ``archived``: assignments (with user
+    progress) reference them with on_delete=PROTECT, and a page that is
+    briefly unshared or a misconfigured data source ID must not wipe
+    everyone's progress. The upsert clears the flag if the page returns.
+    """
+    if model is NotionMasterclass:
+        queryset.filter(archived=False).update(archived=True)
+    else:
+        queryset.delete()
 
 
 def _upsert_team(page):
@@ -408,8 +427,9 @@ def _upsert_masterclass(page):
     """
     Mirror a Masterclass page and its linked Teams.
 
-    The Notion Masterclasses database is expected to have a relation
-    property named 'Teams'.
+    The team relation is read from a property named "Teams" or "Team"
+    (matched case-insensitively): the Tasks and Members databases call it
+    "Team", and the name on the Masterclasses side is not guaranteed.
     """
     notion_id = parsing.normalize_id(page["id"])
 
@@ -418,6 +438,7 @@ def _upsert_masterclass(page):
         defaults={
             "name": parsing.title_of(page, limit=500),
             "url": parsing.page_url(page),
+            "archived": False,
             "last_edited_time": parsing.page_timestamp(
                 page,
                 "last_edited_time",
@@ -425,8 +446,16 @@ def _upsert_masterclass(page):
         },
     )
 
+    if parsing.prop(page, *MASTERCLASS_TEAM_PROPERTIES) is None:
+        # Without team links non-admins see nothing, so surface a schema
+        # mismatch in the logs (IDs only, never page content).
+        logger.warning(
+            "Masterclass page %s has no Teams/Team relation property.",
+            notion_id,
+        )
+
     team_ids = set(
-        parsing.relation_ids(page, "Teams")
+        parsing.relation_ids(page, *MASTERCLASS_TEAM_PROPERTIES)
     )
 
     # Remove links that no longer exist in Notion.

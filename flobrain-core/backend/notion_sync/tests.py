@@ -79,23 +79,28 @@ def task_page(page_id=TASK_ID, status="In Progress", edited="2026-12-02T10:00:00
         },
     }
 
-def masterclass_page():
+def masterclass_page(
+    page_id=MASTERCLASS_ID,
+    name="Python Masterclass",
+    teams=(TEAM_ID,),
+    relation_name="Teams",
+    url=None,
+    edited="2026-12-03T10:00:00.000Z",
+):
     return {
         "object": "page",
-        "id": MASTERCLASS_ID,
-        "url": f"https://www.notion.so/{MASTERCLASS_ID.replace('-', '')}",
-        "last_edited_time": "2026-12-03T10:00:00.000Z",
+        "id": page_id,
+        "url": url if url is not None else f"https://www.notion.so/{page_id.replace('-', '')}",
+        "last_edited_time": edited,
         "properties": {
-            "Name": {
-                "type": "title",
-                "title": rich("Python Masterclass"),
-            },
-            "Teams": {
+            "Name": {"type": "title", "title": rich(name)},
+            relation_name: {
                 "type": "relation",
-                "relation": [{"id": TEAM_ID}],
+                "relation": [{"id": team_id} for team_id in teams],
             },
         },
     }
+
 
 class FakeClient:
     def __init__(self, pages_by_source):
@@ -196,6 +201,101 @@ class SyncTests(TestCase):
                 team_notion_id=TEAM_ID,
             ).exists()
         )
+
+    def masterclass_links(self, masterclass_id=MASTERCLASS_ID):
+        return set(
+            NotionMasterclassTeam.objects.filter(
+                masterclass_id=masterclass_id
+            ).values_list("team_notion_id", flat=True)
+        )
+
+    def assign(self, masterclass_id=MASTERCLASS_ID, **fields):
+        from masterclasses.models import MasterclassAssignment
+
+        return MasterclassAssignment.objects.create(
+            user=self.intern, masterclass_id=masterclass_id, **fields
+        )
+
+    @override_settings(NOTION_MASTERCLASSES_DATA_SOURCE_ID="")
+    def test_masterclass_skipped_when_unconfigured(self):
+        fake = self.client_with(masterclasses=[masterclass_page()])
+        counts = run_sync(full=True, client=fake)
+        self.assertEqual(counts["masterclasses"], 0)
+        self.assertFalse(NotionMasterclass.objects.exists())
+        self.assertFalse(NotionSyncState.objects.filter(source="masterclasses").exists())
+        self.assertNotIn("masterclasses-ds", [ds for ds, _ in fake.calls])
+
+    def test_masterclass_resync_updates_name_and_replaces_team_links(self):
+        other_team = "3b3b1576-9551-80ec-bf33-d12fa39040ee"
+        run_sync(full=True, client=self.client_with(masterclasses=[masterclass_page()]))
+        self.assertEqual(self.masterclass_links(), {TEAM_ID})
+
+        run_sync(client=self.client_with(masterclasses=[masterclass_page(
+            name="Python 2", teams=(other_team,), edited="2026-12-04T10:00:00.000Z",
+        )]))
+        self.assertEqual(NotionMasterclass.objects.get().name, "Python 2")
+        self.assertEqual(self.masterclass_links(), {other_team})
+
+        run_sync(client=self.client_with(masterclasses=[masterclass_page(
+            teams=(), edited="2026-12-05T10:00:00.000Z",
+        )]))
+        self.assertEqual(self.masterclass_links(), set())
+
+    def test_masterclass_accepts_team_relation_name(self):
+        run_sync(full=True, client=self.client_with(
+            masterclasses=[masterclass_page(relation_name="Team")]
+        ))
+        self.assertEqual(self.masterclass_links(), {TEAM_ID})
+
+    def test_masterclass_name_html_stripped_and_bad_url_dropped(self):
+        run_sync(full=True, client=self.client_with(masterclasses=[
+            masterclass_page(
+                name="<script>alert(1)</script>Safe <b>Name</b>",
+                url="https://evil.example/x",
+            ),
+            masterclass_page(
+                page_id="62aa1576-9551-80ab-bc4d-d72e9f4200bf",
+                url="javascript:alert(1)",
+            ),
+        ]))
+        first = NotionMasterclass.objects.get(notion_id=MASTERCLASS_ID)
+        self.assertEqual(first.name, "Safe Name")
+        self.assertEqual(first.url, "")
+        self.assertEqual(
+            NotionMasterclass.objects.get(notion_id="62aa1576-9551-80ab-bc4d-d72e9f4200bf").url, ""
+        )
+
+    def test_trashed_masterclass_is_archived_and_keeps_progress(self):
+        run_sync(full=True, client=self.client_with(masterclasses=[masterclass_page()]))
+        assignment = self.assign(status="in_progress", progress=60)
+
+        trashed = masterclass_page(edited="2026-12-04T10:00:00.000Z")
+        trashed["in_trash"] = True
+        run_sync(client=self.client_with(masterclasses=[trashed]))
+
+        masterclass = NotionMasterclass.objects.get()
+        self.assertTrue(masterclass.archived)
+        assignment.refresh_from_db()
+        self.assertEqual(assignment.progress, 60)
+
+        # Restored in Notion: un-archived on the next sync, progress intact.
+        run_sync(client=self.client_with(masterclasses=[
+            masterclass_page(edited="2026-12-05T10:00:00.000Z")
+        ]))
+        self.assertFalse(NotionMasterclass.objects.get().archived)
+
+    def test_full_sync_prune_archives_masterclasses_instead_of_deleting(self):
+        run_sync(full=True, client=self.client_with(masterclasses=[masterclass_page()]))
+        self.assign(status="completed", progress=100)
+
+        # e.g. a wrong data source ID: Notion returns nothing at all.
+        run_sync(full=True, client=self.client_with(masterclasses=[]))
+
+        self.assertTrue(NotionMasterclass.objects.get().archived)
+        from masterclasses.models import MasterclassAssignment
+
+        self.assertEqual(MasterclassAssignment.objects.get().progress, 100)
+
     def test_trashed_page_is_removed(self):
         run_sync(full=True, client=self.client_with())
         trashed = task_page()
@@ -250,7 +350,7 @@ class ParsingTests(SimpleTestCase):
         self.assertEqual(parsing.page_url({"url": "javascript:alert(1)"}), "")
 
 
-@override_settings(NOTION_API_TOKEN="secret-test-token", NOTION_HTTP_TIMEOUT_SECONDS=1, NOTION_MASTERCLASSES_DATA_SOURCE_ID="masterclasses-ds",)
+@override_settings(NOTION_API_TOKEN="secret-test-token", NOTION_HTTP_TIMEOUT_SECONDS=1)
 class ClientTests(SimpleTestCase):
     def response(self, status, body=None, headers=None):
         r = mock.Mock()
@@ -318,6 +418,17 @@ class AdminApiTests(TestCase):
         data = self.client.get("/api/integrations/notion/status/").json()
         self.assertIn("counts", data)
         self.assertNotIn("token", str(data).lower())
+
+    @override_settings(NOTION_MASTERCLASSES_DATA_SOURCE_ID="secret-looking-ds-id")
+    def test_status_reports_masterclass_mirror(self):
+        NotionMasterclass.objects.create(notion_id=MASTERCLASS_ID, name="M")
+        self.auth(self.admin)
+        data = self.client.get("/api/integrations/notion/status/").json()
+        self.assertEqual(data["counts"]["masterclasses"], 1)
+        self.assertEqual(data["counts"]["masterclasses_archived"], 0)
+        self.assertIs(data["masterclasses_configured"], True)
+        # Only a flag: the configured ID itself is never echoed.
+        self.assertNotIn("secret-looking-ds-id", str(data))
 
     @override_settings(NOTION_API_TOKEN="")
     def test_sync_unconfigured_is_503(self):
