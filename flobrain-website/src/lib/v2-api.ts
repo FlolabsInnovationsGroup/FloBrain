@@ -1,4 +1,3 @@
-
 /**
  * V2 API layer — backend types, query keys, and fetch functions for V2 pages.
  * Uses apiClient (Axios instance with JWT auth).
@@ -56,6 +55,14 @@ export type ProjectApi = {
   progress: number;
   status: string;
   target_date: string | null;
+};
+
+export type QuickPromptApi = {
+  id: number;
+  category: "writing" | "ideas" | "planning" | "summarize";
+  title: string;
+  description: string;
+  prompt: string;
 };
 
 /** Stored values of projects.Project.status. */
@@ -166,6 +173,7 @@ export const v2Keys = {
   todos: ["v2", "calendar", "todos"] as const,
   chats: ["v2", "chats"] as const,
   chat: (id: string | number) => ["v2", "chats", String(id)] as const,
+  quickPrompts: ["v2", "brain", "prompts"] as const,
   profile: ["v2", "profile"] as const,
 };
 
@@ -337,7 +345,19 @@ export function formatIsoDate(isoDate: string | null): string {
   if (!isoDate) return "—";
 
   const d = new Date(isoDate.replace(/-/g, "/"));
-  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  return d.toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+}
+
+// ─── AI chat and Quick Prompts ────────────────────────────────────────────────
+
+/** GET /api/brain/prompts/ */
+export async function fetchQuickPrompts(): Promise<QuickPromptApi[]> {
+  const r = await apiClient.get<QuickPromptApi[]>("/api/brain/prompts/");
+  return r.data;
 }
 
 // ─── AI chat (same saved-chat API as the V1 /brain page) ──────────────────────
