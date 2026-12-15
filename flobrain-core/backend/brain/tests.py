@@ -10,10 +10,11 @@ from memory.testing import IsolatedVectorStoreMixin
 from users.jwt_utils import make_access_token
 from users.models import User
 
-from .models import Chat, Message
+from .models import Chat, Message, QuickPrompt
 from .testing import capture_multimodal_requests
 
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.core.cache import cache
 from docs.models import DocumentAttachment
 
 
@@ -585,4 +586,87 @@ class ChatWithDocumentAPITestCase(TestCase):
         self.assertEqual(
             response.json()["error"],
             "Document processing timed out",
+        )
+
+class QuickPromptListAPITestCase(TestCase):
+
+    CACHE_KEY = "brain:quick_prompts:v1"
+
+    def setUp(self):
+        self.client = APIClient()
+        self.user = User.objects.create(
+            username="PromptUser",
+            email="prompt-user@example.test",
+            password_hash="unused",
+        )
+        token = make_access_token(str(self.user.id))
+        self.client.credentials(
+            HTTP_AUTHORIZATION=f"Bearer {token}"
+        )
+        cache.delete(self.CACHE_KEY)
+
+    def tearDown(self):
+        cache.delete(self.CACHE_KEY)
+
+    def test_returns_active_prompts_in_display_order(self):
+        QuickPrompt.objects.create(
+            category="writing",
+            title="Second prompt",
+            description="Second description",
+            prompt="Write something.",
+            display_order=2,
+        )
+        QuickPrompt.objects.create(
+            category="ideas",
+            title="First prompt",
+            description="First description",
+            prompt="Generate ideas.",
+            display_order=1,
+        )
+        QuickPrompt.objects.create(
+            category="planning",
+            title="Inactive prompt",
+            description="Inactive description",
+            prompt="Plan something.",
+            is_active=False,
+            display_order=0,
+        )
+
+        response = self.client.get("/api/brain/prompts/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.json()), 2)
+        self.assertEqual(
+            [item["title"] for item in response.json()],
+            ["First prompt", "Second prompt"],
+        )
+        self.assertEqual(
+            set(response.json()[0].keys()),
+            {"id", "category", "title", "description", "prompt"},
+        )
+
+    def test_returns_empty_list_when_no_active_prompts_exist(self):
+        response = self.client.get("/api/brain/prompts/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), [])
+
+    def test_response_uses_cached_prompts(self):
+        QuickPrompt.objects.create(
+            category="writing",
+            title="Original title",
+            description="Description",
+            prompt="Write something.",
+        )
+
+        first_response = self.client.get("/api/brain/prompts/")
+        self.assertEqual(first_response.status_code, 200)
+
+        QuickPrompt.objects.update(title="Updated title")
+
+        second_response = self.client.get("/api/brain/prompts/")
+
+        self.assertEqual(
+            second_response.json()[0]["title"],
+            "Original title",
         )

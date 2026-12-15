@@ -1,8 +1,8 @@
-
 import json
 import logging
 from pathlib import Path
 
+from django.core.cache import cache
 from celery.exceptions import TimeoutError as CeleryTimeoutError
 from django.conf import settings
 from rest_framework import status
@@ -19,13 +19,14 @@ from users.views import get_user_from_request
 
 from .llm import get_llm_adapter
 from .llm.multimodal_adapter import _format_messages_as_prompt
-from .models import Chat, Message
+from .models import Chat, Message, QuickPrompt
 from .serializers import (
     ChatCreateSerializer,
     ChatDetailSerializer,
     ChatListSerializer,
     ChatUpdateSerializer,
     SendMessageSerializer,
+    QuickPromptSerializer,
 )
 
 
@@ -676,3 +677,30 @@ class SendMessageView(APIView):
             },
             status=status.HTTP_200_OK,
         )
+
+class QuickPromptListView(APIView):
+    """Return active, admin-managed quick prompts."""
+
+    CACHE_KEY = "brain:quick_prompts:v1"
+    CACHE_TIMEOUT = 300
+
+    def get(self, request):
+        prompts = cache.get(self.CACHE_KEY)
+
+        if prompts is None:
+            queryset = QuickPrompt.objects.filter(
+                is_active=True
+            ).order_by("display_order", "id")
+
+            prompts = QuickPromptSerializer(
+                queryset,
+                many=True,
+            ).data
+
+            cache.set(
+                self.CACHE_KEY,
+                prompts,
+                self.CACHE_TIMEOUT,
+            )
+
+        return Response(prompts)

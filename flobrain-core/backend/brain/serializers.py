@@ -1,7 +1,7 @@
 
 from rest_framework import serializers
 from docs.serializers import AttachmentSerializer
-from .models import Chat, Message
+from .models import Chat, Message, QuickPrompt
 
 
 class MessageSerializer(serializers.ModelSerializer):
@@ -111,3 +111,14 @@ class SendMessageSerializer(serializers.Serializer):
                 "Duplicate attachment IDs are not allowed."
             )
         return value
+
+class QuickPromptSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = QuickPrompt
+        fields = [
+            "id",
+            "category",
+            "title",
+            "description",
+            "prompt",
+        ]
