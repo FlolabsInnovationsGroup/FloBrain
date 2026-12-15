@@ -174,7 +174,9 @@ def entry_detail(request, entry_id):
 
     try:
         with transaction.atomic():
-            entry = TimeEntry.objects.select_for_update().select_related("task__board", "project").get(pk=entry.pk)
+            entry = TimeEntry.objects.select_for_update(of=("self",)).select_related(
+                "task__board", "project"
+            ).get(pk=entry.pk)
             times = {key: data.pop(key) for key in ("start_time", "end_time") if key in data}
             if times and entry.is_running:
                 raise TimerError({"detail": "Times of a running session cannot be edited; stop it first."})
