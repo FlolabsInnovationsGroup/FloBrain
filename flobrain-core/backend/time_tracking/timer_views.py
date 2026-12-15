@@ -11,11 +11,7 @@ Flo-Timer endpoints added for the V2 timer screens (Kimai-backed).
 - GET   /api/time/kimai/status/       Kimai sync health (admins)
 """
 
-from datetime import timedelta
-from decimal import Decimal
-
 from django.db import transaction
-from django.db.models import Sum
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import status
@@ -23,13 +19,15 @@ from rest_framework.decorators import api_view, throttle_classes
 from rest_framework.response import Response
 
 from flobrain.api_support import V2WriteThrottle, authenticate, forbidden, unauthorized
+from projects.views import accessible_projects
+from tasks.views import accessible_tasks_for
 
 from . import timer
+from .goals import goal_with_progress, goals_with_progress
 from .kimai.client import KimaiClient, KimaiError, kimai_enabled
 from .kimai.sync import sync_status
 from .links import resolve_links
 from .models import TimeEntry, TimeGoal
-from .periods import get_report_timezone, report_week, start_of_day
 from .serializers import ManualEntrySerializer, SessionUpdateSerializer, TimeEntrySerializer, TimeGoalSerializer
 from .timer import TimerError
 
@@ -202,122 +200,61 @@ def entry_detail(request, entry_id):
 # Goals
 # ----------------------------------------------------------------------
 
-def _goal_window(goal, today):
-    tz = get_report_timezone()
-    if goal.period == TimeGoal.PERIOD_WEEKLY:
-        week = report_week(today)
-        return week.start, week.end
-    if goal.period == TimeGoal.PERIOD_MONTHLY:
-        first = today.replace(day=1)
-        following = (first + timedelta(days=32)).replace(day=1)
-        return start_of_day(first, tz), start_of_day(following, tz)
-    created = timezone.localtime(goal.created_at, tz).date()
-    return start_of_day(created, tz), start_of_day(goal.deadline + timedelta(days=1), tz)
-
-
-def _goal_data(goal, today):
-    start, end = _goal_window(goal, today)
-    entries = TimeEntry.objects.filter(
-        user_id=goal.user_id,
-        status=TimeEntry.Status.COMPLETED,
-        start_time__gte=start,
-        start_time__lt=end,
-    )
-    if goal.project_id:
-        entries = entries.filter(project_id=goal.project_id)
-    tracked = entries.aggregate(total=Sum("duration"))["total"] or 0
-    target = goal.target_seconds
-
-    now = timezone.now()
-    if tracked >= target:
-        state = "completed"
-    else:
-        # On track when tracked time keeps pace with the time elapsed.
-        span = (end - start).total_seconds() or 1
-        elapsed = min(max((now - start).total_seconds(), 0), span)
-        expected = target * elapsed / span
-        state = "at-risk" if now >= end or tracked + 3600 < expected * 0.8 else "on-track"
-
-    if goal.period == TimeGoal.PERIOD_DEADLINE:
-        label = f"{'Completed' if state == 'completed' else 'Deadline'} · {goal.deadline.strftime('%b')} {goal.deadline.day}"
-        note = "Deadline goal"
-    else:
-        label = "This week" if goal.period == TimeGoal.PERIOD_WEEKLY else today.strftime("%B")
-        note = "Weekly target" if goal.period == TimeGoal.PERIOD_WEEKLY else "Monthly target"
-
-    return {
-        "id": str(goal.id),
-        "title": goal.title,
-        "project_id": goal.project_id,
-        "scope": goal.project.name if goal.project_id else "All projects",
-        "period": goal.period,
-        "deadline": goal.deadline.isoformat() if goal.deadline else None,
-        "status": state,
-        "tracked_seconds": tracked,
-        "target_seconds": target,
-        "tracked_hours": round(tracked / 3600, 2),
-        "target_hours": round(target / 3600, 2),
-        "progress": min(100, round(tracked * 100 / target)) if target else 0,
-        "date_label": label,
-        "note": note,
-        "created_at": goal.created_at,
-    }
-
-
-def _apply_goal(goal, data, user):
-    from projects.views import accessible_projects
-
-    if "project_id" in data:
-        project = None
-        if data["project_id"] is not None:
-            project = accessible_projects(user).filter(pk=data["project_id"]).first()
-            if project is None:
-                raise TimerError({"project_id": ["Project not found."]})
-        goal.project = project
-    if "title" in data:
-        goal.title = data["title"]
-    if "target_hours" in data:
-        goal.target_seconds = int(Decimal(data["target_hours"]) * 3600)
-    if "period" in data:
-        goal.period = data["period"]
-    if "deadline" in data:
-        goal.deadline = data["deadline"]
+def _require_goal_access(user, data):
+    """A project or task the user cannot see is reported as 404."""
+    if data.get("project_id") is not None:
+        get_object_or_404(accessible_projects(user), pk=data["project_id"])
+    if data.get("task_id") is not None:
+        get_object_or_404(accessible_tasks_for(user), pk=data["task_id"])
 
 
 @api_view(["GET", "POST"])
 @throttle_classes([V2WriteThrottle])
 def goals(request):
+    """
+    GET  /api/time/goals/   every goal of the signed-in user, with progress
+    POST /api/time/goals/   create one
+    """
     user = authenticate(request)
     if not user:
         return unauthorized()
-    today = timezone.localdate(timezone=get_report_timezone())
 
     if request.method == "GET":
-        rows = [_goal_data(goal, today) for goal in TimeGoal.objects.filter(user=user).select_related("project")]
-        summary = {key: sum(1 for row in rows if row["status"] == key) for key in ("on-track", "at-risk", "completed")}
-        return Response({"count": len(rows), "summary": summary, "results": rows})
+        rows = goals_with_progress(user)
+        return Response(TimeGoalSerializer(rows, many=True).data)
 
     if TimeGoal.objects.filter(user=user).count() >= MAX_GOALS:
-        return Response({"detail": f"You can have at most {MAX_GOALS} goals."}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(
+            {"detail": f"You can have at most {MAX_GOALS} goals."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
     serializer = TimeGoalSerializer(data=request.data)
     if not serializer.is_valid():
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-    goal = TimeGoal(user=user)
-    try:
-        _apply_goal(goal, serializer.validated_data, user)
-    except TimerError as exc:
-        return _error(exc)
-    goal.save()
-    return Response(_goal_data(goal, today), status=status.HTTP_201_CREATED)
+
+    _require_goal_access(user, serializer.validated_data)
+    goal = serializer.save(user=user)
+    goal_with_progress(goal)
+    return Response(TimeGoalSerializer(goal).data, status=status.HTTP_201_CREATED)
 
 
 @api_view(["PATCH", "DELETE"])
 @throttle_classes([V2WriteThrottle])
 def goal_detail(request, goal_id):
+    """
+    PATCH  /api/time/goals/{id}/
+    DELETE /api/time/goals/{id}/
+    """
     user = authenticate(request)
     if not user:
         return unauthorized()
-    goal = get_object_or_404(TimeGoal.objects.select_related("project"), pk=goal_id, user=user)
+
+    goal = get_object_or_404(
+        TimeGoal.objects.select_related("project", "task"),
+        pk=goal_id,
+        user=user,
+    )
 
     if request.method == "DELETE":
         goal.delete()
@@ -326,13 +263,11 @@ def goal_detail(request, goal_id):
     serializer = TimeGoalSerializer(goal, data=request.data, partial=True)
     if not serializer.is_valid():
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-    try:
-        _apply_goal(goal, serializer.validated_data, user)
-    except TimerError as exc:
-        return _error(exc)
-    goal.save()
-    today = timezone.localdate(timezone=get_report_timezone())
-    return Response(_goal_data(goal, today))
+
+    _require_goal_access(user, serializer.validated_data)
+    goal = serializer.save()
+    goal_with_progress(goal)
+    return Response(TimeGoalSerializer(goal).data)
 
 
 # ----------------------------------------------------------------------

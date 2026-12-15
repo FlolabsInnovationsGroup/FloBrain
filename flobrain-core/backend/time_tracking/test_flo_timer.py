@@ -248,8 +248,8 @@ class GoalTests(FloTimerBase):
         goal = response.json()
         self.assertEqual((goal["tracked_hours"], goal["status"], goal["progress"]), (2.0, "completed", 100))
         listing = self.client.get(GOALS).json()
-        self.assertEqual(listing["count"], 1)
-        self.assertEqual(listing["summary"]["completed"], 1)
+        self.assertEqual([row["id"] for row in listing], [goal["id"]])
+        self.assertEqual(sum(row["status"] == "completed" for row in listing), 1)
 
     def test_goal_validation_and_ownership(self):
         self.auth(self.ana)
@@ -260,13 +260,13 @@ class GoalTests(FloTimerBase):
         other_team = self.client.post(GOALS, {
             "title": "x", "target_hours": "5", "period": "monthly", "project_id": self.proj_z.id,
         }, format="json")
-        self.assertEqual(other_team.status_code, 400)
+        self.assertEqual(other_team.status_code, 404)
 
         deadline = (timezone.localdate() + timedelta(days=10)).isoformat()
         created = self.client.post(GOALS, {
             "title": "<i>Portfolio</i>", "target_hours": "10", "deadline": deadline,
         }, format="json").json()
-        self.assertEqual((created["title"], created["status"]), ("Portfolio", "on-track"))
+        self.assertEqual((created["title"], created["status"]), ("Portfolio", "on_track"))
         url = f"{GOALS}{created['id']}/"
         self.assertEqual(self.client.patch(url, {"target_hours": "12"}, format="json").json()["target_hours"], 12.0)
 
