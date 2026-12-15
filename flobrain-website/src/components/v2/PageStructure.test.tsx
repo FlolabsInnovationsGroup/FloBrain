@@ -96,6 +96,35 @@ describe("PageStructure", () => {
     expect(screen.queryByPlaceholderText("Search by name")).not.toBeInTheDocument();
   });
 
+  it("removes the workspace label and Leadership chrome on the leaderboard route", () => {
+    vi.mocked(usePathname).mockReturnValue("/leaderboard");
+    render(<PageStructure />);
+
+    expect(screen.getByRole("link", { name: "LEADERBOARD" })).toHaveAttribute(
+      "aria-current",
+      "page"
+    );
+    expect(document.querySelector(".fb-v2-workspace-tab")).not.toBeInTheDocument();
+    expect(screen.queryByText("Leadership")).not.toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Leadership" })).not.toBeInTheDocument();
+    expect(document.querySelector("[data-slot='actions']")).not.toBeInTheDocument();
+    expect(document.querySelector(".fb-v2-tabbar")).not.toBeInTheDocument();
+    for (const href of [
+      "/leadership/interns",
+      "/leadership/teams",
+      "/leadership/projects",
+      "/leadership/tasks",
+      "/leadership/scorecard",
+      "/leadership/activity",
+      "/leadership/teams/new",
+      "/leadership/projects/new",
+      "/leadership/tasks/new",
+    ]) {
+      expect(document.querySelector(`a[href="${href}"]`)).not.toBeInTheDocument();
+    }
+    expect(document.querySelector("[data-slot='content']")).toBeInTheDocument();
+  });
+
   it("renders optional side panels as their own columns", () => {
     const { rerender } = render(
       <PageStructure leftPanel={<p>Left slot</p>} rightPanel={<p>Right slot</p>}>
