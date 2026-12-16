@@ -59,27 +59,50 @@ class ProjectApiTests(TestCase):
     def test_list_requires_auth_and_is_scoped(self):
         self.assertEqual(self.client.get("/api/projects/").status_code, 401)
         self.auth(self.member)
-        rows = self.client.get("/api/projects/").json()
+        response = self.client.get("/api/projects/").json()
+        rows = response["results"]
         self.assertEqual([r["name"] for r in rows], ["FloHealth"])
         row = rows[0]
         self.assertEqual(row["status"], "at_risk")  # raw value, not the label
         self.assertEqual(row["status_label"], "At Risk")
         self.assertEqual(row["team_lead"], "lead")
         self.assertEqual(row["interns"], 1)
+        self.assertEqual(row["members"], [])
+        self.assertEqual((row["active_tasks"], row["closed_tasks"]), (0, 0))
+        self.assertEqual(response["pagination"]["count"], 1)
 
     def test_list_filters(self):
         self.auth(self.member)
-        self.assertEqual(self.client.get("/api/projects/", {"status": "completed"}).json(), [])
-        self.assertEqual(len(self.client.get("/api/projects/", {"search": "flo"}).json()), 1)
-        self.assertEqual(self.client.get("/api/projects/", {"team_id": self.other_team.id}).json(), [])
+        self.assertEqual(
+            self.client.get("/api/projects/", {"status": "completed"}).json()["results"], []
+        )
+        self.assertEqual(
+            len(self.client.get("/api/projects/", {"search": "flo"}).json()["results"]), 1
+        )
+        self.assertEqual(
+            self.client.get("/api/projects/", {"search": "Design"}).json()["results"], []
+        )
+        self.assertEqual(
+            self.client.get("/api/projects/", {"team_id": self.other_team.id}).status_code, 404
+        )
         for params in ({"status": "x"}, {"team_id": "a"}, {"search": "s" * 101}):
             self.assertEqual(self.client.get("/api/projects/", params).status_code, 400, params)
+
+    def test_list_paginates(self):
+        Project.objects.create(name="Second", team=self.team, created_by=self.lead)
+        Project.objects.create(name="Third", team=self.team, created_by=self.lead)
+        self.auth(self.member)
+        response = self.client.get("/api/projects/", {"page": 2, "page_size": 1})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.json()["results"]), 1)
+        self.assertEqual(response.json()["pagination"]["count"], 3)
+        self.assertTrue(response.json()["pagination"]["has_next"])
 
     def test_admin_sees_all(self):
         admin = make_user("admin")
         UserRole.objects.create(user=admin, role=Role.objects.get_or_create(name="admin")[0])
         self.auth(admin)
-        self.assertEqual(len(self.client.get("/api/projects/").json()), 2)
+        self.assertEqual(len(self.client.get("/api/projects/").json()["results"]), 2)
 
     # ---- create ----
 
@@ -89,6 +112,7 @@ class ProjectApiTests(TestCase):
         self.assertEqual(response.status_code, 201, response.content)
         data = response.json()
         self.assertEqual(data["priority"], "high")
+        self.assertEqual(data["description"], "Build it")
         self.assertEqual(data["project_type"], "Product (MVP)")
         self.assertEqual(data["team_lead_id"], str(self.member.id))
         self.assertEqual({m["id"] for m in data["members"]}, {str(self.intern.id), str(self.member.id)})
@@ -144,6 +168,8 @@ class ProjectApiTests(TestCase):
         data = self.client.get(f"/api/projects/{self.project.id}/").json()
         self.assertEqual(data["name"], "FloHealth")
         self.assertFalse(data["can_edit"])
+        self.assertEqual(data["members"], [])
+        self.assertEqual((data["active_tasks"], data["closed_tasks"]), (0, 0))
         self.assertEqual(self.client.get(f"/api/projects/{self.hidden.id}/").status_code, 404)
 
     def test_edit_rules(self):
@@ -165,15 +191,27 @@ class ProjectApiTests(TestCase):
             400,
         )
 
-    def test_project_lead_can_edit_but_not_delete(self):
+    def test_assigned_project_lead_cannot_edit_without_team_lead_or_creator_rights(self):
         self.project.team_lead = self.member
         self.project.save()
         self.auth(self.member)
         self.assertEqual(
             self.client.patch(f"/api/projects/{self.project.id}/", {"name": "Renamed"}, format="json").status_code,
-            200,
+            403,
         )
-        self.assertEqual(self.client.delete(f"/api/projects/{self.project.id}/").status_code, 403)
+        self.auth(self.lead)
+        self.assertEqual(self.client.delete(f"/api/projects/{self.project.id}/").status_code, 204)
+
+    def test_project_creator_can_edit(self):
+        self.project.created_by = self.member
+        self.project.team_lead = self.lead
+        self.project.save()
+        self.auth(self.member)
+        response = self.client.patch(
+            f"/api/projects/{self.project.id}/", {"name": "Creator update"}, format="json"
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json()["name"], "Creator update")
         self.auth(self.lead)
         self.assertEqual(self.client.delete(f"/api/projects/{self.project.id}/").status_code, 204)
 
@@ -222,6 +260,7 @@ class ProjectApiTests(TestCase):
         data = self.client.get(f"/api/projects/{self.project.id}/").json()
         self.assertEqual(data["progress"], 50)
         self.assertEqual((data["tasks"], data["open_tasks"], data["done_tasks"]), (2, 1, 1))
+        self.assertEqual((data["active_tasks"], data["closed_tasks"]), (1, 1))
 
     def test_milestone_limit(self):
         for i in range(50):

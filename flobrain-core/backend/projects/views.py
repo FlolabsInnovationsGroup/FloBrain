@@ -4,7 +4,7 @@ Projects (V2 leadership screens).
   GET    /api/projects/?team_id=&status=&search=   projects on my teams (admins: all)
   POST   /api/projects/                            create (team lead or admin)
   GET    /api/projects/{id}/                       detail with goals, milestones, timeline
-  PATCH  /api/projects/{id}/                       edit (team lead, the project lead, admin)
+    PATCH  /api/projects/{id}/                       edit (team lead, admin, creator)
   DELETE /api/projects/{id}/                       delete (team lead or admin)
 
   POST   /api/projects/{id}/goals/                 {label}
@@ -16,15 +16,16 @@ Projects (V2 leadership screens).
 
 Projects outside the caller's teams are 404 so their ids don't leak.
 """
-from django.db.models import Q
+from django.db.models import Count, Prefetch, Q
 from django.shortcuts import get_object_or_404
 from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from flobrain.api_support import JWTUserRateThrottle, authenticate, unauthorized
+from flobrain.api_support import JWTUserRateThrottle, authenticate, paginate, unauthorized
 from flobrain.sanitize import clean_text
 from teams.models import Team, TeamMember
+from users.models import User
 
 from .models import Project, ProjectGoal, ProjectMilestone
 from .serializers import (
@@ -45,11 +46,20 @@ def _is_admin(user):
 
 
 def accessible_projects(user):
-    qs = Project.objects.select_related("team", "team_lead", "created_by")
+    from tasks.models import Task
+
+    qs = Project.objects.select_related("team", "team_lead", "created_by").annotate(
+        active_tasks=Count(
+            "tasks", filter=~Q(tasks__status=Task.STATUS_DONE), distinct=True
+        ),
+        closed_tasks=Count(
+            "tasks", filter=Q(tasks__status=Task.STATUS_DONE), distinct=True
+        ),
+    )
     if _is_admin(user):
         return qs
     team_ids = TeamMember.objects.filter(user=user).values("team_id")
-    return qs.filter(team_id__in=team_ids)
+    return qs.filter(Q(team_id__in=team_ids) | Q(created_by=user))
 
 
 def _is_team_lead(user, team_id):
@@ -62,7 +72,7 @@ def can_manage(user, project):
 
 
 def can_edit(user, project):
-    return can_manage(user, project) or project.team_lead_id == user.id
+    return can_manage(user, project) or project.created_by_id == user.id
 
 
 def _forbidden(detail):
@@ -92,7 +102,14 @@ class ProjectListCreateView(_WriteView):
             if not team_id.isdigit():
                 errors["team_id"] = ["Must be an integer."]
             else:
-                qs = qs.filter(team_id=int(team_id))
+                team = Team.objects.filter(id=int(team_id)).first()
+                visible = team is not None and (
+                    _is_admin(user)
+                    or TeamMember.objects.filter(team=team, user=user).exists()
+                )
+                if not visible:
+                    return Response({"detail": "Team not found."}, status=status.HTTP_404_NOT_FOUND)
+                qs = qs.filter(team=team)
         status_value = params.get("status")
         if status_value:
             if status_value not in dict(Project.STATUS_CHOICES):
@@ -103,12 +120,18 @@ class ProjectListCreateView(_WriteView):
         if len(search) > 100:
             errors["search"] = ["At most 100 characters."]
         elif search:
-            qs = qs.filter(Q(name__icontains=search) | Q(team__name__icontains=search))
+            qs = qs.filter(name__icontains=search)
         if errors:
             return _bad(errors)
 
-        qs = qs.prefetch_related("milestones", "members")
-        return Response([project_row(p) for p in qs[:500]])
+        qs = qs.prefetch_related(
+            "milestones",
+            Prefetch("members", queryset=User.objects.order_by("username", "email")),
+        ).order_by("-created_at", "id")
+        items, meta, error = paginate(qs, request)
+        if error:
+            return error
+        return Response({"results": [project_row(project) for project in items], "pagination": meta})
 
     def post(self, request):
         user = authenticate(request)
@@ -153,7 +176,7 @@ class ProjectDetailView(_WriteView):
         if user is None:
             return project
         if not can_edit(user, project):
-            return _forbidden("Only team leads or the project lead can edit this project.")
+            return _forbidden("Only team leads, admins, or the project creator can edit this project.")
         serializer = ProjectWriteSerializer(project, data=request.data, partial=True, team=project.team)
         if not serializer.is_valid():
             return _bad(serializer.errors)
@@ -185,7 +208,7 @@ class _ChildView(_WriteView):
             return None, unauthorized()
         project = get_object_or_404(accessible_projects(user), id=project_id)
         if not can_edit(user, project):
-            return None, _forbidden("Only team leads or the project lead can change this project.")
+            return None, _forbidden("Only team leads, admins, or the project creator can change this project.")
         return user, project
 
     def post(self, request, project_id):

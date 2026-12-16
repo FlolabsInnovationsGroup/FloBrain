@@ -1,4 +1,3 @@
-
 from django.db.models import F, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -183,7 +182,6 @@ def personal_task_detail(request, task_id):
 
     if request.method == "PATCH":
         old_status = task.status
-
         serializer = TaskUpdateSerializer(
             task,
             data=request.data,
@@ -203,8 +201,6 @@ def personal_task_detail(request, task_id):
     task.delete()
     return Response(status=status.HTTP_204_NO_CONTENT)
 
-
-# B3: Team Kanban Board API
 
 @api_view(["GET"])
 def team_board(request, team_id):
