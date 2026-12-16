@@ -19,7 +19,7 @@ from users.views import get_user_from_request
 
 from .llm import get_llm_adapter
 from .llm.multimodal_adapter import _format_messages_as_prompt
-from .models import Chat, Message, QuickPrompt
+from .models import Chat, Message, QuickPrompt, MessageFeedback
 from .serializers import (
     ChatCreateSerializer,
     ChatDetailSerializer,
@@ -27,6 +27,7 @@ from .serializers import (
     ChatUpdateSerializer,
     SendMessageSerializer,
     QuickPromptSerializer,
+    MessageFeedbackSerializer,
 )
 
 
@@ -704,3 +705,81 @@ class QuickPromptListView(APIView):
             )
 
         return Response(prompts)
+
+class MessageFeedbackView(APIView):
+    """
+    Submit or update feedback for an assistant message.
+
+    A user can have only one feedback entry per message.
+    Submitting another rating updates the existing entry.
+    """
+
+    def post(self, request, message_id):
+        # Authenticate the user.
+        user, err = _get_user_or_401(request)
+
+        if err:
+            return err
+
+        # Only allow feedback on assistant messages belonging
+        # to chats owned by the authenticated user.
+        message = (
+            Message.objects.select_related("chat")
+            .filter(
+                pk=message_id,
+                role=Message.ROLE_ASSISTANT,
+                chat__user=user,
+            )
+            .first()
+        )
+
+        # Do not reveal whether an inaccessible message exists.
+        if message is None:
+            return Response(
+                {
+                    "error": "Not found",
+                    "details": "Message not found.",
+                },
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        # Validate the feedback payload.
+        serializer = MessageFeedbackSerializer(data=request.data)
+
+        if not serializer.is_valid():
+            return Response(
+                {
+                    "error": "Validation failed",
+                    "details": serializer.errors,
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        rating = serializer.validated_data["rating"]
+        comment = serializer.validated_data.get("comment", "")
+
+        # Create feedback or update the existing feedback.
+        feedback, created = MessageFeedback.objects.update_or_create(
+            message=message,
+            user=user,
+            defaults={
+                "rating": rating,
+                "comment": comment,
+            },
+        )
+
+        return Response(
+            {
+                "message": "Feedback submitted successfully.",
+                "message_id": message.id,
+                "feedback": {
+                    "id": feedback.id,
+                    "rating": feedback.rating,
+                    "comment": feedback.comment,
+                    "created_at": feedback.created_at,
+                    "updated_at": feedback.updated_at,
+                },
+                "created": created,
+            },
+            status=status.HTTP_200_OK,
+        )

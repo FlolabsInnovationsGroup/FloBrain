@@ -388,6 +388,35 @@ export async function sendChatMessage(
   return r.data;
 }
 
+export type MessageFeedbackPayload = {
+  rating: "up" | "down";
+  comment?: string;
+};
+
+export type MessageFeedbackApi = {
+  message: string;
+  message_id: number;
+  feedback: {
+    id: number;
+    rating: "up" | "down";
+    comment: string;
+    created_at: string;
+    updated_at: string;
+  };
+  created: boolean;
+};
+
+export async function submitMessageFeedback(
+  messageId: number,
+  payload: MessageFeedbackPayload,
+): Promise<MessageFeedbackApi> {
+  const r = await apiClient.post<MessageFeedbackApi>(
+    `/api/brain/messages/${messageId}/feedback/`,
+    payload,
+  );
+  return r.data;
+}
+
 export async function fetchProfileName(): Promise<{ fullName: string }> {
   const r = await apiClient.get<{ fullName: string }>("/api/profile/");
   return r.data;

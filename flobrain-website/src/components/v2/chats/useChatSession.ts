@@ -5,7 +5,13 @@ import { isAxiosError } from "axios";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import type { BrainChatDetailApi, BrainMessageApi } from "@/lib/api";
-import { createChat, fetchChat, sendChatMessage, v2Keys } from "@/lib/v2-api";
+import {
+  createChat,
+  fetchChat,
+  sendChatMessage,
+  submitMessageFeedback,
+  v2Keys,
+} from "@/lib/v2-api";
 import type { ChatMessage } from "./chatTypes";
 
 /** What a chat screen needs, whether the chat is live or mock. */
@@ -23,35 +29,55 @@ export type ChatSessionState = {
   sendError: string | null;
   send: (text: string) => void;
   retry: () => void;
+  /** Submit or update feedback for an assistant message. */
+  feedback?: (messageId: string, rating: "up" | "down") => Promise<void>;
 };
 
 const TITLE_LENGTH = 60;
 
 export function chatTitleFrom(text: string): string {
   const line = text.trim().split("\n")[0] ?? "";
-  return line.length > TITLE_LENGTH ? `${line.slice(0, TITLE_LENGTH - 1)}…` : line || "New chat";
+
+  return line.length > TITLE_LENGTH
+    ? `${line.slice(0, TITLE_LENGTH - 1)}…`
+    : line || "New chat";
 }
 
-export function apiMessageToChatMessage(message: BrainMessageApi): ChatMessage {
-  const author = (message.type ?? message.role) === "user" ? "user" : "assistant";
+export function apiMessageToChatMessage(
+  message: BrainMessageApi,
+): ChatMessage {
+  const author =
+    (message.type ?? message.role) === "user" ? "user" : "assistant";
   const sentAt = message.timestamp ?? new Date().toISOString();
+
   if (author === "user") {
     return { id: message.id, author, sentAt, text: message.text ?? "" };
   }
+
   return { id: message.id, author, sentAt, markdown: message.text ?? "" };
 }
 
 export function chatErrorMessage(error: unknown): string {
   if (isAxiosError(error)) {
     const status = error.response?.status;
-    if (status === 401 || status === 403) return "Sign in to chat with FloBrain.";
-    if (status === 404) return "This chat doesn't exist or isn't yours.";
+
+    if (status === 401 || status === 403) {
+      return "Sign in to chat with FloBrain.";
+    }
+
+    if (status === 404) {
+      return "This chat doesn't exist or isn't yours.";
+    }
+
     if (status === 429) {
       return "You've reached your monthly usage limit. Visit /pricing to upgrade your plan.";
     }
-    if (!error.response)
+
+    if (!error.response) {
       return "Can't reach the FloBrain server. Check that the backend is running.";
+    }
   }
+
   return "Something went wrong. Try again.";
 }
 
@@ -64,6 +90,7 @@ export function useChatSession(chatId?: number): ChatSessionState {
   const router = useRouter();
   const queryClient = useQueryClient();
   const [pendingText, setPendingText] = useState<string | null>(null);
+
   // Reused on retry so a failed send after create doesn't make a second chat.
   const createdId = useRef<number | null>(null);
 
@@ -76,11 +103,13 @@ export function useChatSession(chatId?: number): ChatSessionState {
   const mutation = useMutation<BrainChatDetailApi, unknown, string>({
     mutationFn: async (text) => {
       let id = chatId ?? createdId.current;
+
       if (id == null) {
         const chat = await createChat(chatTitleFrom(text));
         id = chat.id;
         createdId.current = id;
       }
+
       return sendChatMessage(id, text);
     },
     onMutate: (text) => setPendingText(text),
@@ -88,11 +117,39 @@ export function useChatSession(chatId?: number): ChatSessionState {
       queryClient.setQueryData(v2Keys.chat(chat.id), chat);
       void queryClient.invalidateQueries({ queryKey: v2Keys.chats });
       setPendingText(null);
-      if (chatId === undefined) router.push(`/ai-buddies/${chat.id}`);
+
+      if (chatId === undefined) {
+        router.push(`/ai-buddies/${chat.id}`);
+      }
     },
   });
 
+  /**
+   * Submit feedback for an assistant message.
+   * API message IDs use the "msg-123" format, while the backend endpoint
+   * expects the numeric database ID (123).
+   */
+  async function feedback(
+    messageId: string,
+    rating: "up" | "down",
+  ): Promise<void> {
+    const match = /^msg-([1-9]\d*)$/.exec(messageId);
+
+    if (!match) {
+      throw new Error("Invalid message ID.");
+    }
+
+    const numericId = Number(match[1]);
+
+    if (!Number.isSafeInteger(numericId)) {
+      throw new Error("Invalid message ID.");
+    }
+
+    await submitMessageFeedback(numericId, { rating });
+  }
+
   const saved = (chatQuery.data?.messages ?? []).map(apiMessageToChatMessage);
+
   const messages: ChatMessage[] = pendingText
     ? [
         ...saved,
@@ -114,7 +171,10 @@ export function useChatSession(chatId?: number): ChatSessionState {
     sendError: mutation.isError ? chatErrorMessage(mutation.error) : null,
     send: (text) => mutation.mutate(text),
     retry: () => {
-      if (pendingText) mutation.mutate(pendingText);
+      if (pendingText) {
+        mutation.mutate(pendingText);
+      }
     },
+    feedback,
   };
 }

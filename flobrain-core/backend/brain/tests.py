@@ -10,7 +10,7 @@ from memory.testing import IsolatedVectorStoreMixin
 from users.jwt_utils import make_access_token
 from users.models import User
 
-from .models import Chat, Message, QuickPrompt
+from .models import Chat, Message, MessageFeedback, QuickPrompt
 from .testing import capture_multimodal_requests
 
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -670,3 +670,95 @@ class QuickPromptListAPITestCase(TestCase):
             second_response.json()[0]["title"],
             "Original title",
         )
+
+class MessageFeedbackAPITestCase(TestCase):
+    """Tests for submitting and updating AI message feedback."""
+
+    def setUp(self):
+        self.client = APIClient()
+        self.user = User.objects.create(
+            username="FeedbackUser",
+            email="feedback@example.test",
+            password_hash="unused",
+        )
+        self.other_user = User.objects.create(
+            username="OtherFeedbackUser",
+            email="other-feedback@example.test",
+            password_hash="unused",
+        )
+
+        token = make_access_token(str(self.user.id))
+        self.client.credentials(
+            HTTP_AUTHORIZATION=f"Bearer {token}"
+        )
+
+        self.chat = Chat.objects.create(user=self.user)
+        self.assistant_message = Message.objects.create(
+            chat=self.chat,
+            role=Message.ROLE_ASSISTANT,
+            text="Synthetic assistant response.",
+        )
+
+    def test_user_can_submit_thumbs_up_feedback(self):
+        response = self.client.post(
+            f"/api/brain/messages/{self.assistant_message.id}/feedback/",
+            {"rating": "up"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["feedback"]["rating"], "up")
+        self.assertTrue(response.json()["created"])
+        self.assertEqual(MessageFeedback.objects.count(), 1)
+
+    def test_user_can_change_feedback_rating(self):
+        first_response = self.client.post(
+            f"/api/brain/messages/{self.assistant_message.id}/feedback/",
+            {"rating": "up"},
+            format="json",
+        )
+
+        self.assertEqual(first_response.status_code, 200)
+        first_feedback_id = first_response.json()["feedback"]["id"]
+
+        second_response = self.client.post(
+            f"/api/brain/messages/{self.assistant_message.id}/feedback/",
+            {"rating": "down"},
+            format="json",
+        )
+
+        self.assertEqual(second_response.status_code, 200)
+        self.assertEqual(second_response.json()["feedback"]["rating"], "down")
+        self.assertFalse(second_response.json()["created"])
+        self.assertEqual(
+            second_response.json()["feedback"]["id"],
+            first_feedback_id,
+        )
+        self.assertEqual(MessageFeedback.objects.count(), 1)
+
+    def test_user_cannot_rate_another_users_message(self):
+        other_chat = Chat.objects.create(user=self.other_user)
+        other_message = Message.objects.create(
+            chat=other_chat,
+            role=Message.ROLE_ASSISTANT,
+            text="Another user's response.",
+        )
+
+        response = self.client.post(
+            f"/api/brain/messages/{other_message.id}/feedback/",
+            {"rating": "up"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(MessageFeedback.objects.count(), 0)
+
+    def test_invalid_rating_is_rejected(self):
+        response = self.client.post(
+            f"/api/brain/messages/{self.assistant_message.id}/feedback/",
+            {"rating": "neutral"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(MessageFeedback.objects.count(), 0)

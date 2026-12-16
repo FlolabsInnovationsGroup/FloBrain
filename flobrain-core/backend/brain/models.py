@@ -88,3 +88,45 @@ class QuickPrompt(models.Model):
 
     def __str__(self):
         return self.title
+
+
+class MessageFeedback(models.Model):
+    """A user's rating for an assistant message."""
+
+    RATING_UP = "up"
+    RATING_DOWN = "down"
+
+    RATING_CHOICES = [
+        (RATING_UP, "Up"),
+        (RATING_DOWN, "Down"),
+    ]
+
+    message = models.ForeignKey(
+        Message,
+        on_delete=models.CASCADE,
+        related_name="feedback_entries",
+    )
+    user = models.ForeignKey(
+        "users.User",
+        on_delete=models.CASCADE,
+        related_name="brain_message_feedback",
+    )
+    rating = models.CharField(
+        max_length=4,
+        choices=RATING_CHOICES,
+    )
+    comment = models.TextField(blank=True, default="")
+    created_at = models.DateTimeField(default=timezone.now)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "brain_message_feedback"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["message", "user"],
+                name="unique_message_feedback_per_user",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.user_id} - {self.rating} - {self.message_id}"

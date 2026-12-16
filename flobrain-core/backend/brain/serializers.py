@@ -1,7 +1,12 @@
-
 from rest_framework import serializers
 from docs.serializers import AttachmentSerializer
-from .models import Chat, Message, QuickPrompt
+
+from .models import (
+    Chat,
+    Message,
+    QuickPrompt,
+    MessageFeedback,
+)
 
 
 class MessageSerializer(serializers.ModelSerializer):
@@ -30,7 +35,7 @@ class MessageSerializer(serializers.ModelSerializer):
     def to_representation(self, instance):
         data = super().to_representation(instance)
         data["id"] = f"msg-{instance.pk}"
-        data["type"] = instance.role  # frontend expects "type" for user/assistant
+        data["type"] = instance.role
         data["timestamp"] = (
             instance.created_at.isoformat() if instance.created_at else None
         )
@@ -53,7 +58,6 @@ class ChatListSerializer(serializers.ModelSerializer):
         fields = ["id", "title", "timestamp", "messages"]
 
     def get_messages(self, obj):
-        # Return only last few or empty for list; full messages loaded in detail
         return []
 
 
@@ -112,6 +116,7 @@ class SendMessageSerializer(serializers.Serializer):
             )
         return value
 
+
 class QuickPromptSerializer(serializers.ModelSerializer):
     class Meta:
         model = QuickPrompt
@@ -122,3 +127,18 @@ class QuickPromptSerializer(serializers.ModelSerializer):
             "description",
             "prompt",
         ]
+
+
+class MessageFeedbackSerializer(serializers.ModelSerializer):
+    rating = serializers.ChoiceField(
+        choices=MessageFeedback.RATING_CHOICES
+    )
+    comment = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        default="",
+    )
+
+    class Meta:
+        model = MessageFeedback
+        fields = ["rating", "comment"]
