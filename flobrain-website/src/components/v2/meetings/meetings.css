@@ -417,8 +417,9 @@
 }
 
 .fb-meeting--waiting .fb-meeting-sidebar-actions {
-  align-items: flex-start;
-  width: 104px;
+  align-items: center;
+  width: 100%;
+  gap: 8px;
 }
 
 .fb-meeting-sidebar-btn {
@@ -468,17 +469,14 @@
 .fb-meeting--waiting .fb-meeting-sidebar-btn--primary {
   width: 102px;
   height: 34px;
-  margin-left: 0;
   background: var(--fb-meeting-accent);
   color: #ffffff;
   font-size: 8px;
 }
 
 .fb-meeting--waiting .fb-meeting-sidebar-btn--light {
-  width: 100px;
-  height: 25px;
-  margin-top: 0;
-  margin-left: 4px;
+  width: 102px;
+  height: 27px;
   gap: 3px;
   background: #d9d9d9;
   color: var(--fb-meeting-accent);
@@ -486,10 +484,8 @@
 }
 
 .fb-meeting--waiting .fb-meeting-sidebar-btn--upload {
-  width: 104px;
+  width: 102px;
   height: 30px;
-  margin-top: 7px;
-  margin-left: 2px;
   border: 1px solid var(--fb-meeting-accent);
   background: transparent;
   color: #ffffff;
