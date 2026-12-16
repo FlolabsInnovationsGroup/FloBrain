@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import NotionMember, NotionSyncState, NotionTask, NotionTeam
+from .models import NotionMasterclass, NotionMember, NotionSyncState, NotionTask, NotionTeam
 
 
 @admin.register(NotionTeam)
@@ -26,3 +26,10 @@ class NotionTaskAdmin(admin.ModelAdmin):
 @admin.register(NotionSyncState)
 class NotionSyncStateAdmin(admin.ModelAdmin):
     list_display = ("source", "last_success_at", "last_full_sync_at", "last_count", "last_error")
+
+
+@admin.register(NotionMasterclass)
+class NotionMasterclassAdmin(admin.ModelAdmin):
+    list_display = ("name", "archived", "url", "last_edited_time", "synced_at")
+    search_fields = ("name",)
+    list_filter = ("archived",)

@@ -1,12 +1,15 @@
 """BE-09 leadership summary and BE-11 intern dashboard (FloBrain + Notion data)."""
 from datetime import timedelta
 
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
 from calendar_app.models import Todo
+from masterclasses.models import MasterclassAssignment
 from notion_sync.models import (
+    NotionMasterclass,
+    NotionMasterclassTeam,
     NotionMember,
     NotionMemberTeam,
     NotionTask,
@@ -129,6 +132,8 @@ class InternDashboardTests(Base):
         self.assertEqual(data["my_tasks"], [])
         self.assertIsNone(data["my_time"]["running"])
 
+    # Mirror off: masterclasses_assigned falls back to NotionTeam.masterclass_count.
+    @override_settings(NOTION_MASTERCLASSES_DATA_SOURCE_ID="")
     def test_full_dashboard(self):
         UserProfile.objects.create(user=self.intern, internship_target_hours=100)
         now = timezone.now()
@@ -178,3 +183,144 @@ class InternDashboardTests(Base):
         self.notion_task("00000000-0000-0000-0000-000000000012", "In Progress", email="member@example.test")
         self.auth(self.intern)
         self.assertEqual(self.client.get(self.URL).json()["my_tasks"], [])
+
+
+class InternDashboardLearningTests(Base):
+    """learning.* and masterclasses_assigned come from real masterclass data
+    and match /api/masterclasses/assigned-to-me/."""
+
+    URL = "/api/me/intern-dashboard/"
+
+    def masterclass(self, nid, name, *team_ids):
+        masterclass = NotionMasterclass.objects.create(
+            notion_id=nid, name=name, url="https://www.notion.so/x"
+        )
+        for team_id in team_ids:
+            NotionMasterclassTeam.objects.create(
+                masterclass=masterclass, team_notion_id=team_id
+            )
+        return masterclass
+
+    def setUp(self):
+        super().setUp()
+        other_notion_team = "3b3b1576-9551-80ec-bf33-d12fa39040ee"
+        # Linked to two of the intern's teams: still counts once.
+        self.done = self.masterclass(
+            "00000000-0000-0000-0000-00000000c001", "Done",
+            NOTION_TEAM, other_notion_team,
+        )
+        # Team-linked, no assignment row: not started, 0%.
+        self.untouched = self.masterclass(
+            "00000000-0000-0000-0000-00000000c002", "Untouched", NOTION_TEAM
+        )
+        # Not team-linked, explicitly assigned.
+        self.explicit = self.masterclass(
+            "00000000-0000-0000-0000-00000000c003", "Explicit"
+        )
+        # Linked to someone else's team only: not the intern's.
+        self.masterclass(
+            "00000000-0000-0000-0000-00000000c004", "Other team",
+            "4c4c1576-9551-80ec-bf33-d12fa39040ee",
+        )
+        # The second team link comes from Notion membership only.
+        notion_me = NotionMember.objects.create(
+            notion_id="00000000-0000-0000-0000-0000000000b1",
+            email="intern@example.test",
+            user=self.intern,
+        )
+        NotionMemberTeam.objects.create(member=notion_me, team_notion_id=other_notion_team)
+
+        MasterclassAssignment.objects.create(
+            user=self.intern, masterclass=self.done,
+            status="completed", progress=100, completed_at=timezone.now(),
+        )
+        MasterclassAssignment.objects.create(
+            user=self.intern, masterclass=self.explicit,
+            status="in_progress", progress=50, assigned_by=self.lead,
+        )
+        # Another user's progress must not affect the intern's numbers.
+        MasterclassAssignment.objects.create(
+            user=self.member, masterclass=self.untouched,
+            status="completed", progress=100,
+        )
+
+    def test_learning_uses_real_deduplicated_numbers(self):
+        self.auth(self.intern)
+        data = self.client.get(self.URL).json()
+
+        # NotionTeam.masterclass_count=4 (legacy) is ignored once mirrored.
+        self.assertEqual(data["masterclasses_assigned"], 3)
+        learning = data["learning"]
+        self.assertEqual(learning["masterclasses_assigned"], 3)
+        self.assertEqual(learning["masterclasses_completed"], 1)
+        self.assertEqual(learning["masterclasses_in_progress"], 1)
+        self.assertEqual(learning["masterclasses_not_started"], 1)
+        self.assertEqual(learning["masterclasses_progress"], 50)  # (100+50+0)/3
+
+        mine = self.client.get("/api/masterclasses/assigned-to-me/").json()
+        self.assertEqual(mine["count"], learning["masterclasses_assigned"])
+        self.assertEqual(
+            [r["masterclass"]["name"] for r in mine["results"]],
+            ["Done", "Explicit", "Untouched"],
+        )
+
+    def test_progress_update_is_reflected_on_dashboard(self):
+        self.auth(self.intern)
+        response = self.client.patch(
+            f"/api/masterclasses/{self.untouched.notion_id}/progress/",
+            {"status": "completed", "progress": 100},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        learning = self.client.get(self.URL).json()["learning"]
+        self.assertEqual(learning["masterclasses_completed"], 2)
+        self.assertEqual(learning["masterclasses_not_started"], 0)
+        self.assertEqual(learning["masterclasses_progress"], 83)  # 250/3
+
+    def test_archived_masterclasses_are_not_counted(self):
+        NotionMasterclass.objects.filter(pk=self.done.pk).update(archived=True)
+        self.auth(self.intern)
+        learning = self.client.get(self.URL).json()["learning"]
+        self.assertEqual(learning["masterclasses_assigned"], 2)
+        self.assertEqual(learning["masterclasses_completed"], 0)
+        # The progress row itself is kept.
+        self.assertTrue(MasterclassAssignment.objects.filter(masterclass=self.done).exists())
+
+    def test_no_assignments_means_zero_progress(self):
+        self.auth(make_user("newbie"))
+        learning = self.client.get(self.URL).json()["learning"]
+        self.assertEqual(
+            {k: v for k, v in learning.items() if k != "onboarding_status"},
+            {
+                "masterclasses_tracked": True,
+                "masterclasses_assigned": 0,
+                "masterclasses_not_started": 0,
+                "masterclasses_completed": 0,
+                "masterclasses_in_progress": 0,
+                "masterclasses_progress": 0,
+            },
+        )
+
+
+@override_settings(NOTION_MASTERCLASSES_DATA_SOURCE_ID="")
+class InternDashboardLegacyLearningTests(Base):
+    """Before the Masterclasses mirror exists, the count falls back to the
+    Teams database's MasterClasses relation size (no progress known)."""
+
+    def test_falls_back_to_team_masterclass_count(self):
+        self.auth(self.intern)
+        data = self.client.get("/api/me/intern-dashboard/").json()
+        self.assertEqual(data["masterclasses_assigned"], 4)
+        self.assertEqual(data["learning"]["masterclasses_progress"], 0)
+
+    def test_fallback_breakdown_is_consistent_and_flagged_untracked(self):
+        """Without a mirror nothing can have been started: the breakdown must
+        add up to the assigned count, and the UI is told progress is not
+        tracked (so it doesn't link to an empty /masterclass)."""
+        self.auth(self.intern)
+        learning = self.client.get("/api/me/intern-dashboard/").json()["learning"]
+        self.assertFalse(learning["masterclasses_tracked"])
+        self.assertEqual(learning["masterclasses_assigned"], 4)
+        self.assertEqual(learning["masterclasses_not_started"], 4)
+        self.assertEqual(learning["masterclasses_completed"], 0)
+        self.assertEqual(learning["masterclasses_in_progress"], 0)

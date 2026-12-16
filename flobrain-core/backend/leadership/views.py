@@ -19,9 +19,9 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from flobrain.api_support import authenticate, forbidden, unauthorized
-from masterclasses.models import MasterclassAssignment
+from masterclasses import access as masterclass_access
 from notion_sync import services as notion
-from notion_sync.models import NotionMasterclass, NotionTask
+from notion_sync.models import NotionTask
 from projects.models import Project
 from tasks.models import Task
 from teams.models import Team, TeamMember
@@ -516,82 +516,12 @@ class InternDashboardView(APIView):
                 "member_count": m.team.members.count(),
             })
 
-        notion_team_ids = set(
-            notion.team_ids_for_member(member)
-        ) | set(
-            Team.objects.filter(
-                id__in=my_team_ids
-            ).exclude(
-                notion_team_id=None
-            ).values_list(
-                "notion_team_id",
-                flat=True,
-            )
-        )
-
         # ---- masterclass assignments and progress ----
-        my_masterclass_assignments = (
-            MasterclassAssignment.objects.filter(
-                user=user
-            ).select_related("masterclass")
-        )
-
-        # Explicit assignments made through FloBrain.
-        explicitly_assigned_ids = set(
-            my_masterclass_assignments.values_list(
-                "masterclass_id",
-                flat=True,
-            )
-        )
-
-        # Masterclasses linked to the intern's Notion teams.
-        team_masterclass_ids = set(
-            NotionMasterclass.objects.filter(
-                team_links__team_notion_id__in=notion_team_ids
-            ).values_list(
-                "notion_id",
-                flat=True,
-            ).distinct()
-        )
-
-        # Count each masterclass only once, even if it was both
-        # explicitly assigned and linked to multiple teams.
-        all_masterclass_ids = (
-            explicitly_assigned_ids | team_masterclass_ids
-        )
-
-        legacy_masterclass_count = notion.masterclass_count(list(notion_team_ids))
-        mirrored_team_masterclass_count = len(team_masterclass_ids)
-
-        masterclasses_assigned = max(
-            legacy_masterclass_count,
-            mirrored_team_masterclass_count,
-        ) + len(explicitly_assigned_ids - team_masterclass_ids)
-
-        masterclasses_completed = my_masterclass_assignments.filter(
-            status=MasterclassAssignment.STATUS_COMPLETED
-        ).count()
-
-        masterclasses_in_progress = my_masterclass_assignments.filter(
-            status=MasterclassAssignment.STATUS_IN_PROGRESS
-        ).count()
-
-        # Masterclasses assigned through Notion team links but without
-        # a FloBrain assignment record are counted as 0% progress.
-        total_masterclass_progress = sum(
-            my_masterclass_assignments.values_list(
-                "progress",
-                flat=True,
-            )
-        )
-
-        masterclasses_progress = (
-            round(
-                total_masterclass_progress / masterclasses_assigned
-            )
-            if masterclasses_assigned
-            else 0
-        )
+        # Same source as /api/masterclasses/assigned-to-me/ (team links from
+        # FloBrain and Notion, plus explicit assignments, each masterclass
+        # once), so the learning card and /masterclass always agree.
+        learning = masterclass_access.learning_summary(user)
+        masterclasses_assigned = learning["masterclasses_assigned"]
 
         from calendar_app.models import Todo
 
@@ -638,10 +568,7 @@ class InternDashboardView(APIView):
             "blockers": blockers[:LIST_LIMIT],
             "teams": teams,
             "learning": {
-                "masterclasses_assigned": masterclasses_assigned,
-                "masterclasses_completed": masterclasses_completed,
-                "masterclasses_in_progress": masterclasses_in_progress,
-                "masterclasses_progress": masterclasses_progress,
+                **learning,
                 "onboarding_status": member.status if member else None,
             },
             "todos": todos,

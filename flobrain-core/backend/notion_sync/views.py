@@ -6,6 +6,7 @@ POST /api/integrations/notion/sync/   body: {"full": bool}
 """
 import logging
 
+from django.conf import settings
 from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -14,7 +15,14 @@ from flobrain.api_support import JWTUserRateThrottle
 from users.permissions import IsAdmin
 
 from .client import is_configured
-from .models import NotionMember, NotionSyncState, NotionTask, NotionTeam
+from .models import (
+    NotionMasterclass,
+    NotionMasterclassTeam,
+    NotionMember,
+    NotionSyncState,
+    NotionTask,
+    NotionTeam,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -42,7 +50,15 @@ class NotionStatusView(APIView):
                 "members": NotionMember.objects.count(),
                 "members_linked_to_users": NotionMember.objects.exclude(user=None).count(),
                 "tasks": NotionTask.objects.count(),
+                "masterclasses": NotionMasterclass.objects.filter(archived=False).count(),
+                "masterclasses_archived": NotionMasterclass.objects.filter(archived=True).count(),
+                "masterclass_team_links": NotionMasterclassTeam.objects.count(),
             },
+            # Only whether the data source is set, never the ID itself: an
+            # unset ID is why /masterclass would stay empty.
+            "masterclasses_configured": bool(
+                getattr(settings, "NOTION_MASTERCLASSES_DATA_SOURCE_ID", "")
+            ),
         })
 
 
