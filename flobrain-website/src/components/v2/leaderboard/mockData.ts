@@ -20,11 +20,6 @@ export type TrackedStatus = "confirmed" | "open" | "flagged";
 export type MilestoneState = "complete" | "current" | "upcoming";
 export type ModuleState = "complete" | "active" | "open";
 
-export interface LeaderboardTab {
-  id: string;
-  label: string;
-}
-
 export interface LeaderboardStatCard {
   id: string;
   label: string;
@@ -165,8 +160,6 @@ export interface FloLabsRow {
 }
 
 export interface LeaderboardOverviewData {
-  tabs: readonly LeaderboardTab[];
-  activeTabId: string;
   intern: {
     name: string;
     statusLabel: string;
@@ -260,15 +253,6 @@ export interface LeaderboardOverviewData {
 }
 
 export const LEADERBOARD_OVERVIEW_DATA: LeaderboardOverviewData = {
-  tabs: [
-    { id: "overview", label: "Overview" },
-    { id: "rankings", label: "Rankings" },
-    { id: "badges", label: "Badges" },
-    { id: "challenges", label: "Challenges" },
-    { id: "flo-cash", label: "Flo-Cash" },
-    { id: "recognition", label: "Recognition" },
-  ],
-  activeTabId: "overview",
   intern: {
     name: "Claudia Lopez",
     statusLabel: "On track",

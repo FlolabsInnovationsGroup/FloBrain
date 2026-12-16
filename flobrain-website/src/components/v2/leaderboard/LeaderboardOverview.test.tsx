@@ -1,5 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { usePathname } from "next/navigation";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LeaderboardOverview } from "./LeaderboardOverview";
 import { LEADERBOARD_OVERVIEW_DATA, type LeaderboardOverviewData } from "./mockData";
@@ -9,6 +10,10 @@ function renderLeaderboard(data: LeaderboardOverviewData = LEADERBOARD_OVERVIEW_
 }
 
 describe("LeaderboardOverview", () => {
+  beforeEach(() => {
+    vi.mocked(usePathname).mockReturnValue("/leaderboard");
+  });
+
   it("renders the header, six view tabs, and four stat cards", () => {
     renderLeaderboard();
 
@@ -20,7 +25,7 @@ describe("LeaderboardOverview", () => {
     expect(screen.getByText("As of Date: 12/8/2026")).toBeInTheDocument();
 
     const tabs = within(screen.getByRole("navigation", { name: "Leaderboard views" })).getAllByRole(
-      "button"
+      "link"
     );
     expect(tabs.map((tab) => tab.textContent)).toEqual([
       "Overview",
@@ -31,6 +36,8 @@ describe("LeaderboardOverview", () => {
       "Recognition",
     ]);
     expect(tabs[0]).toHaveAttribute("aria-current", "page");
+    expect(tabs[0]).toHaveAttribute("href", "/leaderboard");
+    expect(tabs[3]).toHaveAttribute("href", "/leaderboard/challenges");
     expect(tabs.slice(1).every((tab) => !tab.hasAttribute("aria-current"))).toBe(true);
 
     const stats = screen.getByRole("region", { name: "Leaderboard summary" });
@@ -288,8 +295,18 @@ describe("LeaderboardOverview", () => {
     expect(screen.getAllByText("Test Intern").length).toBeGreaterThan(0);
     expect(screen.getByText("Team: Robotics")).toBeInTheDocument();
 
+    // The six view tabs are links; the remaining controls are buttons.
+    const tabLinks = within(
+      screen.getByRole("navigation", { name: "Leaderboard views" })
+    ).getAllByRole("link");
+    expect(tabLinks).toHaveLength(6);
+    for (const link of tabLinks) {
+      link.focus();
+      expect(link).toHaveFocus();
+    }
+
     const buttons = screen.getAllByRole("button");
-    expect(buttons).toHaveLength(9);
+    expect(buttons).toHaveLength(3);
     for (const button of buttons) {
       expect(button).toHaveAttribute("type", "button");
       expect(button).not.toBeDisabled();

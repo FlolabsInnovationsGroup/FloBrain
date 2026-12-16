@@ -9,6 +9,7 @@ import type { DashboardResultsHandle } from "./DashboardOverview";
 import { LeadershipSearchContext } from "./LeadershipSearchContext";
 import { LeadershipSearch, LeadershipToolbar } from "./LeadershipToolbar";
 import {
+  isPathActive,
   CREATE_ACTION_ITEMS,
   LEADERSHIP_NAV_ITEMS,
   SIDEBAR_NAV_ITEMS,
@@ -51,10 +52,10 @@ export function PageStructure({ children, leftPanel, rightPanel }: PageStructure
   }
 
   const currentPath = pendingPath ?? pathname;
-  // The leaderboard is its own top-level screen under /leaderboard: it renders its
+  // The leaderboard (/leaderboard and its view pages) is its own top-level screen: it renders its
   // blue view tabs and bordered frame inside the page content, so the shared
   // workspace tab and Leadership folder tabbar/Create actions must not appear there.
-  const isLeaderboardRoute = pathname === "/leaderboard";
+  const isLeaderboardRoute = isPathActive("/leaderboard", pathname);
   // Use the actual pathname (not pending) so the leadership tabs and search only
   // appear/disappear after navigation completes — prevents a content/nav mismatch.
   const showLeadershipNav = isLeadershipSection(pathname) && !isLeaderboardRoute;

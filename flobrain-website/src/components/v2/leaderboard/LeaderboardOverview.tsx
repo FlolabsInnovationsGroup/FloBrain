@@ -2,6 +2,9 @@ import { Check, Lock, Plus, UserPlus } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 
+import { LeaderboardTabs } from "./LeaderboardTabs";
+import { InitialAvatar, ProgressBar, SectionHead } from "./primitives";
+
 import type {
   BadgeRingTone,
   LeaderboardOverviewData,
@@ -38,34 +41,6 @@ function getTrackedStatusLabel(status: TrackedStatus): string {
   return "Open, waiting on lead";
 }
 
-type ProgressBarProps = {
-  percent: number;
-  label: string;
-  valueText?: string;
-  variant?: "default" | "thin-accent";
-};
-
-function ProgressBar({ percent, label, valueText, variant = "default" }: ProgressBarProps) {
-  const clamped = Math.max(0, Math.min(100, percent));
-
-  return (
-    <span
-      className={cn(
-        "lb-progress",
-        variant === "thin-accent" && "lb-progress-thin-accent"
-      )}
-      role="progressbar"
-      aria-label={label}
-      aria-valuemin={0}
-      aria-valuemax={100}
-      aria-valuenow={Math.round(percent)}
-      aria-valuetext={valueText ?? `${Math.round(percent)}%`}
-    >
-      <span className="lb-progress-fill" style={{ width: `${clamped}%` }} />
-    </span>
-  );
-}
-
 function TrackedStatusIcon({ status }: { status: TrackedStatus }) {
   if (status === "confirmed") {
     return (
@@ -84,44 +59,6 @@ function TrackedStatusIcon({ status }: { status: TrackedStatus }) {
   }
 
   return <span className="lb-status-icon lb-status-open" aria-hidden="true" />;
-}
-
-function SectionHead({
-  id,
-  title,
-  meta,
-}: {
-  id: string;
-  title: string;
-  meta: string;
-}) {
-  return (
-    <header className="lb-panel-head">
-      <h3 id={id} className="lb-section-title">
-        {title}
-      </h3>
-      <span className="lb-section-meta">{meta}</span>
-    </header>
-  );
-}
-
-function InitialAvatar({
-  initials,
-  tone,
-  size = 36,
-}: {
-  initials: string;
-  tone: string;
-  size?: 22 | 32 | 36;
-}) {
-  return (
-    <span
-      className={cn("lb-avatar", `lb-avatar-${size}`, `lb-tone-${tone}`)}
-      aria-hidden="true"
-    >
-      {initials}
-    </span>
-  );
 }
 
 export function LeaderboardOverview({ data }: { data: LeaderboardOverviewData }) {
@@ -145,22 +82,7 @@ export function LeaderboardOverview({ data }: { data: LeaderboardOverviewData })
   return (
     <main className="fb-v2-leaderboard" aria-labelledby="lb-title">
       <div className="lb-inner">
-        <nav className="lb-tabs" aria-label="Leaderboard views">
-          {data.tabs.map((tab) => {
-            const isActive = tab.id === data.activeTabId;
-
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                className="lb-tab"
-                aria-current={isActive ? "page" : undefined}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
-        </nav>
+        <LeaderboardTabs />
 
         <div className="lb-frame">
           <div className="lb-top">

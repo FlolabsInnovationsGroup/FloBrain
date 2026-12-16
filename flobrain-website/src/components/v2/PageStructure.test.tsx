@@ -96,8 +96,10 @@ describe("PageStructure", () => {
     expect(screen.queryByPlaceholderText("Search by name")).not.toBeInTheDocument();
   });
 
-  it("removes the workspace label and Leadership chrome on the leaderboard route", () => {
-    vi.mocked(usePathname).mockReturnValue("/leaderboard");
+  it.each(["/leaderboard", "/leaderboard/challenges"])(
+    "removes the workspace label and Leadership chrome on %s",
+    (pathname) => {
+    vi.mocked(usePathname).mockReturnValue(pathname);
     render(<PageStructure />);
 
     expect(screen.getByRole("link", { name: "LEADERBOARD" })).toHaveAttribute(
@@ -123,7 +125,8 @@ describe("PageStructure", () => {
       expect(document.querySelector(`a[href="${href}"]`)).not.toBeInTheDocument();
     }
     expect(document.querySelector("[data-slot='content']")).toBeInTheDocument();
-  });
+    },
+  );
 
   it("renders optional side panels as their own columns", () => {
     const { rerender } = render(
