@@ -83,6 +83,13 @@ def milestone_data(milestone):
 
 def project_row(project):
     """One row of GET /api/projects/ (and the base of the detail payload)."""
+    active_tasks = getattr(project, "active_tasks", None)
+    closed_tasks = getattr(project, "closed_tasks", None)
+    if active_tasks is None or closed_tasks is None:
+        from tasks.models import Task
+
+        active_tasks = project.tasks.exclude(status=Task.STATUS_DONE).count()
+        closed_tasks = project.tasks.filter(status=Task.STATUS_DONE).count()
     return {
         "id": project.id,
         "name": project.name,
@@ -95,6 +102,10 @@ def project_row(project):
         "status": project.status,
         "status_label": project.get_status_display(),
         "priority": project.priority,
+        "description": project.description,
+        "members": [person(member) for member in project.members.all()],
+        "active_tasks": active_tasks,
+        "closed_tasks": closed_tasks,
         "target_date": project.target_date.isoformat() if project.target_date else None,
     }
 
@@ -110,7 +121,6 @@ def project_detail(project, *, can_edit):
         "tasks": project.tasks.count(),
         "open_tasks": project.tasks.exclude(status=Task.STATUS_DONE).count(),
         "done_tasks": project.tasks.filter(status=Task.STATUS_DONE).count(),
-        "members": [person(u) for u in project.members.order_by("username", "email")],
         "goals": [goal_data(g) for g in project.goals.all()],
         "milestones": [milestone_data(m) for m in milestones],
         "timeline": timeline(milestones),

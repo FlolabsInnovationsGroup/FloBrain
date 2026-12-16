@@ -174,7 +174,11 @@ def build_intern_rows(memberships):
     for m in memberships:
         u = m.user
         profile = context["profiles"].get(u.id)
-        project = context["task_project"].get(u.id) or context["team_project"].get(m.team_id)
+        project = (
+            context["member_project"].get((m.team_id, u.id))
+            or context["task_project"].get(u.id)
+            or context["team_project"].get(m.team_id)
+        )
         notion_member = context["notion_members"].get(u.id)
         data.append({
             "id": str(u.id),
@@ -234,6 +238,14 @@ def _intern_context(user_ids, team_ids):
     ).order_by("created_at"):
         team_project.setdefault(project.team_id, project)
 
+    member_project = {}
+    for membership in Project.members.through.objects.filter(
+        project__team_id__in=team_ids, user_id__in=user_ids
+    ).select_related("project").order_by("project__created_at", "project_id"):
+        member_project.setdefault(
+            (membership.project.team_id, membership.user_id), membership.project
+        )
+
     roles = {}
     for ur in UserRole.objects.filter(user_id__in=user_ids).select_related("role"):
         roles.setdefault(ur.user_id, ur.role.name)
@@ -264,6 +276,7 @@ def _intern_context(user_ids, team_ids):
         "open_tasks": {uid: len(ids) for uid, ids in open_tasks.items()},
         "notion_open_tasks": notion_open,
         "task_project": task_project,
+        "member_project": member_project,
         "team_project": team_project,
         "profiles": {p.user_id: p for p in UserProfile.objects.filter(user_id__in=user_ids)},
         "roles": roles,
