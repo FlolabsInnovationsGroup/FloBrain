@@ -74,11 +74,7 @@ export const FOOTER_PROJECT_LINKS: FooterLinkItem[] = [
 ];
 
 export const FOOTER_COMPANY_LINKS: FooterLinkItem[] = [
-  {
-    href: "https://www.flolabs.international/internships",
-    label: "Careers",
-    external: true,
-  },
+  { href: "/careers", label: "Careers" },
   { href: "mailto:support@flolabs.ai", label: "Contact Us" },
   {
     href: "https://flolabsrd.notion.site/merch-background",
@@ -127,4 +123,4 @@ export const FOOTER_SOCIAL = [
   },
 ];
 
-export const FOOTER_MARKETING_PATHS = ["/", "/home", "/pricing", "/contact"] as const;
+export const FOOTER_MARKETING_PATHS = ["/", "/home", "/pricing", "/contact", "/careers"] as const;
