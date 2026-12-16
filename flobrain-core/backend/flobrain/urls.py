@@ -38,9 +38,14 @@ urlpatterns = [
     path("", include("model_registry.urls")),
     path("", include("contact.urls")),
 
-    # Personal Kanban task routes
+    #masterclasses
+    path("api/masterclasses/", include("masterclasses.urls")),
+    path("api/scorecards/", include("scorecards.urls")),
+
+    # Personal Kanban task routesdocker compose exec web sh -c "grep -n -A65 -B10 'def get_user_from_request' users/views.py"
     path("api/tasks/", include("tasks.urls")),
     path("api/reports/", include("tasks.report_urls")),
+    path("api/time-entries/", include("time_tracking.api_urls")),
     path("api/chat/", include("chat.urls")),
 
     # Swagger / API docs
@@ -64,6 +69,12 @@ urlpatterns = [
     path("api/usage/", include("usage.urls")),
     path("", include("keys.urls")),
     path("api/projects/", include("projects.urls")),
+    path("api/time/", include("time_tracking.urls")),
     path("api/docs/", include("docs.urls")),
     path("api/calendar/", include("calendar_app.urls")),
+    path("", include("webchat.urls")),
+    path("", include("leadership.urls")),
+    path("api/activity/", include("activity.urls")),
+    path("api/vault/", include("vault.urls")),
+    path("api/integrations/notion/", include("notion_sync.urls")),
 ] + static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

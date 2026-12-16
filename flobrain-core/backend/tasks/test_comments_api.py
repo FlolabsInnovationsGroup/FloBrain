@@ -164,7 +164,7 @@ class ListCommentsTests(CommentsApiTestBase):
         )
         self.assertEqual(
             set(response.data[0].keys()),
-            {"id", "author", "author_name", "body", "created_at"},
+            {"id", "author", "author_name", "body", "kind", "created_at"},
         )
         self.assertEqual(response.data[0]["author"], str(self.member.id))
         self.assertEqual(response.data[0]["author_name"], "member")

@@ -47,6 +47,11 @@ services:
       - MONGO_HOST=mongodb
       - MONGO_PORT=27017
       - REDIS_URL=redis://redis:6379/0
+      - CACHE_URL=redis://redis:6379/2
+      # Kimai time tracking (start it with: docker compose --profile kimai up).
+      # The timer works without Kimai until KIMAI_API_TOKEN is set in .env.
+      - KIMAI_URL=${KIMAI_URL:-http://kimai:8001}
+      - KIMAI_ALLOW_HTTP=${KIMAI_ALLOW_HTTP:-true}
     depends_on:
       db:
         condition: service_healthy
@@ -97,12 +102,92 @@ services:
       - REDIS_URL=redis://redis:6379/0
       - CELERY_BROKER_URL=redis://redis:6379/0
       - CELERY_RESULT_BACKEND=redis://redis:6379/1
+      - CACHE_URL=redis://redis:6379/2
+      # Kimai time tracking (start it with: docker compose --profile kimai up).
+      # The timer works without Kimai until KIMAI_API_TOKEN is set in .env.
+      - KIMAI_URL=${KIMAI_URL:-http://kimai:8001}
+      - KIMAI_ALLOW_HTTP=${KIMAI_ALLOW_HTTP:-true}
     depends_on:
       db:
         condition: service_healthy
       redis:
         condition: service_healthy
 
+  # Runs periodic Celery tasks (CELERY_BEAT_SCHEDULE), e.g. the Notion sync
+  # every NOTION_SYNC_INTERVAL_MINUTES when NOTION_API_TOKEN is set.
+  celery-beat:
+    build: .
+    container_name: flobrain_backend_celery_beat
+    restart: always
+    command: celery -A flobrain beat --loglevel=info --schedule /tmp/celerybeat-schedule
+    volumes:
+      - .:/app
+    env_file:
+      - .env
+    environment:
+      - DB_NAME=flobrain_db
+      - DB_USER=flo_user
+      - DB_PASS=flo_password
+      - DB_HOST=db
+      - DB_PORT=5432
+      - REDIS_URL=redis://redis:6379/0
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/1
+      - CACHE_URL=redis://redis:6379/2
+      # Kimai time tracking (start it with: docker compose --profile kimai up).
+      # The timer works without Kimai until KIMAI_API_TOKEN is set in .env.
+      - KIMAI_URL=${KIMAI_URL:-http://kimai:8001}
+      - KIMAI_ALLOW_HTTP=${KIMAI_ALLOW_HTTP:-true}
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  # Kimai: the open-source time-tracking engine behind the Flo-Timer
+  # (https://www.kimai.org/documentation/docker.html). Members never use
+  # Kimai's UI; FloBrain talks to it over the private Docker network.
+  # Optional: docker compose --profile kimai up -d
+  kimai-db:
+    image: mysql:8.4
+    container_name: flobrain_kimai_db
+    profiles: ["kimai"]
+    restart: always
+    environment:
+      - MYSQL_DATABASE=kimai
+      - MYSQL_USER=kimai
+      - MYSQL_PASSWORD=${KIMAI_DB_PASSWORD:-change-me-kimai-db}
+      - MYSQL_ROOT_PASSWORD=${KIMAI_DB_ROOT_PASSWORD:-change-me-kimai-root}
+    volumes:
+      - kimai_mysql:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  kimai:
+    image: kimai/kimai2:stable
+    container_name: flobrain_kimai
+    profiles: ["kimai"]
+    restart: always
+    environment:
+      - DATABASE_URL=mysql://kimai:${KIMAI_DB_PASSWORD:-change-me-kimai-db}@kimai-db:3306/kimai?charset=utf8mb4&serverVersion=8.4.0
+      - APP_SECRET=${KIMAI_APP_SECRET:-change-me-to-a-long-random-string}
+      - TRUSTED_HOSTS=^(localhost|127\.0\.0\.1|kimai)$$
+      - ADMINMAIL=${KIMAI_ADMINMAIL:-admin@flobrain.local}
+      - ADMINPASS=${KIMAI_ADMINPASS:-change-me-kimai-admin}
+    volumes:
+      - kimai_data:/opt/kimai/var/data
+    # Only reachable from this machine (admin UI for creating the API token).
+    ports:
+      - "127.0.0.1:8001:8001"
+    depends_on:
+      kimai-db:
+        condition: service_healthy
+
 volumes:
   postgres_data:
   mongo_data:
+  kimai_mysql:
+  kimai_data:

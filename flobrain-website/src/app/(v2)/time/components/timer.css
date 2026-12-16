@@ -1,0 +1,1427 @@
+/*
+ * Timer screens (Flo-Timer). Values estimated from the Timer Figma screenshots
+ * (frame 1290x700 shown at ~0.74 scale); re-check against Dev Mode when available.
+ * Scoped tokens follow the TaskViews.css convention.
+ */
+
+.fb-v2-timer-page {
+  --fb-v2-timer-surface: var(--fb-v2-surface);
+  --fb-v2-timer-card: #3d3d3d;
+  --fb-v2-timer-card-head: #484545;
+  --fb-v2-timer-cell: #3d3d3d;
+  --fb-v2-timer-cell-border: #5a5a5a;
+  --fb-v2-timer-row: #484545;
+  --fb-v2-timer-input: #3d3d3d;
+  --fb-v2-timer-input-border: #5a5a5a;
+  --fb-v2-timer-btn: #3d3d3d;
+  --fb-v2-timer-text: var(--fb-v2-text);
+  --fb-v2-timer-text-dim: #5e5e5e;
+  --fb-v2-timer-text-note: #a5a5a5;
+  --fb-v2-timer-accent: #0a4df7;
+  --fb-v2-timer-on-accent: var(--fb-v2-on-accent);
+  --fb-v2-timer-error: #ef4444;
+  --fb-v2-timer-stop: #e5322d;
+  --fb-v2-timer-warn: #f5a623;
+  --fb-v2-timer-overlay: rgba(20, 20, 20, 0.6);
+  --fb-v2-timer-popover: #3a3a3a;
+  --fb-v2-timer-popover-hover: #5a5a5a;
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  background: var(--fb-v2-timer-surface);
+  color: var(--fb-v2-timer-text);
+  font-family: Inter, system-ui, -apple-system, sans-serif;
+  color-scheme: dark;
+}
+
+.light .fb-v2-timer-page {
+  --fb-v2-timer-surface: #ececec;
+  --fb-v2-timer-card: #f5f4f2;
+  --fb-v2-timer-card-head: #e8e7e5;
+  --fb-v2-timer-cell: #ffffff;
+  --fb-v2-timer-cell-border: #b8b7b4;
+  --fb-v2-timer-row: #ebeae7;
+  --fb-v2-timer-input: #ffffff;
+  --fb-v2-timer-input-border: #b8b7b4;
+  --fb-v2-timer-btn: #ebeae7;
+  --fb-v2-timer-text: #1f1e1c;
+  --fb-v2-timer-text-dim: #a3a29f;
+  --fb-v2-timer-text-note: #a3a29f;
+  --fb-v2-timer-accent: #2563eb;
+  --fb-v2-timer-overlay: rgba(255, 255, 255, 0.6);
+  --fb-v2-timer-popover: #ffffff;
+  --fb-v2-timer-popover-hover: #e0dfdc;
+  color-scheme: light;
+}
+
+/* "Flo- Timer" tab and the sub-tab-row pill */
+.fb-v2-timer-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 1.5rem;
+  padding: 0.3rem 1.2rem 0.3rem 1.2rem;
+  background: var(--fb-v2-timer-accent);
+  color: var(--fb-v2-timer-on-accent);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  border-radius: 0.125rem;
+}
+
+/* Task input + view toggle + controls */
+.fb-v2-timer-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+  flex-wrap: wrap;
+}
+.fb-v2-timer-input {
+  flex: 1 1 14rem;
+  min-width: 0;
+  height: 1.75rem;
+  padding: 0 0.6rem;
+  background: var(--fb-v2-timer-input);
+  border: 1px solid var(--fb-v2-timer-input-border);
+  border-radius: 0.125rem;
+  color: var(--fb-v2-timer-text);
+  font-size: 0.6875rem;
+}
+.fb-v2-timer-input::placeholder {
+  color: var(--fb-v2-timer-text-dim);
+}
+.fb-v2-timer-input:focus-visible,
+.fb-v2-timer-action:focus-visible,
+.fb-v2-timer-subtab:focus-visible,
+.fb-v2-timer-cell:focus-visible {
+  outline: 2px solid var(--fb-v2-timer-accent);
+  outline-offset: 1px;
+}
+.fb-v2-timer-toggle {
+  display: inline-flex;
+  gap: 0.4rem;
+}
+.fb-v2-timer-action {
+  display: inline-flex;
+  align-items: center;
+  height: 1.5rem;
+  padding: 0 0.65rem;
+  background: var(--fb-v2-timer-btn);
+  border: 1px solid var(--fb-v2-timer-cell-border);
+  border-radius: 0.125rem;
+  color: var(--fb-v2-timer-text);
+  font-size: 0.5625rem;
+  font-weight: 600;
+}
+.fb-v2-timer-action[aria-current="page"],
+.fb-v2-timer-action-accent {
+  background: var(--fb-v2-timer-accent);
+  border-color: var(--fb-v2-timer-accent);
+  color: var(--fb-v2-timer-on-accent);
+}
+.fb-v2-timer-action:disabled {
+  cursor: not-allowed;
+  opacity: 0.85;
+}
+.fb-v2-timer-ctl {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.7rem;
+  height: 1.7rem;
+  padding: 0;
+  background: var(--fb-v2-timer-btn);
+  border: 1px solid var(--fb-v2-timer-cell-border);
+  border-radius: 0.125rem;
+  color: var(--fb-v2-timer-text);
+}
+.fb-v2-timer-ctl.fb-v2-timer-action-accent {
+  background: var(--fb-v2-timer-accent);
+  border-color: var(--fb-v2-timer-accent);
+  color: var(--fb-v2-timer-on-accent);
+}
+.fb-v2-timer-clock {
+  font-size: 1.1625rem; /* Figma: ~83px wide "00:00:10" */
+  font-variant-numeric: tabular-nums;
+}
+
+/* Projects / Goals / History */
+.fb-v2-timer-subtabs {
+  display: flex;
+  gap: 0.4rem;
+}
+.fb-v2-timer-subtabs {
+  gap: 0.625rem;
+  margin-top: -0.2rem;
+}
+.fb-v2-timer-subtab {
+  /* Figma: three equal ~102x33px tabs. */
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 6.4rem;
+  height: 2.05rem;
+  padding: 0 1.1rem;
+  background: var(--fb-v2-timer-btn);
+  border: 1px solid var(--fb-v2-timer-cell-border);
+  border-radius: 0.125rem;
+  color: var(--fb-v2-timer-text);
+  font-size: 0.5625rem;
+  font-weight: 600;
+}
+
+/* Monthly calendar card */
+.fb-v2-timer-card {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  background: var(--fb-v2-timer-card);
+  border: 1px solid var(--fb-v2-timer-cell-border);
+  border-radius: 0.125rem;
+}
+.fb-v2-timer-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.65rem 0.75rem;
+  background: var(--fb-v2-timer-card-head);
+  border-bottom: 1px solid var(--fb-v2-timer-cell-border);
+  font-size: 0.5625rem;
+  font-weight: 600;
+}
+
+.fb-v2-timer-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0.25rem;
+  padding: 0 0.75rem;
+}
+.fb-v2-timer-weekdays {
+  padding-top: 1rem;
+  padding-bottom: 0.55rem;
+  font-size: 0.5rem;
+  font-weight: 700;
+  text-align: center;
+  text-transform: uppercase;
+}
+.fb-v2-timer-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.1rem;
+  min-height: 3.4rem;
+  padding: 0.2rem;
+  background: var(--fb-v2-timer-cell);
+  border: 1px solid var(--fb-v2-timer-cell-border);
+  border-radius: 0.1875rem;
+  color: var(--fb-v2-timer-text);
+  font-size: 0.5625rem;
+  line-height: 1.2;
+}
+.fb-v2-timer-cell[data-muted="true"] {
+  color: var(--fb-v2-timer-text-dim);
+  cursor: default;
+}
+.fb-v2-timer-cell[aria-pressed="true"] {
+  background: var(--fb-v2-timer-accent);
+  border-color: var(--fb-v2-timer-accent);
+  color: var(--fb-v2-timer-on-accent);
+  font-weight: 600;
+}
+.fb-v2-timer-cell:not([data-muted="true"]):not([aria-pressed="true"]):hover {
+  border-color: var(--fb-v2-timer-accent);
+}
+.fb-v2-timer-cell-total {
+  font-size: 0.5rem;
+  font-weight: 600;
+}
+.fb-v2-timer-skeleton {
+  animation: fb-v2-timer-pulse 1.4s ease-in-out infinite;
+}
+@keyframes fb-v2-timer-pulse {
+  50% {
+    opacity: 0.55;
+  }
+}
+
+/* Selected date summary + entry rows */
+.fb-v2-timer-selected {
+  display: flex;
+  justify-content: space-between;
+  padding: 0.9rem 0.75rem 0.5rem;
+  font-size: 0.5625rem;
+  font-weight: 700;
+}
+.fb-v2-timer-entries {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0 0.75rem 0.75rem;
+}
+.fb-v2-timer-entry {
+  display: grid;
+  grid-template-columns: minmax(8rem, 1fr) minmax(0, 3fr);
+  gap: 0.75rem;
+  padding: 0.55rem 0.5rem;
+  background: var(--fb-v2-timer-row);
+  border-radius: 0.125rem;
+  font-size: 0.5rem;
+  font-weight: 600;
+}
+.fb-v2-timer-entry span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fb-v2-timer-empty,
+.fb-v2-timer-error {
+  padding: 0.75rem;
+  font-size: 0.625rem;
+  text-align: center;
+}
+.fb-v2-timer-error {
+  color: var(--fb-v2-timer-error);
+}
+
+/* Weekly view */
+.fb-v2-timer-aside {
+  margin-left: auto;
+  align-self: center;
+  font-size: 0.5625rem;
+  font-weight: 700;
+}
+.fb-v2-timer-week {
+  /* Figma weekly view: 52.5px hour rows, 43px header, 72px time column. */
+  --fb-v2-timer-hour: 3.28rem;
+  display: grid;
+  grid-template-columns: 4.5rem repeat(7, minmax(0, 1fr));
+  margin: 0.95rem 0.75rem 0.75rem;
+  background: var(--fb-v2-timer-card);
+  border: 1px solid var(--fb-v2-timer-cell-border);
+  border-radius: 0.125rem;
+  overflow-x: auto;
+}
+.fb-v2-timer-week-corner,
+.fb-v2-timer-week-dayhead {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 2.7rem;
+  background: var(--fb-v2-timer-card-head);
+  border-bottom: 1px solid var(--fb-v2-timer-cell-border);
+  font-size: 0.5rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+.fb-v2-timer-week-dayhead[data-today="true"] {
+  background: var(--fb-v2-timer-accent);
+  color: var(--fb-v2-timer-on-accent);
+}
+.fb-v2-timer-week-hours {
+  display: flex;
+  flex-direction: column;
+}
+.fb-v2-timer-week-hour {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: var(--fb-v2-timer-hour);
+  color: var(--fb-v2-timer-text-dim);
+  font-size: 0.5rem;
+}
+.fb-v2-timer-week-col {
+  position: relative;
+  height: calc(var(--fb-v2-timer-hour) * 10);
+  border-left: 1px solid var(--fb-v2-timer-cell-border);
+  background-image: linear-gradient(
+    to bottom,
+    var(--fb-v2-timer-cell-border) 1px,
+    transparent 1px
+  );
+  background-size: 100% var(--fb-v2-timer-hour);
+  overflow: hidden;
+  container-type: inline-size;
+}
+.fb-v2-timer-week-event {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.05rem;
+  padding: 0.1rem 0.35rem;
+  overflow: hidden;
+  background: var(--fb-v2-timer-accent);
+  color: var(--fb-v2-timer-on-accent);
+  -webkit-text-fill-color: currentColor;
+  border-radius: 0.125rem;
+  font-size: 0.625rem;
+  line-height: 1.2;
+  z-index: 1;
+}
+/* Name and time always inherit the block's white text. */
+.fb-v2-timer-week-event > * {
+  display: block;
+  min-width: 0;
+  color: inherit;
+  opacity: 1;
+  visibility: visible;
+}
+.fb-v2-timer-week-event[data-inline="true"] {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.35rem;
+  white-space: nowrap;
+}
+.fb-v2-timer-week-event strong {
+  font-weight: 700;
+}
+.fb-v2-timer-week-event span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Short (30 min) blocks go two-line when a column is too narrow for one line. */
+@container (max-width: 9.5rem) {
+  .fb-v2-timer-week-event[data-inline="true"] {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 0;
+    padding-block: 0;
+    font-size: 0.5625rem;
+    line-height: 1.05;
+  }
+}
+.fb-v2-timer-week-total {
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-end;
+  /* Figma: the day totals sit at the foot of the 17:00 row, with empty space under the grid. */
+  height: 5.3rem;
+  margin-top: -1.8rem;
+  padding: 0.55rem 0.4rem 0 0;
+  border-left: 1px solid var(--fb-v2-timer-cell-border);
+  font-size: 0.4375rem;
+  font-weight: 700;
+}
+.fb-v2-timer-week-foot {
+  height: 5.3rem;
+  margin-top: -1.8rem;
+}
+
+/* Scrolling region under the sub-tabs (Figma: fixed-height panel, rail on the right) */
+.fb-v2-timer-scroll {
+  flex: none;
+  height: 36rem;
+  max-height: 70dvh;
+  gap: 0.6rem;
+}
+.fb-v2-timer-viewport {
+  flex: 1;
+}
+
+/* Sub-tabs as links, state badges, task picker */
+a.fb-v2-timer-subtab {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+.fb-v2-timer-subtab[aria-current="page"] {
+  background: var(--fb-v2-timer-accent);
+  border-color: var(--fb-v2-timer-accent);
+  color: var(--fb-v2-timer-on-accent);
+}
+.fb-v2-timer-subtabs {
+  align-items: center;
+  flex-wrap: wrap;
+}
+.fb-v2-timer-pill {
+  margin-left: auto;
+  gap: 0.6rem;
+  padding: 0.25rem 0.7rem;
+}
+.fb-v2-timer-paused {
+  /* Figma: ~210x31px outlined amber pill, flush right on the sub-tab row. */
+  display: inline-flex;
+  align-items: center;
+  align-self: center;
+  height: 1.94rem;
+  margin-left: auto;
+  padding: 0 1rem;
+  border: 1px solid var(--fb-v2-timer-warn);
+  border-radius: 999px;
+  color: var(--fb-v2-timer-warn);
+  font-size: 0.74rem;
+  font-weight: 500;
+}
+.fb-v2-timer-ctl:disabled {
+  cursor: not-allowed;
+}
+.fb-v2-timer-ctl[data-dim="true"] {
+  opacity: 0.55;
+}
+.fb-v2-timer-ctl[data-paused="true"] {
+  border-color: #ff8d28; /* Figma pause glyph/border */
+  color: #ff8d28;
+}
+/* Figma: the stop button stays dark; only its square is red. */
+.fb-v2-timer-ctl[data-stop="true"] {
+  color: #ff383c;
+}
+.fb-v2-timer-inputwrap {
+  position: relative;
+  /* Figma: ~800px input, shrinks on narrower panels; the view toggle is pushed to the right. */
+  flex: 0 1 50rem;
+  min-width: 8rem;
+  display: flex;
+}
+.fb-v2-timer-inputwrap .fb-v2-timer-input {
+  height: 2.1875rem;
+}
+.fb-v2-timer-bar .fb-v2-timer-toggle {
+  margin-left: auto;
+  gap: 0.5rem;
+}
+.fb-v2-timer-bar .fb-v2-timer-toggle .fb-v2-timer-action {
+  justify-content: center;
+  height: 2rem;
+  min-width: 4.3rem;
+}
+.fb-v2-timer-bar .fb-v2-timer-toggle .fb-v2-timer-action:last-child {
+  min-width: 4.8rem;
+}
+.fb-v2-timer-bar .fb-v2-timer-ctl {
+  width: 2.625rem;
+  height: 2.1875rem;
+}
+.fb-v2-timer-inputwrap .fb-v2-timer-input {
+  flex: 1;
+  text-transform: uppercase;
+}
+.fb-v2-timer-inputwrap .fb-v2-timer-input::placeholder {
+  text-transform: none;
+}
+.fb-v2-timer-picker {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 30;
+  width: min(100%, 20rem);
+  margin-top: 0.15rem;
+  background: var(--fb-v2-timer-popover);
+  border: 1px solid var(--fb-v2-timer-cell-border);
+  border-radius: 0.25rem;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  font-size: 0.75rem;
+}
+.fb-v2-timer-picker-head {
+  padding: 0.6rem 0.75rem 0.4rem;
+  color: var(--fb-v2-timer-text-dim);
+  font-size: 0.5625rem;
+  font-weight: 700;
+}
+.fb-v2-timer-picker-row,
+.fb-v2-timer-picker-manual {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.6rem 0.75rem;
+  background: transparent;
+  border: 0;
+  color: var(--fb-v2-timer-text);
+  font-size: 0.75rem;
+  text-align: left;
+}
+.fb-v2-timer-picker-row:hover,
+.fb-v2-timer-picker-manual:hover,
+.fb-v2-timer-picker-row[aria-selected="true"] {
+  background: var(--fb-v2-timer-popover-hover);
+}
+.fb-v2-timer-picker-manual {
+  justify-content: flex-start;
+  border-top: 1px solid var(--fb-v2-timer-cell-border);
+  color: var(--fb-v2-timer-text);
+}
+.fb-v2-timer-picker-manual::first-letter {
+  color: var(--fb-v2-timer-accent);
+}
+.fb-v2-timer-picker-empty {
+  padding: 2.3rem 1rem 2.1rem;
+  text-align: center;
+}
+.fb-v2-timer-picker-empty p:last-child {
+  max-width: 12.5rem;
+  margin-right: auto;
+  margin-left: auto;
+  margin-top: 0.35rem;
+  color: var(--fb-v2-timer-text-dim);
+  font-size: 0.5625rem;
+}
+.fb-v2-timer-badge {
+  padding: 0.1rem 0.5rem;
+  border: 1px solid var(--fb-v2-timer-cell-border);
+  border-radius: 0.125rem;
+  font-size: 0.5625rem;
+  font-weight: 600;
+}
+p.fb-v2-timer-error {
+  padding: 0;
+  text-align: left;
+}
+
+/* Modals (dim the timer panel, centred dialog) */
+.fb-v2-timer-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: var(--fb-v2-timer-overlay);
+}
+.fb-v2-timer-modal {
+  width: min(100%, 20rem);
+  max-height: 100%;
+  overflow-y: auto;
+  padding: 0.9rem;
+  background: var(--fb-v2-timer-popover);
+  border: 1px solid var(--fb-v2-timer-cell-border);
+  border-radius: 0.25rem;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  font-size: 0.5625rem;
+}
+.fb-v2-timer-modal-title {
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+.fb-v2-timer-modal-sub {
+  margin: 0.15rem 0 0.6rem;
+  color: var(--fb-v2-timer-text-dim);
+  font-size: 0.5rem;
+}
+.fb-v2-timer-field {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.2rem;
+  margin-bottom: 0.55rem;
+  font-size: 0.4375rem;
+  font-weight: 600;
+}
+.fb-v2-timer-field input,
+.fb-v2-timer-field select,
+.fb-v2-timer-field textarea {
+  width: 100%;
+  padding: 0.4rem 0.5rem;
+  background: var(--fb-v2-timer-input);
+  border: 1px solid var(--fb-v2-timer-input-border);
+  border-radius: 0.125rem;
+  color: var(--fb-v2-timer-text);
+  font-size: 0.5625rem;
+  font-weight: 400;
+}
+.fb-v2-timer-field input:focus-visible,
+.fb-v2-timer-field select:focus-visible,
+.fb-v2-timer-field textarea:focus-visible {
+  outline: 2px solid var(--fb-v2-timer-accent);
+  outline-offset: 1px;
+}
+.fb-v2-timer-field-row {
+  display: flex;
+  gap: 0.6rem;
+}
+.fb-v2-timer-duration {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 0.55rem;
+  font-size: 0.4375rem;
+}
+.fb-v2-timer-duration span:last-child {
+  color: var(--fb-v2-timer-accent);
+  font-weight: 700;
+}
+.fb-v2-timer-hint {
+  margin-bottom: 0.6rem;
+  color: var(--fb-v2-timer-text-dim);
+  font-size: 0.4375rem;
+}
+.fb-v2-timer-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+.fb-v2-timer-modal-actions-wide .fb-v2-timer-action {
+  flex: 1;
+  justify-content: center;
+}
+.fb-v2-timer-saved {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+  margin-bottom: 0.7rem;
+  text-align: center;
+}
+.fb-v2-timer-saved h2 {
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+.fb-v2-timer-saved p {
+  color: var(--fb-v2-timer-text-dim);
+  font-size: 0.4375rem;
+}
+.fb-v2-timer-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.6rem;
+  height: 1.6rem;
+  background: #2fb344;
+  border-radius: 999px;
+  color: var(--fb-v2-timer-on-accent);
+}
+.fb-v2-timer-summary {
+  margin-bottom: 0.7rem;
+  padding: 0.5rem;
+  background: var(--fb-v2-timer-row);
+  border-radius: 0.1875rem;
+}
+.fb-v2-timer-summary div {
+  display: flex;
+  justify-content: space-between;
+  padding: 0.12rem 0;
+  font-size: 0.4375rem;
+}
+.fb-v2-timer-summary dt {
+  color: var(--fb-v2-timer-text-dim);
+}
+.fb-v2-timer-summary dd {
+  font-weight: 600;
+}
+
+/* Stat cards + tables (Projects / Goals / History) */
+.fb-v2-timer-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.5rem;
+  padding: 0.75rem;
+}
+.fb-v2-timer-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.5rem 0.6rem;
+  background: var(--fb-v2-timer-card-head);
+  border: 1px solid var(--fb-v2-timer-cell-border);
+  border-radius: 0.125rem;
+}
+.fb-v2-timer-stat span {
+  font-size: 0.4375rem;
+  font-weight: 600;
+}
+.fb-v2-timer-stat strong {
+  min-height: 1.1rem;
+  font-size: 0.9375rem;
+  font-weight: 700;
+}
+.fb-v2-timer-goalhead {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+.fb-v2-timer-goalhead .fb-v2-timer-action {
+  gap: 0.2rem;
+}
+/* Goals list */
+.fb-v2-timer-goals {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin: 0 0.75rem 0.75rem;
+  padding: 0;
+  list-style: none;
+}
+.fb-v2-timer-goal {
+  padding: 0.5rem 0.6rem 0.35rem;
+  background: var(--fb-v2-timer-card-head);
+  border: 1px solid var(--fb-v2-timer-cell-border);
+  border-radius: 0.125rem;
+}
+.fb-v2-timer-goal-top {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.fb-v2-timer-goal-top > div {
+  display: flex;
+  flex-direction: column;
+}
+.fb-v2-timer-goal-side {
+  align-items: flex-end;
+  text-align: right;
+}
+.fb-v2-timer-goal-title {
+  font-size: 0.5625rem;
+  font-weight: 700;
+}
+.fb-v2-timer-goal-top small {
+  margin-bottom: 0.2rem;
+  color: var(--fb-v2-timer-text-dim);
+  font-size: 0.375rem;
+}
+.fb-v2-timer-goal-side .fb-v2-timer-badge {
+  margin-bottom: 0.2rem;
+  font-size: 0.375rem;
+}
+.fb-v2-timer-goal-label {
+  font-size: 0.375rem;
+  font-weight: 600;
+}
+.fb-v2-timer-goal-value {
+  font-size: 0.6875rem;
+  font-weight: 700;
+}
+.fb-v2-timer-goal-bar {
+  height: 0.1875rem;
+  margin: 0.3rem 0 0.2rem;
+  background: var(--fb-v2-timer-cell-border);
+  border-radius: 999px;
+  overflow: hidden;
+}
+.fb-v2-timer-goal-bar span {
+  display: block;
+  height: 100%;
+  background: var(--fb-v2-timer-accent);
+}
+.fb-v2-timer-goal-foot {
+  display: flex;
+  justify-content: space-between;
+  color: var(--fb-v2-timer-text-dim);
+  font-size: 0.375rem;
+}
+.fb-v2-timer-table {
+  margin: 0 0.75rem 0.75rem;
+  font-size: 0.5rem;
+}
+.fb-v2-timer-table-head,
+.fb-v2-timer-table-row {
+  display: grid;
+  grid-template-columns: 2fr 2fr 1fr 1fr 1fr;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.6rem;
+}
+.fb-v2-timer-table-days .fb-v2-timer-table-head,
+.fb-v2-timer-table-days .fb-v2-timer-table-row {
+  grid-template-columns: 1.2fr 1.6fr 2.4fr 0.8fr 0.8fr 0.8fr;
+}
+.fb-v2-timer-table-projects .fb-v2-timer-table-head,
+.fb-v2-timer-table-projects .fb-v2-timer-table-row {
+  grid-template-columns: 2.4fr 1.2fr 1fr 1fr 1.4fr;
+}
+.fb-v2-timer-table-head {
+  background: var(--fb-v2-timer-card-head);
+  font-size: 0.4375rem;
+  font-weight: 700;
+}
+.fb-v2-timer-table-row {
+  border-bottom: 1px solid var(--fb-v2-timer-cell-border);
+}
+.fb-v2-timer-table-row small {
+  display: block;
+  color: var(--fb-v2-timer-text-dim);
+  font-size: 0.4375rem;
+}
+.fb-v2-timer-table-projects .fb-v2-timer-table-row small {
+  color: var(--fb-v2-timer-text-note);
+}
+.fb-v2-timer-table-row > span:last-child,
+.fb-v2-timer-table-head > span:last-child {
+  text-align: right;
+}
+.fb-v2-timer-table-projects .fb-v2-timer-table-row > span:last-child,
+.fb-v2-timer-table-projects .fb-v2-timer-table-head > span:last-child {
+  text-align: left;
+}
+
+/*
+ * Projects Overview and Goals Overview panel sizes, measured from the Figma "timer projet view" frame at 1536x864
+ * (header 43px, stat cards 62px, table head 30px, rows 52px, goal cards 108px). Scoped to the
+ * `fb-v2-timer-overview` class so Monthly and History keep their own sizes.
+ */
+.fb-v2-timer-overview .fb-v2-timer-card-head {
+  padding: 0.75rem 1rem;
+  font-size: 0.78rem;
+}
+.fb-v2-timer-overview .fb-v2-timer-stats {
+  gap: 0.625rem;
+  padding: 1.05rem 1rem 0.8rem;
+}
+.fb-v2-timer-overview .fb-v2-timer-stat {
+  gap: 0.25rem;
+  padding: 0.55rem 0.9rem;
+}
+.fb-v2-timer-overview .fb-v2-timer-stat span {
+  font-size: 0.61rem;
+}
+.fb-v2-timer-overview .fb-v2-timer-stat strong {
+  min-height: 0;
+  font-size: 1.25rem;
+  line-height: 1.2;
+}
+.fb-v2-timer-projects .fb-v2-timer-table {
+  margin: 0 1rem 1rem;
+  font-size: 0.78rem;
+}
+.fb-v2-timer-projects .fb-v2-timer-table-head {
+  padding: 0.5rem 0.7rem;
+  font-size: 0.6rem;
+}
+.fb-v2-timer-projects .fb-v2-timer-table-row {
+  padding: 0.55rem 0.7rem;
+}
+.fb-v2-timer-projects .fb-v2-timer-table-row small {
+  font-size: 0.625rem;
+}
+.fb-v2-timer-overview .fb-v2-timer-badge {
+  padding: 0.22rem 0.55rem;
+  font-size: 0.61rem;
+}
+
+/* Goals Overview: header button, goal cards (Figma "timer goals" frame, same 1536x864 measurements) */
+.fb-v2-timer-goals-panel .fb-v2-timer-card-head {
+  padding: 0.5rem 1rem;
+}
+.fb-v2-timer-goals-panel .fb-v2-timer-goalhead {
+  gap: 0.75rem;
+}
+.fb-v2-timer-goals-panel .fb-v2-timer-goalhead .fb-v2-timer-action {
+  gap: 0.3rem;
+  height: 1.625rem;
+  padding: 0 0.8rem;
+  font-size: 0.625rem;
+}
+.fb-v2-timer-goals-panel .fb-v2-timer-goalhead svg {
+  width: 0.75rem;
+  height: 0.75rem;
+}
+.fb-v2-timer-goals-panel .fb-v2-timer-goals {
+  gap: 0.55rem;
+  margin: 0 1rem 1rem;
+}
+.fb-v2-timer-goals-panel .fb-v2-timer-goal {
+  padding: 0.4rem 0.9rem 0.35rem;
+  line-height: 1.2;
+}
+.fb-v2-timer-goals-panel .fb-v2-timer-goal-title {
+  font-size: 0.78rem;
+}
+.fb-v2-timer-goals-panel .fb-v2-timer-goal-top small {
+  margin-bottom: 0;
+  font-size: 0.625rem;
+  color: var(--fb-v2-timer-text-note);
+}
+.fb-v2-timer-goals-panel .fb-v2-timer-goal-label {
+  font-size: 0.625rem;
+}
+.fb-v2-timer-goals-panel .fb-v2-timer-goal-value {
+  font-size: 1.0625rem;
+}
+.fb-v2-timer-goals-panel .fb-v2-timer-goal-side {
+  padding-top: 0.2rem;
+}
+.fb-v2-timer-goals-panel .fb-v2-timer-goal-side .fb-v2-timer-badge {
+  margin-bottom: 0.3rem;
+  font-size: 0.61rem;
+}
+.fb-v2-timer-goals-panel .fb-v2-timer-goal-side .fb-v2-timer-goal-value {
+  font-size: 0.96rem;
+}
+.fb-v2-timer-goals-panel .fb-v2-timer-goal-bar {
+  height: 0.3125rem;
+  margin: 0.9rem 0 0.2rem;
+}
+.fb-v2-timer-goals-panel .fb-v2-timer-goal-foot {
+  font-size: 0.625rem;
+}
+
+/* History: range menu, timeline, summary and bars */
+.fb-v2-timer-history {
+  position: relative;
+  min-height: 100%;
+}
+.fb-v2-timer-range {
+  position: absolute;
+  top: 0.25rem;
+  left: 7.5rem;
+  z-index: 20;
+  width: 13.6rem;
+  min-width: 7.5rem;
+  background: var(--fb-v2-timer-popover);
+  border: 1px solid var(--fb-v2-timer-cell-border);
+  border-radius: 0.1875rem;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+.fb-v2-timer-range-item {
+  display: block;
+  width: 100%;
+  padding: 0.65rem 0.75rem;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--fb-v2-timer-cell-border);
+  color: var(--fb-v2-timer-text);
+  font-size: 0.6875rem;
+  text-align: left;
+}
+.fb-v2-timer-range-item:hover,
+.fb-v2-timer-range-item[data-active="true"] {
+  background: var(--fb-v2-timer-popover-hover);
+}
+.fb-v2-timer-rangepicker {
+  width: 13.7rem;
+  padding: 0.65rem 0.75rem;
+  font-size: 0.6rem;
+}
+.fb-v2-timer-rangefields {
+  display: flex;
+  gap: 0.35rem;
+  margin-bottom: 0.4rem;
+}
+.fb-v2-timer-rangefields span {
+  flex: 1;
+  padding: 0.35rem 0.5rem;
+  background: var(--fb-v2-timer-input);
+  border: 1px solid var(--fb-v2-timer-input-border);
+  border-radius: 0.125rem;
+  font-size: 0.55rem;
+}
+.fb-v2-timer-rangemonth {
+  margin-bottom: 0.3rem;
+  text-align: center;
+  font-weight: 700;
+}
+.fb-v2-timer-rangegrid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+  margin-bottom: 0.4rem;
+  text-align: center;
+}
+.fb-v2-timer-rangehead {
+  color: var(--fb-v2-timer-text-dim);
+  font-size: 0.5rem;
+}
+.fb-v2-timer-rangeday {
+  padding: 0.2rem 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0.125rem;
+  color: var(--fb-v2-timer-text);
+  font-size: 0.55rem;
+}
+.fb-v2-timer-rangeday[data-in="true"] {
+  background: var(--fb-v2-timer-accent);
+  color: var(--fb-v2-timer-on-accent);
+}
+.fb-v2-timer-timeline {
+  margin: 0.75rem;
+  background: var(--fb-v2-timer-card);
+  border: 1px solid var(--fb-v2-timer-cell-border);
+  border-radius: 0.125rem;
+}
+.fb-v2-timer-timeline-head {
+  display: grid;
+  grid-template-columns: 4.5rem 1fr;
+  align-items: center;
+  height: 2.7rem;
+  background: var(--fb-v2-timer-card-head);
+  border-bottom: 1px solid var(--fb-v2-timer-cell-border);
+  font-size: 0.5625rem;
+  font-weight: 700;
+  text-align: center;
+}
+.fb-v2-timer-timeline-body {
+  display: grid;
+  grid-template-columns: 4.5rem 1fr;
+}
+.fb-v2-timer-timeline-hours {
+  display: flex;
+  flex-direction: column;
+}
+.fb-v2-timer-timeline-hours .fb-v2-timer-week-hour {
+  height: 3.06rem;
+}
+.fb-v2-timer-timeline-col {
+  position: relative;
+  height: calc(3.06rem * 12);
+  border-left: 1px solid var(--fb-v2-timer-cell-border);
+  background-image: linear-gradient(
+    to bottom,
+    var(--fb-v2-timer-cell-border) 1px,
+    transparent 1px
+  );
+  background-size: 100% 3.06rem;
+  overflow: hidden;
+}
+.fb-v2-timer-timeline-event {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.6rem;
+  padding-right: 0.5rem;
+  overflow: hidden;
+  background: var(--fb-v2-timer-accent);
+  color: var(--fb-v2-timer-on-accent);
+  font-size: 0.4375rem;
+}
+.fb-v2-timer-histtop {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.9rem 0.75rem;
+}
+.fb-v2-timer-histsummary {
+  font-size: 0.5625rem;
+  font-weight: 700;
+}
+.fb-v2-timer-histtotal {
+  font-size: 0.8125rem;
+}
+.fb-v2-timer-bars {
+  display: flex;
+  flex: 1;
+  max-width: 22rem;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin-top: 0.5rem;
+  font-size: 0.4375rem;
+}
+.fb-v2-timer-bar-row {
+  display: grid;
+  grid-template-columns: 5rem 1fr 3rem;
+  align-items: center;
+  gap: 0.6rem;
+}
+.fb-v2-timer-bar-row > span:last-child {
+  text-align: right;
+  font-weight: 700;
+}
+.fb-v2-timer-bar-track {
+  height: 0.2rem;
+  background: var(--fb-v2-timer-cell-border);
+  border-radius: 999px;
+}
+.fb-v2-timer-bar-fill {
+  display: block;
+  height: 100%;
+  background: var(--fb-v2-timer-accent);
+  border-radius: 999px;
+}
+
+.fb-v2-timer-cell[data-loading="true"] {
+  animation: fb-v2-timer-pulse 1.4s ease-in-out infinite;
+}
+
+/* Projects Overview: the Figma panel stretches to the bottom of the scroll area. */
+.fb-v2-design-scroll-content:has(> .fb-v2-timer-card-fill) {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+/* Add Goal modal: sub line and date field (Figma) */
+.fb-v2-timer-modal-sub-light {
+  color: var(--fb-v2-timer-text);
+}
+.fb-v2-timer-datefield {
+  position: relative;
+  display: block;
+}
+.fb-v2-timer-datefield > svg {
+  position: absolute;
+  top: 50%;
+  right: 0.5rem;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.fb-v2-timer-datefield input::-webkit-calendar-picker-indicator {
+  opacity: 0;
+  cursor: pointer;
+}
+
+/*
+ * Add Goal dialog sizes, measured from the Figma "new timer add goals" frame at 1536x864
+ * (dialog 499px wide, inputs 32px, field pitch 56px). Scoped so Log Time and "Entry saved" keep their own sizes.
+ */
+.fb-v2-timer-modal-goal {
+  width: min(100%, 31.2rem);
+  padding: 0.75rem;
+  background: var(--fb-v2-timer-surface);
+  border-radius: 0.4rem;
+  line-height: 1.2;
+}
+.fb-v2-timer-modal-goal .fb-v2-timer-modal-sub {
+  margin: 0 0 0.75rem;
+  color: var(--fb-v2-timer-text-note);
+  font-size: 0.625rem;
+}
+.fb-v2-timer-modal-goal .fb-v2-timer-field {
+  gap: 0.25rem;
+  margin-bottom: 0.5rem;
+  font-size: 0.625rem;
+}
+.fb-v2-timer-modal-goal .fb-v2-timer-field input,
+.fb-v2-timer-modal-goal .fb-v2-timer-field select {
+  height: 2rem;
+  padding: 0 0.65rem;
+  border-radius: 0.3rem;
+  font-size: 0.75rem;
+}
+.fb-v2-timer-modal-goal .fb-v2-timer-field input::placeholder {
+  color: var(--fb-v2-timer-text-note);
+}
+.fb-v2-timer-modal-goal .fb-v2-timer-datefield > svg {
+  right: 0.75rem;
+  width: 0.8rem;
+  height: 0.8rem;
+}
+.fb-v2-timer-modal-goal .fb-v2-timer-modal-actions {
+  gap: 0.55rem;
+  margin-top: 0.35rem;
+}
+.fb-v2-timer-modal-goal .fb-v2-timer-modal-actions .fb-v2-timer-action {
+  height: 2rem;
+  border-radius: 0.3rem;
+  font-size: 0.6875rem;
+}
+.fb-v2-timer-modal-goal .fb-v2-timer-modal-actions .fb-v2-timer-action:first-child {
+  flex: 0 0 6.95rem;
+}
+
+/* Monthly calendar: Figma "active timer / month view" metrics (card 24px below the sub-tabs, 64px cells, 42px rows). */
+.fb-v2-timer-month {
+  margin-top: 0.9rem;
+}
+.fb-v2-timer-month .fb-v2-timer-card-head {
+  min-height: 3rem;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+.fb-v2-timer-month .fb-v2-timer-grid {
+  padding: 0 1.1rem;
+}
+.fb-v2-timer-month .fb-v2-timer-grid:not(.fb-v2-timer-weekdays) {
+  row-gap: 0.625rem;
+}
+.fb-v2-timer-month .fb-v2-timer-weekdays {
+  padding-top: 1.1rem;
+  padding-bottom: 1.45rem;
+}
+.fb-v2-timer-month .fb-v2-timer-cell {
+  min-height: 4rem;
+}
+.fb-v2-timer-month .fb-v2-timer-selected {
+  padding: 1.3rem 1.1rem 1rem;
+}
+.fb-v2-timer-month .fb-v2-timer-entries {
+  gap: 0.5rem;
+  padding: 0 1.1rem 1rem;
+}
+.fb-v2-timer-month .fb-v2-timer-entry {
+  align-items: center;
+  min-height: 2.6rem;
+  padding: 0 0.7rem;
+}
+
+/* Monthly: the Figma calendar panel runs to the bottom of the Timer panel instead of a fixed-height scroller. */
+.fb-v2-timer-scroll:has(.fb-v2-timer-month) {
+  flex: 1;
+  min-height: 0;
+  height: auto;
+  max-height: none;
+}
+
+/* "Entry saved" (Figma new stop/save): no dialog box, content sits on the dimmed panel. */
+:root:not(.light) .fb-v2-timer-overlay:has(.fb-v2-timer-modal-saved) {
+  background: rgba(0, 0, 0, 0.5);
+}
+.fb-v2-timer-modal-saved {
+  width: min(100%, 23.4rem);
+  padding: 0;
+  overflow: visible;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  font-size: 0.72rem;
+}
+.fb-v2-timer-modal-saved .fb-v2-timer-saved {
+  gap: 0.35rem;
+  margin-bottom: 1.1rem;
+}
+.fb-v2-timer-modal-saved .fb-v2-timer-check {
+  width: 2.6rem;
+  height: 2.6rem;
+  margin-bottom: 0.45rem;
+  background: #2fcb18;
+}
+.fb-v2-timer-modal-saved .fb-v2-timer-saved h2 {
+  font-size: 1.25rem;
+  line-height: 1.2;
+}
+.fb-v2-timer-modal-saved .fb-v2-timer-saved p {
+  color: #959595;
+  font-size: 0.8rem;
+}
+.fb-v2-timer-modal-saved .fb-v2-timer-summary {
+  margin-bottom: 1.3rem;
+  padding: 0.75rem 1rem;
+  background: #323131;
+  border-radius: 0.25rem;
+}
+.fb-v2-timer-modal-saved .fb-v2-timer-summary div {
+  padding: 0.3rem 0;
+  font-size: 0.72rem;
+  line-height: 1.25;
+}
+.fb-v2-timer-modal-saved .fb-v2-timer-summary dt {
+  color: #828282;
+}
+.fb-v2-timer-modal-saved .fb-v2-timer-modal-actions {
+  gap: 0.625rem;
+}
+.fb-v2-timer-modal-saved .fb-v2-timer-action {
+  justify-content: center;
+  height: 2.3rem;
+  padding: 0 1.2rem;
+  font-size: 0.8rem;
+}
+.fb-v2-timer-modal-saved .fb-v2-timer-action:not(.fb-v2-timer-action-accent) {
+  background: #323131;
+  border-color: #3e3e3e;
+}
+
+/* "Log time" (Figma new log-time): 480px dialog, 38px fields, 38px buttons. */
+:root:not(.light) .fb-v2-timer-overlay:has(.fb-v2-timer-modal-log) {
+  background: rgba(0, 0, 0, 0.5);
+}
+.fb-v2-timer-modal-log {
+  width: min(100%, 30rem);
+  padding: 1.5rem;
+  background: #3d3d3d;
+  border-color: #525252;
+  box-shadow: none;
+  font-size: 0.75rem;
+}
+.fb-v2-timer-modal-log .fb-v2-timer-modal-title {
+  font-size: 1.2rem;
+  line-height: 1.25;
+}
+.fb-v2-timer-modal-log .fb-v2-timer-modal-sub {
+  margin: 0.15rem 0 1.1rem;
+  color: #9f9f9f;
+  font-size: 0.75rem;
+}
+.fb-v2-timer-modal-log .fb-v2-timer-field {
+  gap: 0.45rem;
+  margin-bottom: 1.2rem;
+  color: #939393;
+  font-size: 0.6875rem;
+  font-weight: 500;
+  line-height: 1.1;
+}
+.fb-v2-timer-modal-log .fb-v2-timer-field input,
+.fb-v2-timer-modal-log .fb-v2-timer-field select,
+.fb-v2-timer-modal-log .fb-v2-timer-field textarea {
+  height: 2.375rem;
+  padding: 0 0.875rem;
+  background: #323131;
+  border-color: #4b4b4b;
+  border-radius: 0.1875rem;
+  font-size: 0.75rem;
+}
+.fb-v2-timer-modal-log .fb-v2-timer-field textarea {
+  height: 4rem;
+  padding: 0.75rem 0.875rem;
+  resize: none;
+}
+.fb-v2-timer-modal-log .fb-v2-timer-field input::placeholder,
+.fb-v2-timer-modal-log .fb-v2-timer-field textarea::placeholder {
+  color: #979797;
+}
+.fb-v2-timer-modal-log .fb-v2-timer-field-row {
+  gap: 0.7rem;
+}
+.fb-v2-timer-modal-log .fb-v2-timer-duration {
+  margin-bottom: 0.7rem;
+  color: #939393;
+  font-size: 0.6875rem;
+}
+.fb-v2-timer-modal-log .fb-v2-timer-duration span:last-child {
+  color: #6987f2;
+  font-size: 0.75rem;
+}
+.fb-v2-timer-modal-log .fb-v2-timer-hint {
+  margin: -0.1rem 0 0.8rem;
+  color: #999999;
+  font-size: 0.6875rem;
+}
+.fb-v2-timer-modal-log .fb-v2-timer-modal-actions {
+  gap: 0.7rem;
+}
+.fb-v2-timer-modal-log .fb-v2-timer-action {
+  justify-content: center;
+  height: 2.375rem;
+  min-width: 5.3rem;
+  font-size: 0.75rem;
+}
+.fb-v2-timer-modal-log .fb-v2-timer-action-accent {
+  min-width: 6.8rem;
+}
+.fb-v2-timer-modal-log .fb-v2-timer-action:not(.fb-v2-timer-action-accent) {
+  background: #323131;
+  border-color: #555555;
+}
+
+/* History Yesterday / ranges: sizes measured from the Figma "history yesterday" frame (1536x864). */
+.fb-v2-timer-history .fb-v2-timer-histtop {
+  padding: 1.1rem 1rem 1.4rem;
+  background: var(--fb-v2-timer-card-head);
+}
+.fb-v2-timer-history .fb-v2-timer-histsummary {
+  font-size: 0.75rem;
+}
+.fb-v2-timer-history .fb-v2-timer-histtotal {
+  font-size: 1.05rem;
+}
+.fb-v2-timer-history .fb-v2-timer-bars {
+  max-width: 24rem;
+  gap: 0.4rem;
+  font-size: 0.55rem;
+}
+.fb-v2-timer-history .fb-v2-timer-bar-track {
+  height: 0.3rem;
+}
+.fb-v2-timer-history .fb-v2-timer-table {
+  margin: 0;
+  font-size: 0.6rem;
+}
+.fb-v2-timer-history .fb-v2-timer-table-head {
+  padding: 0.7rem 1rem;
+  font-size: 0.55rem;
+}
+.fb-v2-timer-history .fb-v2-timer-table-row {
+  padding: 0.7rem 1rem;
+}
+.fb-v2-timer-history .fb-v2-timer-table-row > span:last-child {
+  font-weight: 700;
+}

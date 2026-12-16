@@ -20,6 +20,7 @@ from .serializers import (
     TeamCreateSerializer,
     TeamAddMemberSerializer,
 )
+from flobrain.api_support import JWTUserRateThrottle
 from users.views import get_user_from_request
 from users.models import User
 
@@ -50,6 +51,8 @@ def _actor_payload(user):
 
 
 class TeamListCreateView(APIView):
+    throttle_classes = [JWTUserRateThrottle]
+    throttle_scope = "v2_write"
 
     def get(self, request):
         user = get_user_from_request(request)

@@ -5,6 +5,64 @@ export type TaskPriority = "high" | "medium" | "low";
 
 export type TaskStatus = "active" | "pending" | "overdue" | "inactive" | "completed";
 
+/** Where the intern's work sits in the submit → review → approve loop. */
+export type TaskWorkflowStatus = "in_progress" | "in_review" | "changes_requested" | "approved";
+
+export type TaskReviewDecision = "changes_requested" | "approved";
+
+/** A file included with a submission. */
+export type TaskAttachment = {
+  id: string;
+  name: string;
+  /** Human-readable size, e.g. "2.4 MB". */
+  size: string;
+};
+
+/** The parts of a submission that stay fixed once it has been sent. */
+export type TaskSubmissionSnapshot = {
+  /** ISO datetime. */
+  submittedAt: string;
+  /** Friendly name shown in the submission row. */
+  deliverableTitle?: string;
+  /** Source label, e.g. "Figma design link". */
+  deliverableKind?: string;
+  /** Link to the deliverable (Figma, Notion, deployed build, …). */
+  deliverableUrl: string;
+  note: string;
+  files: TaskAttachment[];
+};
+
+export type TaskReview = {
+  decision: TaskReviewDecision;
+  reviewer: TaskPerson;
+  /** ISO datetime. */
+  reviewedAt: string;
+  message: string;
+  /** Bullet list of requested updates, used when the decision is "changes_requested". */
+  requestedChanges: string[];
+};
+
+/** Submission + review state shown on the intern task details page. */
+export type TaskSubmission = {
+  workflowStatus: TaskWorkflowStatus;
+  /** Team lead who reviews the work. */
+  reviewer: TaskPerson;
+  /** Empty until the intern submits for the first time. */
+  submittedAt?: string;
+  /** Friendly name shown in the submission row. */
+  deliverableTitle?: string;
+  /** Source label, e.g. "Figma design link". */
+  deliverableKind?: string;
+  /** Link to the deliverable (Figma, Notion, deployed build, …). */
+  deliverableUrl?: string;
+  note?: string;
+  files: TaskAttachment[];
+  /** Present once a reviewer has made a decision. */
+  review?: TaskReview;
+  /** Earlier submission kept for context when changes were requested. */
+  previous?: TaskSubmissionSnapshot;
+};
+
 export type TaskDetailSections = {
   objective: string;
   context: string;
@@ -42,6 +100,8 @@ export type Task = {
   priority: TaskPriority;
   status: TaskStatus;
   sections: TaskDetailSections;
+  /** Intern-facing submit/review state. Optional for lead-created rows without a handoff. */
+  submission?: TaskSubmission;
   /** ISO datetime, set by the backend. */
   createdAt: string;
   /** ISO datetime, set by the backend. */

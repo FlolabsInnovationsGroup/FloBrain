@@ -14,19 +14,26 @@ import {
   Trash2,
   Pencil,
 } from "lucide-react";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   fetchCalendarEvents,
   fetchTodos,
+  createCalendarEvent,
+  updateCalendarEvent,
+  deleteCalendarEvent,
+  createTodo,
+  updateTodo,
+  deleteTodo,
   v2Keys,
   type CalendarEventApi,
+  type CalendarEventType,
   type TodoApi,
 } from "@/lib/v2-api";
-import { apiClient } from "@/lib/axios";
 
 type CalendarEvent = {
   id: number;
   title: string;
+  event_type: CalendarEventType;
   date: string;
   startTime: string;
   endTime: string;
@@ -44,6 +51,11 @@ const monthNames = [
   "September", "October", "November", "December",
 ];
 
+const eventColors: Record<CalendarEventType, string> = {
+  life: "#16866f",
+  work: "#55516f",
+};
+
 function formatDate(date: Date) {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, "0");
@@ -51,51 +63,87 @@ function formatDate(date: Date) {
   return `${year}-${month}-${day}`;
 }
 
-function mapEvent(e: CalendarEventApi): CalendarEvent {
-  return { id: e.id, title: e.title, date: e.date, startTime: e.start_time, endTime: e.end_time };
+function formatMonth(date: Date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  return `${year}-${month}`;
 }
 
-function mapTodo(t: TodoApi): Todo {
-  return { id: t.id, title: t.title, completed: t.completed };
+function mapEvent(event: CalendarEventApi): CalendarEvent {
+  return {
+    id: event.id,
+    title: event.title,
+    event_type: event.event_type,
+    date: event.date,
+    startTime: event.start_time,
+    endTime: event.end_time,
+  };
+}
+
+function mapTodo(todo: TodoApi): Todo {
+  return {
+    id: todo.id,
+    title: todo.title,
+    completed: todo.completed,
+  };
 }
 
 export function CalendarOverview() {
   const queryClient = useQueryClient();
 
   const today = new Date();
+
   const [currentMonth, setCurrentMonth] = useState(
     new Date(today.getFullYear(), today.getMonth(), 1),
   );
   const [selectedDate, setSelectedDate] = useState(formatDate(today));
+  const [activeEventType, setActiveEventType] =
+    useState<CalendarEventType>("work");
+
   const [showEventModal, setShowEventModal] = useState(false);
   const [editingEventId, setEditingEventId] = useState<number | null>(null);
+
+  const [eventName, setEventName] = useState("");
+  const [eventDate, setEventDate] = useState(formatDate(today));
+  const [startTime, setStartTime] = useState("09:00");
+  const [endTime, setEndTime] = useState("10:00");
+  const [eventType, setEventType] = useState<CalendarEventType>("work");
 
   const [editingTodoId, setEditingTodoId] = useState<number | null>(null);
   const [todoDraft, setTodoDraft] = useState("");
   const [isAddingTodo, setIsAddingTodo] = useState(false);
   const [newTodoDraft, setNewTodoDraft] = useState("");
 
-  const [eventName, setEventName] = useState("");
-  const [eventDate, setEventDate] = useState(formatDate(today));
-  const [startTime, setStartTime] = useState("09:00");
-  const [endTime, setEndTime] = useState("10:00");
+  const monthKey = formatMonth(currentMonth);
 
-  const { data: eventsData } = useQuery({
-    queryKey: v2Keys.calendarEvents,
-    queryFn: fetchCalendarEvents,
+  // ----- Fetch calendar events for the selected month and event type -----
+
+  const {
+    data: eventsData,
+    isLoading: eventsLoading,
+    isError: eventsError,
+  } = useQuery({
+    queryKey: [...v2Keys.calendarEvents, monthKey, activeEventType],
+    queryFn: () => fetchCalendarEvents(monthKey, activeEventType),
   });
 
-  const { data: todosData } = useQuery({
+  // ----- Fetch To-Do items -----
+
+  const {
+    data: todosData,
+    isLoading: todosLoading,
+    isError: todosError,
+  } = useQuery({
     queryKey: v2Keys.todos,
     queryFn: fetchTodos,
   });
 
-  const events: CalendarEvent[] = useMemo(
+  const events = useMemo(
     () => (eventsData ?? []).map(mapEvent),
     [eventsData],
   );
 
-  const todos: Todo[] = useMemo(
+  const todos = useMemo(
     () => (todosData ?? []).map(mapTodo),
     [todosData],
   );
@@ -103,40 +151,74 @@ export function CalendarOverview() {
   // ----- Event mutations -----
 
   const createEventMutation = useMutation({
-    mutationFn: (body: { title: string; date: string; start_time: string; end_time: string }) =>
-      apiClient.post("/api/calendar/events/", body),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: v2Keys.calendarEvents }),
+    mutationFn: createCalendarEvent,
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: v2Keys.calendarEvents,
+      }),
   });
 
   const updateEventMutation = useMutation({
-    mutationFn: ({ id, ...body }: { id: number; title: string; date: string; start_time: string; end_time: string }) =>
-      apiClient.patch(`/api/calendar/events/${id}/`, body),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: v2Keys.calendarEvents }),
+    mutationFn: ({
+      id,
+      payload,
+    }: {
+      id: number;
+      payload: Partial<{
+        title: string;
+        event_type: CalendarEventType;
+        date: string;
+        start_time: string;
+        end_time: string;
+      }>;
+    }) => updateCalendarEvent(id, payload),
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: v2Keys.calendarEvents,
+      }),
   });
 
   const deleteEventMutation = useMutation({
-    mutationFn: (id: number) => apiClient.delete(`/api/calendar/events/${id}/`),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: v2Keys.calendarEvents }),
+    mutationFn: deleteCalendarEvent,
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: v2Keys.calendarEvents,
+      }),
   });
 
-  // ----- Todo mutations -----
+  // ----- To-Do mutations -----
 
   const createTodoMutation = useMutation({
-    mutationFn: (title: string) =>
-      apiClient.post("/api/calendar/todos/", { title, completed: false }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: v2Keys.todos }),
+    mutationFn: (title: string) => createTodo({ title }),
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: v2Keys.todos,
+      }),
   });
 
   const updateTodoMutation = useMutation({
-    mutationFn: ({ id, ...body }: { id: number; title?: string; completed?: boolean }) =>
-      apiClient.patch(`/api/calendar/todos/${id}/`, body),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: v2Keys.todos }),
+    mutationFn: ({
+      id,
+      payload,
+    }: {
+      id: number;
+      payload: { title?: string; completed?: boolean };
+    }) => updateTodo(id, payload),
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: v2Keys.todos,
+      }),
   });
 
   const deleteTodoMutation = useMutation({
-    mutationFn: (id: number) => apiClient.delete(`/api/calendar/todos/${id}/`),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: v2Keys.todos }),
+    mutationFn: deleteTodo,
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: v2Keys.todos,
+      }),
   });
+
+  // ----- Calendar calculations -----
 
   const year = currentMonth.getFullYear();
   const month = currentMonth.getMonth();
@@ -144,23 +226,34 @@ export function CalendarOverview() {
   const daysInMonth = new Date(year, month + 1, 0).getDate();
   const firstDay = new Date(year, month, 1).getDay();
 
-  const calendarCells = useMemo(
-    () => [
+  const calendarCells = useMemo(() => {
+    const cells: (number | null)[] = [
       ...Array(firstDay).fill(null),
       ...Array.from({ length: daysInMonth }, (_, index) => index + 1),
-    ],
-    [firstDay, daysInMonth],
-  );
+    ];
+
+    while (cells.length < 35) {
+      cells.push(null);
+    }
+
+    return cells;
+  }, [firstDay, daysInMonth]);
 
   function changeMonth(direction: number) {
     setCurrentMonth(new Date(year, month + direction, 1));
   }
 
-  // ---------------- TODO FUNCTIONS ----------------
+  // ----- To-Do functions -----
 
   function toggleTodo(id: number) {
-    const todo = todos.find((t) => t.id === id);
-    if (todo) updateTodoMutation.mutate({ id, completed: !todo.completed });
+    const todo = todos.find((item) => item.id === id);
+
+    if (todo) {
+      updateTodoMutation.mutate({
+        id,
+        payload: { completed: !todo.completed },
+      });
+    }
   }
 
   function startEditingTodo(todo: Todo) {
@@ -170,11 +263,17 @@ export function CalendarOverview() {
 
   function saveTodoEdit(id: number) {
     const trimmedTitle = todoDraft.trim();
+
     if (!trimmedTitle) {
-      deleteTodoMutation.mutate(id);
-    } else {
-      updateTodoMutation.mutate({ id, title: trimmedTitle });
+      window.alert("Task name cannot be empty.");
+      return;
     }
+
+    updateTodoMutation.mutate({
+      id,
+      payload: { title: trimmedTitle },
+    });
+
     setEditingTodoId(null);
     setTodoDraft("");
   }
@@ -184,19 +283,37 @@ export function CalendarOverview() {
     setTodoDraft("");
   }
 
-  function handleTodoKeyDown(event: KeyboardEvent<HTMLInputElement>, id: number) {
-    if (event.key === "Enter") { event.preventDefault(); saveTodoEdit(id); }
-    if (event.key === "Escape") { event.preventDefault(); cancelTodoEdit(); }
+  function handleTodoKeyDown(
+    event: KeyboardEvent<HTMLInputElement>,
+    id: number,
+  ) {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      saveTodoEdit(id);
+    }
+
+    if (event.key === "Escape") {
+      event.preventDefault();
+      cancelTodoEdit();
+    }
   }
 
   function addTodo() {
+    setEditingTodoId(null);
     setIsAddingTodo(true);
     setNewTodoDraft("");
   }
 
   function saveNewTodo() {
     const trimmedTitle = newTodoDraft.trim();
-    if (trimmedTitle) createTodoMutation.mutate(trimmedTitle);
+
+    if (!trimmedTitle) {
+      setIsAddingTodo(false);
+      setNewTodoDraft("");
+      return;
+    }
+
+    createTodoMutation.mutate(trimmedTitle);
     setIsAddingTodo(false);
     setNewTodoDraft("");
   }
@@ -206,17 +323,29 @@ export function CalendarOverview() {
     setNewTodoDraft("");
   }
 
-  function handleNewTodoKeyDown(event: KeyboardEvent<HTMLInputElement>) {
-    if (event.key === "Enter") { event.preventDefault(); saveNewTodo(); }
-    if (event.key === "Escape") { event.preventDefault(); cancelNewTodo(); }
+  function handleNewTodoKeyDown(
+    event: KeyboardEvent<HTMLInputElement>,
+  ) {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      saveNewTodo();
+    }
+
+    if (event.key === "Escape") {
+      event.preventDefault();
+      cancelNewTodo();
+    }
   }
 
-  function deleteTodo(id: number) {
+  function deleteTodoItem(id: number) {
     deleteTodoMutation.mutate(id);
-    if (editingTodoId === id) cancelTodoEdit();
+
+    if (editingTodoId === id) {
+      cancelTodoEdit();
+    }
   }
 
-  // ---------------- EVENT FUNCTIONS ----------------
+  // ----- Event functions -----
 
   function openNewEventModal() {
     setEditingEventId(null);
@@ -224,6 +353,7 @@ export function CalendarOverview() {
     setEventDate(selectedDate);
     setStartTime("09:00");
     setEndTime("10:00");
+    setEventType(activeEventType);
     setShowEventModal(true);
   }
 
@@ -233,6 +363,7 @@ export function CalendarOverview() {
     setEventDate(calendarEvent.date);
     setStartTime(calendarEvent.startTime);
     setEndTime(calendarEvent.endTime);
+    setEventType(calendarEvent.event_type);
     setSelectedDate(calendarEvent.date);
     setShowEventModal(true);
   }
@@ -244,35 +375,54 @@ export function CalendarOverview() {
 
   function saveEvent(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!eventName.trim()) return;
+
+    if (!eventName.trim()) {
+      return;
+    }
+
     if (endTime <= startTime) {
       window.alert("End time must be later than start time.");
       return;
     }
 
-    const body = {
+    const payload = {
       title: eventName.trim(),
+      event_type: eventType,
       date: eventDate,
       start_time: startTime,
       end_time: endTime,
     };
 
     if (editingEventId !== null) {
-      updateEventMutation.mutate({ id: editingEventId, ...body });
+      updateEventMutation.mutate({
+        id: editingEventId,
+        payload,
+      });
     } else {
-      createEventMutation.mutate(body);
+      createEventMutation.mutate(payload);
     }
 
     setSelectedDate(eventDate);
+
     const [eventYear, eventMonth] = eventDate.split("-").map(Number);
     setCurrentMonth(new Date(eventYear, eventMonth - 1, 1));
+
     closeEventModal();
   }
 
   function deleteEvent() {
-    if (editingEventId === null) return;
-    const confirmed = window.confirm("Are you sure you want to delete this event?");
-    if (!confirmed) return;
+    if (editingEventId === null) {
+      return;
+    }
+
+    const confirmed = window.confirm(
+      "Are you sure you want to delete this event?",
+    );
+
+    if (!confirmed) {
+      return;
+    }
+
     deleteEventMutation.mutate(editingEventId);
     closeEventModal();
   }
@@ -288,7 +438,11 @@ export function CalendarOverview() {
     }
   }
 
-  // ---------------- UI ----------------
+  // ----- UI -----
+
+  const isSavingEvent =
+    createEventMutation.isPending ||
+    updateEventMutation.isPending;
 
   return (
     <div
@@ -296,6 +450,7 @@ export function CalendarOverview() {
       style={{ color: "var(--fb-v2-text)" }}
     >
       {/* Calendar heading */}
+
       <div
         className="flex items-center justify-between gap-3 border-b pb-4"
         style={{ borderColor: "var(--fb-v2-border)" }}
@@ -318,9 +473,11 @@ export function CalendarOverview() {
       </div>
 
       {/* Calendar and To-Do */}
+
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-2 lg:grid-cols-[minmax(0,1.65fr)_minmax(190px,0.8fr)]">
 
         {/* Monthly calendar */}
+
         <section
           className="flex min-h-[480px] min-w-0 flex-col rounded-lg border p-3"
           style={{
@@ -328,12 +485,14 @@ export function CalendarOverview() {
             borderColor: "var(--fb-v2-border)",
           }}
         >
+          {/* Month navigation */}
+
           <div className="mb-3 flex items-center justify-between">
             <button
               type="button"
               onClick={() => changeMonth(-1)}
               aria-label="Previous month"
-              className="cursor-pointer rounded-md border p-2 transition-all duration-200 hover:bg-white/10 hover:border-blue-400 active:scale-95"
+              className="cursor-pointer rounded-md border p-2 transition-all duration-200 hover:border-blue-400 hover:bg-white/10 active:scale-95"
               style={{ borderColor: "var(--fb-v2-border)" }}
             >
               <ChevronLeft size={17} />
@@ -347,14 +506,53 @@ export function CalendarOverview() {
               type="button"
               onClick={() => changeMonth(1)}
               aria-label="Next month"
-              className="cursor-pointer rounded-md border p-2 transition-all duration-200 hover:bg-white/10 hover:border-blue-400 active:scale-95"
+              className="cursor-pointer rounded-md border p-2 transition-all duration-200 hover:border-blue-400 hover:bg-white/10 active:scale-95"
               style={{ borderColor: "var(--fb-v2-border)" }}
             >
               <ChevronRight size={17} />
             </button>
           </div>
 
+          {/* Life / Work tabs */}
+
+          <div className="mb-3 flex gap-2">
+            <button
+              type="button"
+              onClick={() => setActiveEventType("life")}
+              className="flex-1 rounded-md px-3 py-2 text-xs font-semibold transition-all"
+              style={{
+                background:
+                  activeEventType === "life" ? "#16866f" : "#303030",
+                color: "#ffffff",
+                border:
+                  activeEventType === "life"
+                    ? "1px solid #24b99b"
+                    : "1px solid #555555",
+              }}
+            >
+              Life
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveEventType("work")}
+              className="flex-1 rounded-md px-3 py-2 text-xs font-semibold transition-all"
+              style={{
+                background:
+                  activeEventType === "work" ? "#55516f" : "#303030",
+                color: "#ffffff",
+                border:
+                  activeEventType === "work"
+                    ? "1px solid #8b83c2"
+                    : "1px solid #555555",
+              }}
+            >
+              Work
+            </button>
+          </div>
+
           {/* Weekday headings */}
+
           <div className="mb-2 grid grid-cols-7 gap-[3px]">
             {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map(
               (day) => (
@@ -370,7 +568,13 @@ export function CalendarOverview() {
           </div>
 
           {/* Calendar days */}
-          <div className="grid flex-1 grid-cols-7 grid-rows-5 gap-[3px]">
+
+          <div
+            className="grid flex-1 grid-cols-7 gap-[3px]"
+            style={{
+              gridTemplateRows: `repeat(${calendarCells.length / 7}, minmax(55px, 1fr))`,
+            }}
+          >
             {calendarCells.map((day, index) => {
               const dateKey = day
                 ? formatDate(new Date(year, month, day))
@@ -388,7 +592,7 @@ export function CalendarOverview() {
                   type="button"
                   disabled={!day}
                   onClick={() => day && setSelectedDate(dateKey)}
-                  className="relative flex min-h-[55px] flex-col items-start rounded-md border p-1.5 text-left transition-all duration-200 hover:border-blue-400"
+                  className="relative flex min-h-[55px] min-w-0 flex-col items-start overflow-hidden rounded-md border p-1.5 text-left transition-all duration-200 hover:border-blue-400"
                   style={{
                     background: isSelected ? "#193d9e" : "#303030",
                     borderColor: isSelected ? "#2459ff" : "#555555",
@@ -414,7 +618,7 @@ export function CalendarOverview() {
                           }
                           className="mt-1 w-full cursor-pointer rounded px-1 py-1 text-[10px] transition-all duration-200 hover:brightness-125 hover:ring-1 hover:ring-blue-300"
                           style={{
-                            background: "#55516f",
+                            background: eventColors[calendarEvent.event_type],
                             color: "#ffffff",
                           }}
                         >
@@ -422,7 +626,7 @@ export function CalendarOverview() {
                             {calendarEvent.title}
                           </span>
 
-                          <span className="mt-0.5 block text-[9px] text-gray-300">
+                          <span className="mt-0.5 block truncate text-[9px] text-gray-200">
                             {calendarEvent.startTime} - {calendarEvent.endTime}
                           </span>
                         </span>
@@ -431,7 +635,9 @@ export function CalendarOverview() {
                       {dayEvents.length > 0 && (
                         <span
                           className="absolute bottom-1 left-1/2 h-1 w-8 -translate-x-1/2 rounded-full"
-                          style={{ background: "#38a3ff" }}
+                          style={{
+                            background: eventColors[activeEventType],
+                          }}
                         />
                       )}
                     </>
@@ -440,9 +646,42 @@ export function CalendarOverview() {
               );
             })}
           </div>
+
+          {eventsLoading && (
+            <p className="mt-2 text-center text-xs text-gray-400">
+              Loading events...
+            </p>
+          )}
+
+          {eventsError && (
+            <p className="mt-2 text-center text-xs text-red-400">
+              Could not load calendar events. Please try again.
+            </p>
+          )}
+
+          {/* Event color legend */}
+
+          <div className="mt-3 flex items-center justify-center gap-4 text-[10px] text-gray-400">
+            <span className="flex items-center gap-1.5">
+              <span
+                className="h-2 w-2 rounded-full"
+                style={{ background: eventColors.life }}
+              />
+              Life
+            </span>
+
+            <span className="flex items-center gap-1.5">
+              <span
+                className="h-2 w-2 rounded-full"
+                style={{ background: eventColors.work }}
+              />
+              Work
+            </span>
+          </div>
         </section>
 
         {/* To-Do panel */}
+
         <section
           className="flex min-h-[480px] min-w-0 flex-col overflow-hidden rounded-lg border"
           style={{
@@ -451,6 +690,7 @@ export function CalendarOverview() {
           }}
         >
           {/* To-Do header */}
+
           <div
             className="flex items-center justify-between border-b px-3 py-3"
             style={{ borderColor: "var(--fb-v2-border)" }}
@@ -461,82 +701,107 @@ export function CalendarOverview() {
               type="button"
               aria-label="Add to-do"
               onClick={addTodo}
-              className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-[#1748f5] text-white transition-all duration-200 hover:bg-blue-700 hover:scale-110 hover:shadow-lg hover:shadow-blue-500/20 active:scale-95"
+              className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-[#1748f5] text-white transition-all duration-200 hover:scale-110 hover:bg-blue-700 hover:shadow-lg hover:shadow-blue-500/20 active:scale-95"
             >
               <Plus size={15} />
             </button>
           </div>
 
           {/* To-Do items */}
+
           <div className="flex-1">
-            {todos.map((todo) => (
-              <div
-                key={todo.id}
-                className="flex items-center gap-2 border-b px-3 py-3 transition-colors duration-200 hover:bg-white/5"
-                style={{ borderColor: "var(--fb-v2-border)" }}
-              >
-                <input
-                  type="checkbox"
-                  checked={todo.completed}
-                  onChange={() => toggleTodo(todo.id)}
-                  aria-label={`Mark ${todo.title || "task"} as completed`}
-                  className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-blue-600"
-                />
+            {todosLoading && (
+              <p className="px-3 py-6 text-center text-xs text-gray-400">
+                Loading tasks...
+              </p>
+            )}
 
-                {editingTodoId === todo.id ? (
+            {todosError && (
+              <p className="px-3 py-6 text-center text-xs text-red-400">
+                Could not load tasks. Please try again.
+              </p>
+            )}
+
+            {!todosLoading &&
+              todos.map((todo) => (
+                <div
+                  key={todo.id}
+                  className="flex items-center gap-2 border-b px-3 py-3 transition-colors duration-200 hover:bg-white/5"
+                  style={{ borderColor: "var(--fb-v2-border)" }}
+                >
                   <input
-                    autoFocus
-                    value={todoDraft}
-                    onChange={(event) => setTodoDraft(event.target.value)}
-                    onKeyDown={(event) => handleTodoKeyDown(event, todo.id)}
-                    onBlur={() => saveTodoEdit(todo.id)}
-                    placeholder="Enter task name"
-                    aria-label="Edit task name"
-                    className="min-w-0 flex-1 rounded border border-blue-500 bg-[#292929] px-2 py-1 text-xs text-white outline-none focus:ring-1 focus:ring-blue-500"
+                    type="checkbox"
+                    checked={todo.completed}
+                    onChange={() => toggleTodo(todo.id)}
+                    aria-label={`Mark ${todo.title || "task"} as completed`}
+                    className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-blue-600"
                   />
-                ) : (
-                  <span
-                    className={`min-w-0 flex-1 text-left text-[12px] ${
-                      todo.completed ? "line-through opacity-50" : ""
-                    }`}
-                  >
-                    {todo.title}
-                  </span>
-                )}
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (editingTodoId === todo.id) {
-                      saveTodoEdit(todo.id);
-                    } else {
-                      startEditingTodo(todo);
-                    }
-                  }}
-                  aria-label={editingTodoId === todo.id ? "Save task" : "Edit task"}
-                  title={editingTodoId === todo.id ? "Save task" : "Edit task"}
-                  className="shrink-0 cursor-pointer rounded p-1 text-gray-400 transition-all duration-200 hover:bg-blue-500/20 hover:text-blue-300 active:scale-95"
-                >
                   {editingTodoId === todo.id ? (
-                    <Check size={14} />
+                    <input
+                      autoFocus
+                      value={todoDraft}
+                      onChange={(event) => setTodoDraft(event.target.value)}
+                      onKeyDown={(event) =>
+                        handleTodoKeyDown(event, todo.id)
+                      }
+                      onBlur={() => {
+                        if (editingTodoId === todo.id) {
+                          saveTodoEdit(todo.id);
+                        }
+                      }}
+                      placeholder="Enter task name"
+                      aria-label="Edit task name"
+                      className="min-w-0 flex-1 rounded border border-blue-500 bg-[#292929] px-2 py-1 text-xs text-white outline-none focus:ring-1 focus:ring-blue-500"
+                    />
                   ) : (
-                    <Pencil size={13} />
+                    <span
+                      className={`min-w-0 flex-1 text-left text-[12px] ${
+                        todo.completed ? "line-through opacity-50" : ""
+                      }`}
+                    >
+                      {todo.title}
+                    </span>
                   )}
-                </button>
 
-                <button
-                  type="button"
-                  onClick={() => deleteTodo(todo.id)}
-                  aria-label="Delete task"
-                  title="Delete task"
-                  className="shrink-0 cursor-pointer rounded p-1 text-gray-400 transition-all duration-200 hover:bg-red-500/20 hover:text-red-300 active:scale-95"
-                >
-                  <Trash2 size={13} />
-                </button>
-              </div>
-            ))}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (editingTodoId === todo.id) {
+                        saveTodoEdit(todo.id);
+                      } else {
+                        startEditingTodo(todo);
+                      }
+                    }}
+                    aria-label={
+                      editingTodoId === todo.id ? "Save task" : "Edit task"
+                    }
+                    title={
+                      editingTodoId === todo.id ? "Save task" : "Edit task"
+                    }
+                    className="shrink-0 cursor-pointer rounded p-1 text-gray-400 transition-all duration-200 hover:bg-blue-500/20 hover:text-blue-300 active:scale-95"
+                  >
+                    {editingTodoId === todo.id ? (
+                      <Check size={14} />
+                    ) : (
+                      <Pencil size={13} />
+                    )}
+                  </button>
 
-            {/* Inline new-todo input */}
+                  <button
+                    type="button"
+                    onClick={() => deleteTodoItem(todo.id)}
+                    aria-label="Delete task"
+                    title="Delete task"
+                    className="shrink-0 cursor-pointer rounded p-1 text-gray-400 transition-all duration-200 hover:bg-red-500/20 hover:text-red-300 active:scale-95"
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                </div>
+              ))}
+
+            {/* Inline new To-Do input */}
+
             {isAddingTodo && (
               <div
                 className="flex items-center gap-2 border-b px-3 py-3"
@@ -547,16 +812,22 @@ export function CalendarOverview() {
                   disabled
                   className="mt-0.5 h-4 w-4 shrink-0 opacity-30"
                 />
+
                 <input
                   autoFocus
                   value={newTodoDraft}
                   onChange={(event) => setNewTodoDraft(event.target.value)}
                   onKeyDown={handleNewTodoKeyDown}
-                  onBlur={saveNewTodo}
+                  onBlur={() => {
+                    if (isAddingTodo) {
+                      saveNewTodo();
+                    }
+                  }}
                   placeholder="Enter task name"
                   aria-label="New task name"
                   className="min-w-0 flex-1 rounded border border-blue-500 bg-[#292929] px-2 py-1 text-xs text-white outline-none focus:ring-1 focus:ring-blue-500"
                 />
+
                 <button
                   type="button"
                   onClick={saveNewTodo}
@@ -566,6 +837,7 @@ export function CalendarOverview() {
                 >
                   <Check size={14} />
                 </button>
+
                 <button
                   type="button"
                   onClick={cancelNewTodo}
@@ -578,16 +850,20 @@ export function CalendarOverview() {
               </div>
             )}
 
-            {todos.length === 0 && !isAddingTodo && (
-              <p className="px-3 py-6 text-center text-xs text-gray-400">
-                No tasks yet. Click + to add a task.
-              </p>
-            )}
+            {todos.length === 0 &&
+              !isAddingTodo &&
+              !todosLoading &&
+              !todosError && (
+                <p className="px-3 py-6 text-center text-xs text-gray-400">
+                  No tasks yet. Click + to add a task.
+                </p>
+              )}
           </div>
         </section>
       </div>
 
       {/* New Event / Edit Event modal */}
+
       {showEventModal && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4"
@@ -606,6 +882,8 @@ export function CalendarOverview() {
               color: "#ffffff",
             }}
           >
+            {/* Modal header */}
+
             <div
               className="flex items-center justify-between border-b px-4 py-3"
               style={{ borderColor: "#5b5959" }}
@@ -625,6 +903,8 @@ export function CalendarOverview() {
             </div>
 
             <div className="space-y-3 p-4">
+              {/* Event name */}
+
               <label className="block space-y-1">
                 <span className="text-[11px] font-semibold text-gray-300">
                   Event Name
@@ -642,6 +922,32 @@ export function CalendarOverview() {
                   }}
                 />
               </label>
+
+              {/* Event type */}
+
+              <label className="block space-y-1">
+                <span className="text-[11px] font-semibold text-gray-300">
+                  Event Type
+                </span>
+
+                <select
+                  value={eventType}
+                  onChange={(event) =>
+                    setEventType(event.target.value as CalendarEventType)
+                  }
+                  className="w-full rounded-md border px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+                  style={{
+                    background: "#292929",
+                    borderColor: "#555555",
+                    color: "#ffffff",
+                  }}
+                >
+                  <option value="life">Life</option>
+                  <option value="work">Work</option>
+                </select>
+              </label>
+
+              {/* Date */}
 
               <label className="block space-y-1">
                 <span className="text-[11px] font-semibold text-gray-300">
@@ -668,6 +974,8 @@ export function CalendarOverview() {
                   />
                 </span>
               </label>
+
+              {/* Start and end time */}
 
               <div className="space-y-1">
                 <span className="text-[11px] font-semibold text-gray-300">
@@ -718,6 +1026,8 @@ export function CalendarOverview() {
               </div>
             </div>
 
+            {/* Modal footer */}
+
             <div className="flex items-center justify-between px-4 pb-4">
               {editingEventId !== null ? (
                 <button
@@ -734,10 +1044,11 @@ export function CalendarOverview() {
 
               <button
                 type="submit"
-                className="flex cursor-pointer items-center gap-2 rounded-md bg-[#1748f5] px-5 py-2 text-xs font-semibold text-white transition-all duration-200 hover:bg-blue-700 hover:shadow-lg hover:shadow-blue-500/20 active:scale-95"
+                disabled={isSavingEvent}
+                className="flex cursor-pointer items-center gap-2 rounded-md bg-[#1748f5] px-5 py-2 text-xs font-semibold text-white transition-all duration-200 hover:bg-blue-700 hover:shadow-lg hover:shadow-blue-500/20 active:scale-95 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <Check size={14} />
-                Save
+                {isSavingEvent ? "Saving..." : "Save"}
               </button>
             </div>
           </form>

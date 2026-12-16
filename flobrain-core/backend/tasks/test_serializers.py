@@ -293,7 +293,7 @@ class TaskSerializerTests(TestCase):
 
         self.assertEqual(
             set(data.keys()),
-            {"id", "author_name", "body", "created_at"},
+            {"id", "author_name", "body", "kind", "created_at"},
         )
         self.assertEqual(data["author_name"], "owner")
         self.assertEqual(data["body"], "Looks good")

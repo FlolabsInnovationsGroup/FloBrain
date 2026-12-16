@@ -10,11 +10,13 @@ from unittest.mock import patch
 from users.models import User
 
 from .models import ChatRoom, ChatRoomMember, Message
+from .test_support import fresh_channel_layer
 
 
 class ChatRoomWebSocketTests(TransactionTestCase):
 
     def setUp(self):
+        fresh_channel_layer()
         self.user = User.objects.create(
             username="Alice",
             email="alice@example.test",

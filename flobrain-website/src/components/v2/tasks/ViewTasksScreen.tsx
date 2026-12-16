@@ -17,7 +17,7 @@ type StatusFilter = "all" | TaskStatus;
 type ViewTasksScreenProps = {
   /** When omitted, the prototype mock list is used. */
   tasks?: readonly Task[];
-  /** Shown in the "TASKS: …" heading. */
+  /** Shown in the table's accessible caption. */
   projectLabel?: string;
 };
 
@@ -41,7 +41,6 @@ export function ViewTasksScreen({
       {/* Centered column: toolbar width matches table; scroll sits beside table only */}
       <div className="fb-v2-tasks-main">
         <div className="fb-v2-tasks-view-toolbar">
-          <h2 className="fb-v2-tasks-view-title">TASKS: {projectLabel}</h2>
           <label className="fb-v2-tasks-filter">
             <span className="fb-v2-tasks-filter-label">Filter by</span>
             <ChevronDown
@@ -69,56 +68,53 @@ export function ViewTasksScreen({
           className="fb-v2-tasks-table-shell"
           viewportClassName="fb-v2-tasks-table-wrap"
         >
-            <table className="fb-v2-tasks-table">
-              <caption className="sr-only">Tasks for {projectLabel}</caption>
-              <colgroup>
-                <col className="fb-v2-tasks-col-task" />
-                <col className="fb-v2-tasks-col-created" />
-                <col className="fb-v2-tasks-col-assigned" />
-                <col className="fb-v2-tasks-col-status" />
-                <col className="fb-v2-tasks-col-due" />
-              </colgroup>
-              <thead>
+          <table className="fb-v2-tasks-table">
+            <caption className="sr-only">Tasks for {projectLabel}</caption>
+            <colgroup>
+              <col className="fb-v2-tasks-col-task" />
+              <col className="fb-v2-tasks-col-created" />
+              <col className="fb-v2-tasks-col-assigned" />
+              <col className="fb-v2-tasks-col-status" />
+              <col className="fb-v2-tasks-col-due" />
+            </colgroup>
+            <thead>
+              <tr>
+                <th scope="col">TASK</th>
+                <th scope="col">Created by:</th>
+                <th scope="col">Assigned to:</th>
+                <th scope="col">STATUS</th>
+                <th scope="col">DUE DATE</th>
+              </tr>
+            </thead>
+            <tbody>
+              {visible.length === 0 ? (
                 <tr>
-                  <th scope="col">TASK</th>
-                  <th scope="col">Created by:</th>
-                  <th scope="col">Assigned to:</th>
-                  <th scope="col">STATUS</th>
-                  <th scope="col">DUE DATE</th>
+                  <td colSpan={5} className="fb-v2-tasks-empty">
+                    No tasks match this filter.
+                  </td>
                 </tr>
-              </thead>
-              <tbody>
-                {visible.length === 0 ? (
-                  <tr>
-                    <td colSpan={5} className="fb-v2-tasks-empty">
-                      No tasks match this filter.
+              ) : (
+                visible.map((task) => (
+                  <tr key={task.id}>
+                    <td data-label="TASK">
+                      <Link href={`/leadership/tasks/${task.id}`} className="fb-v2-tasks-name-link">
+                        {task.title}
+                      </Link>
                     </td>
+                    <td data-label="Created by:">{task.createdBy.name}</td>
+                    <td data-label="Assigned to:">{formatAssigneeList(task.assignedTo)}</td>
+                    <td data-label="STATUS">
+                      <span className="fb-v2-tasks-status" data-tone={task.status}>
+                        <span>{taskListStatusLabel(task.status)}</span>
+                        <ChevronDown size={9} strokeWidth={2.5} aria-hidden="true" />
+                      </span>
+                    </td>
+                    <td data-label="DUE DATE">{formatTaskListDate(task.dueDate)}</td>
                   </tr>
-                ) : (
-                  visible.map((task) => (
-                    <tr key={task.id}>
-                      <td data-label="TASK">
-                        <Link
-                          href={`/leadership/tasks/${task.id}`}
-                          className="fb-v2-tasks-name-link"
-                        >
-                          {task.title}
-                        </Link>
-                      </td>
-                      <td data-label="Created by:">{task.createdBy.name}</td>
-                      <td data-label="Assigned to:">{formatAssigneeList(task.assignedTo)}</td>
-                      <td data-label="STATUS">
-                        <span className="fb-v2-tasks-status" data-tone={task.status}>
-                          <span>{taskListStatusLabel(task.status)}</span>
-                          <ChevronDown size={9} strokeWidth={2.5} aria-hidden="true" />
-                        </span>
-                      </td>
-                      <td data-label="DUE DATE">{formatTaskListDate(task.dueDate)}</td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
+                ))
+              )}
+            </tbody>
+          </table>
         </DesignScrollbar>
       </div>
     </div>

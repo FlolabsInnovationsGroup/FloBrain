@@ -16,9 +16,10 @@ cannot access, as the B6 spec requires.
 from django.shortcuts import get_object_or_404
 
 from rest_framework import status
-from rest_framework.decorators import api_view
+from rest_framework.decorators import api_view, throttle_classes
 from rest_framework.response import Response
 
+from flobrain.api_support import V2WriteThrottle
 from users.views import get_user_from_request
 
 from .comment_serializers import CommentCreateSerializer, CommentSerializer
@@ -45,6 +46,7 @@ def _has_board_access(user, task):
 
 
 @api_view(["GET", "POST"])
+@throttle_classes([V2WriteThrottle])
 def task_comments(request, task_id):
     user = get_user_from_request(request)
     if not user:
@@ -60,6 +62,14 @@ def task_comments(request, task_id):
             .select_related("author")
             .order_by("created_at", "id")
         )
+        kind = request.query_params.get("kind")
+        if kind:
+            if kind not in dict(TaskComment.KIND_CHOICES):
+                return Response(
+                    {"kind": [f"Must be one of: {', '.join(dict(TaskComment.KIND_CHOICES))}."]},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            comments = comments.filter(kind=kind)
         return Response(CommentSerializer(comments, many=True).data)
 
     serializer = CommentCreateSerializer(data=request.data)
@@ -70,6 +80,7 @@ def task_comments(request, task_id):
         task=task,
         author=user,
         body=serializer.validated_data["body"],
+        kind=serializer.validated_data["kind"],
     )
     return Response(
         CommentSerializer(comment).data,
@@ -78,6 +89,7 @@ def task_comments(request, task_id):
 
 
 @api_view(["DELETE"])
+@throttle_classes([V2WriteThrottle])
 def task_comment_detail(request, task_id, comment_id):
     user = get_user_from_request(request)
     if not user:

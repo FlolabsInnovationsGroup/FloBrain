@@ -1,6 +1,21 @@
+"""
+Project payloads for /leadership/projects, /leadership/projects/{id} and
+/leadership/projects/new.
+
+`status` is always the raw value (on_track | at_risk | completed); the
+frontend maps it to its own labels. `status_label` carries the English label.
+"""
+from django.utils import timezone
 from rest_framework import serializers
+
+from flobrain.sanitize import PlainTextField
 from teams.models import TeamMember
-from .models import Project
+
+from .models import Project, ProjectGoal, ProjectMilestone
+
+MAX_MEMBERS = 100
+MAX_GOALS = 50
+MAX_MILESTONES = 50
 
 
 def _display_name(user):
@@ -9,36 +24,102 @@ def _display_name(user):
     return user.username or user.email
 
 
-class ProjectListSerializer(serializers.ModelSerializer):
+def person(user):
+    return {"id": str(user.id), "name": _display_name(user)} if user else None
+
+
+def project_progress(project):
     """
-    Read serializer for the /api/projects/ list and detail views.
-    Matches the frontend Project interface:
-      { id, name, teamLead, team, interns, progress, status, targetDate }
+    Progress shown on cards: the average of milestone progress when the
+    project has milestones, else the share of its tasks that are done, else
+    the stored value.
     """
-    team = serializers.SerializerMethodField()
-    team_lead = serializers.SerializerMethodField()
-    interns = serializers.SerializerMethodField()
-    status = serializers.SerializerMethodField()
+    milestones = list(project.milestones.all())
+    if milestones:
+        return round(sum(m.progress for m in milestones) / len(milestones))
+    from tasks.models import Task
 
-    def get_team(self, obj):
-        return obj.team.name
+    total = project.tasks.count()
+    if total:
+        return round(project.tasks.filter(status=Task.STATUS_DONE).count() * 100 / total)
+    return project.progress
 
-    def get_team_lead(self, obj):
-        return _display_name(obj.team_lead)
 
-    def get_interns(self, obj):
-        return TeamMember.objects.filter(team=obj.team, role="intern").count()
+def intern_count(project):
+    interns = TeamMember.objects.filter(team_id=project.team_id, role="intern")
+    member_ids = list(project.members.values_list("id", flat=True))
+    if member_ids:
+        interns = interns.filter(user_id__in=member_ids)
+    return interns.count()
 
-    def get_status(self, obj):
-        return dict(Project.STATUS_CHOICES).get(obj.status, obj.status)
 
-    class Meta:
-        model = Project
-        fields = [
-            "id", "name", "team", "team_lead",
-            "interns", "progress", "status", "target_date",
-        ]
-        read_only_fields = fields
+def timeline(milestones):
+    """Dated milestones in date order: done, then one current, then upcoming."""
+    dated = sorted((m for m in milestones if m.target_date), key=lambda m: (m.target_date, m.position, m.id))
+    stages, current_given = [], False
+    for m in dated:
+        if m.progress >= 100:
+            state = "done"
+        elif not current_given:
+            state, current_given = "current", True
+        else:
+            state = "upcoming"
+        stages.append({"id": m.id, "label": m.label, "date": m.target_date.isoformat(), "state": state})
+    return stages
+
+
+def goal_data(goal):
+    return {"id": goal.id, "label": goal.label, "done": goal.done}
+
+
+def milestone_data(milestone):
+    return {
+        "id": milestone.id,
+        "label": milestone.label,
+        "progress": milestone.progress,
+        "target_date": milestone.target_date.isoformat() if milestone.target_date else None,
+    }
+
+
+def project_row(project):
+    """One row of GET /api/projects/ (and the base of the detail payload)."""
+    return {
+        "id": project.id,
+        "name": project.name,
+        "team": project.team.name,
+        "team_id": project.team_id,
+        "team_lead": _display_name(project.team_lead),
+        "team_lead_id": str(project.team_lead_id) if project.team_lead_id else None,
+        "interns": intern_count(project),
+        "progress": project_progress(project),
+        "status": project.status,
+        "status_label": project.get_status_display(),
+        "priority": project.priority,
+        "target_date": project.target_date.isoformat() if project.target_date else None,
+    }
+
+
+def project_detail(project, *, can_edit):
+    from tasks.models import Task
+
+    milestones = list(project.milestones.all())
+    data = project_row(project)
+    data.update({
+        "description": project.description,
+        "project_type": project.project_type,
+        "tasks": project.tasks.count(),
+        "open_tasks": project.tasks.exclude(status=Task.STATUS_DONE).count(),
+        "done_tasks": project.tasks.filter(status=Task.STATUS_DONE).count(),
+        "members": [person(u) for u in project.members.order_by("username", "email")],
+        "goals": [goal_data(g) for g in project.goals.all()],
+        "milestones": [milestone_data(m) for m in milestones],
+        "timeline": timeline(milestones),
+        "created_by": person(project.created_by),
+        "created_at": project.created_at,
+        "updated_at": project.updated_at,
+        "can_edit": can_edit,
+    })
+    return data
 
 
 class TeamProjectSerializer(serializers.ModelSerializer):
@@ -46,23 +127,28 @@ class TeamProjectSerializer(serializers.ModelSerializer):
     Compact serializer used inside TeamDetailSerializer.projects[].
     Matches the frontend TeamProject interface:
       { id, name, activeTasks, closedTasks, activeInterns, progress }
-    active_tasks and closed_tasks are placeholders until a Task→Project
-    relationship is introduced.
+    Task counts come from Task.project (BE-02).
     """
     active_tasks = serializers.SerializerMethodField()
     closed_tasks = serializers.SerializerMethodField()
     active_interns = serializers.SerializerMethodField()
+    progress = serializers.SerializerMethodField()
 
     def get_active_tasks(self, obj):
-        # Placeholder until Task gets a project FK
-        return 0
+        from tasks.models import Task
+
+        return obj.tasks.exclude(status=Task.STATUS_DONE).count()
 
     def get_closed_tasks(self, obj):
-        # Placeholder until Task gets a project FK
-        return 0
+        from tasks.models import Task
+
+        return obj.tasks.filter(status=Task.STATUS_DONE).count()
 
     def get_active_interns(self, obj):
-        return TeamMember.objects.filter(team=obj.team, role="intern").count()
+        return intern_count(obj)
+
+    def get_progress(self, obj):
+        return project_progress(obj)
 
     class Meta:
         model = Project
@@ -73,91 +159,95 @@ class TeamProjectSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
-class ProjectCreateSerializer(serializers.ModelSerializer):
-    team_id = serializers.IntegerField(write_only=True)
-    team_lead_id = serializers.UUIDField(write_only=True, required=False, allow_null=True)
+class ProjectWriteSerializer(serializers.Serializer):
+    """
+    POST /api/projects/ and PATCH /api/projects/{id}/.
 
-    class Meta:
-        model = Project
-        fields = [
-            "name", "team_id", "team_lead_id",
-            "progress", "status", "target_date",
-        ]
-        extra_kwargs = {
-            "progress": {"required": False},
-            "status": {"required": False},
-            "target_date": {"required": False, "allow_null": True},
-        }
+    The team can only be set on create. People must be members of the
+    project's team. Unknown keys are rejected.
+    """
 
-    def validate_team_id(self, value):
-        from teams.models import Team
-        try:
-            self._team = Team.objects.get(id=value)
-        except Team.DoesNotExist:
-            raise serializers.ValidationError("Team not found.")
+    name = PlainTextField(max_length=255, multiline=False)
+    team_id = serializers.IntegerField(min_value=1)
+    team_lead_id = serializers.UUIDField(required=False, allow_null=True)
+    description = PlainTextField(max_length=1000, required=False, allow_blank=True)
+    project_type = PlainTextField(max_length=100, multiline=False, required=False, allow_blank=True)
+    priority = serializers.ChoiceField(choices=[c[0] for c in Project.PRIORITY_CHOICES], required=False)
+    status = serializers.ChoiceField(choices=[c[0] for c in Project.STATUS_CHOICES], required=False)
+    progress = serializers.IntegerField(min_value=0, max_value=100, required=False)
+    target_date = serializers.DateField(required=False, allow_null=True)
+    member_ids = serializers.ListField(
+        child=serializers.UUIDField(), required=False, max_length=MAX_MEMBERS
+    )
+
+    def __init__(self, *args, team=None, **kwargs):
+        # On create the team comes from team_id (checked by the view); on
+        # update it is the project's team and cannot change.
+        self.team = team
+        super().__init__(*args, **kwargs)
+        if self.instance is not None:
+            self.fields.pop("team_id")
+
+    def to_internal_value(self, data):
+        if hasattr(data, "keys"):
+            unknown = set(data.keys()) - set(self.fields)
+            if unknown:
+                raise serializers.ValidationError(
+                    {key: ["Unknown field."] for key in sorted(unknown)}
+                )
+        return super().to_internal_value(data)
+
+    def validate_target_date(self, value):
+        # A new project can't be due in the past; an existing one may already be overdue.
+        if value and self.instance is None and value < timezone.localdate():
+            raise serializers.ValidationError("Target date can't be in the past.")
         return value
 
-    def validate_team_lead_id(self, value):
-        if value is None:
-            self._team_lead = None
-            return value
+    def _team_member_ids(self):
+        return set(TeamMember.objects.filter(team=self.team).values_list("user_id", flat=True))
+
+    def validate(self, attrs):
+        if self.team is None:
+            return attrs
+        members = self._team_member_ids()
+        lead_id = attrs.get("team_lead_id")
+        if lead_id and lead_id not in members:
+            raise serializers.ValidationError({"team_lead_id": ["Must be a member of the project's team."]})
+        member_ids = attrs.get("member_ids")
+        if member_ids:
+            outside = [str(m) for m in dict.fromkeys(member_ids) if m not in members]
+            if outside:
+                raise serializers.ValidationError(
+                    {"member_ids": [f"Not members of the project's team: {', '.join(outside)}."]}
+                )
+        return attrs
+
+    def save_project(self, *, user):
         from users.models import User
-        try:
-            self._team_lead = User.objects.get(id=value)
-        except User.DoesNotExist:
-            raise serializers.ValidationError("User not found.")
-        return value
 
-    def validate_progress(self, value):
-        if not (0 <= value <= 100):
-            raise serializers.ValidationError("Progress must be between 0 and 100.")
-        return value
+        data = dict(self.validated_data)
+        data.pop("team_id", None)
+        member_ids = data.pop("member_ids", None)
+        lead_id = data.pop("team_lead_id", "unset")
 
-    def create(self, validated_data):
-        validated_data.pop("team_id")
-        validated_data.pop("team_lead_id", None)
-        team_lead = getattr(self, "_team_lead", None)
-        return Project.objects.create(
-            team=self._team,
-            team_lead=team_lead,
-            **validated_data,
-        )
+        project = self.instance or Project(team=self.team, created_by=user)
+        for field, value in data.items():
+            setattr(project, field, value)
+        if lead_id != "unset":
+            project.team_lead = User.objects.filter(id=lead_id).first() if lead_id else None
+        project.save()
+        if member_ids is not None:
+            project.members.set(User.objects.filter(id__in=set(member_ids)))
+        return project
 
 
-class ProjectUpdateSerializer(serializers.ModelSerializer):
-    team_lead_id = serializers.UUIDField(write_only=True, required=False, allow_null=True)
+class GoalWriteSerializer(serializers.Serializer):
+    label = PlainTextField(max_length=255, multiline=False)
+    done = serializers.BooleanField(required=False)
 
-    class Meta:
-        model = Project
-        fields = ["name", "team_lead_id", "progress", "status", "target_date"]
-        extra_kwargs = {
-            "name": {"required": False},
-            "progress": {"required": False},
-            "status": {"required": False},
-            "target_date": {"required": False, "allow_null": True},
-        }
 
-    def validate_team_lead_id(self, value):
-        if value is None:
-            self._team_lead = None
-            return value
-        from users.models import User
-        try:
-            self._team_lead = User.objects.get(id=value)
-        except User.DoesNotExist:
-            raise serializers.ValidationError("User not found.")
-        return value
+class MilestoneWriteSerializer(serializers.Serializer):
+    label = PlainTextField(max_length=255, multiline=False)
+    progress = serializers.IntegerField(min_value=0, max_value=100, required=False)
+    target_date = serializers.DateField(required=False, allow_null=True)
 
-    def validate_progress(self, value):
-        if not (0 <= value <= 100):
-            raise serializers.ValidationError("Progress must be between 0 and 100.")
-        return value
-
-    def update(self, instance, validated_data):
-        validated_data.pop("team_lead_id", None)
-        if hasattr(self, "_team_lead"):
-            instance.team_lead = self._team_lead
-        for attr, value in validated_data.items():
-            setattr(instance, attr, value)
-        instance.save()
-        return instance

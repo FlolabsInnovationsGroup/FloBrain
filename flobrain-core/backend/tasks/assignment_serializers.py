@@ -9,6 +9,7 @@ compatible after B1 is merged.
 from rest_framework import serializers
 
 from .models import Task
+from .serializers import TaskRelationsMixin
 
 
 def _display_name(user):
@@ -21,7 +22,7 @@ class AssignTaskInputSerializer(serializers.Serializer):
     user_id = serializers.UUIDField()
 
 
-class AssignmentTaskSerializer(serializers.ModelSerializer):
+class AssignmentTaskSerializer(TaskRelationsMixin, serializers.ModelSerializer):
     """Read-only task representation returned by the B4 endpoints."""
 
     assigned_to = serializers.SerializerMethodField()
@@ -42,6 +43,15 @@ class AssignmentTaskSerializer(serializers.ModelSerializer):
             "assigned_to",
             "created_at",
             "updated_at",
+            # V2 list fields: real team/project/assignee/creator names and
+            # the frontend's status vocabulary.
+            "team_info",
+            "ui_status",
+            "project_info",
+            "project_manager_info",
+            "assignees_info",
+            "created_by_user",
+            "sections",
         ]
         read_only_fields = fields
 

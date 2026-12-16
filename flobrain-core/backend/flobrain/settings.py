@@ -83,7 +83,15 @@ INSTALLED_APPS = [
     "projects",
     "docs",
     "calendar_app",
+    "webchat",
     "chat",
+    "time_tracking",
+    "notion_sync",
+    "masterclasses",
+    "activity",
+    "leadership",
+    "scorecards",
+    "vault",
 ]
 
 MIDDLEWARE = [
@@ -95,6 +103,8 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    # Lets activity.signals attribute changes to the JWT user of the request.
+    "activity.context.ActivityRequestMiddleware",
 ]
 
 ROOT_URLCONF = "flobrain.urls"
@@ -170,6 +180,23 @@ TIME_ZONE = "UTC"
 USE_I18N = True
 
 USE_TZ = True
+
+# Time tracking reports (time_tracking app). A report week starts on
+# WEEK_START_DAY at midnight in REPORT_TIMEZONE. WEEK_START_DAY is a weekday
+# name ("monday" ... "sunday") or a number 0-6 with Monday = 0.
+_WEEKDAY_NAMES = [
+    "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+]
+_week_start_raw = os.environ.get("WEEK_START_DAY", "monday").strip().lower()
+if _week_start_raw in _WEEKDAY_NAMES:
+    WEEK_START_DAY = _WEEKDAY_NAMES.index(_week_start_raw)
+elif _week_start_raw.isdigit() and int(_week_start_raw) <= 6:
+    WEEK_START_DAY = int(_week_start_raw)
+else:
+    raise ImproperlyConfigured(
+        "WEEK_START_DAY must be a weekday name (monday..sunday) or 0-6."
+    )
+REPORT_TIMEZONE = os.environ.get("REPORT_TIMEZONE", "UTC")
 
 
 # Static files (CSS, JavaScript, Images)
@@ -268,6 +295,12 @@ REST_FRAMEWORK = {
         "rest_framework.renderers.JSONRenderer",
     ],
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
+    # Write-endpoint limits, keyed on the JWT user (flobrain.api_support).
+    "DEFAULT_THROTTLE_RATES": {
+        "v2_write": os.environ.get("THROTTLE_V2_WRITE", "120/min"),
+        "v2_upload": os.environ.get("THROTTLE_V2_UPLOAD", "20/min"),
+        "v2_admin": os.environ.get("THROTTLE_V2_ADMIN", "6/min"),
+    },
 }
 
 SPECTACULAR_SETTINGS = {
@@ -342,20 +375,46 @@ MEMORY_COLD_STORAGE_BUCKET = os.environ.get("S3_VAULT_BUCKET", "flobrain-cold-va
 MEMORY_COLD_STORAGE_KEY = os.environ.get("AES_MASTER_KEY", "")
 
 
+# Shared cache (Flo-Chat presence, the Notion sync lock). Set CACHE_URL to a
+# Redis URL in production so every server process sees the same values;
+# without it each process has its own in-memory cache.
+CACHE_URL = os.environ.get("CACHE_URL", "")
+if CACHE_URL:
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.redis.RedisCache",
+            "LOCATION": CACHE_URL,
+            "KEY_PREFIX": "flobrain",
+        }
+    }
+
 # Django Channels - Redis Configuration
-CHANNEL_LAYERS = {
-    "default": {
-        "BACKEND": "channels_redis.core.RedisChannelLayer",
-        "CONFIG": {
-            "hosts": [
-                os.environ.get(
-                    "REDIS_URL",
-                    "redis://redis:6379/0",
-                )
-],
+# CHANNEL_LAYER=inmemory is for local development and tests on a machine
+# without Redis only: it does not work across processes, so never use it in
+# production (messages would only reach sockets on the same worker).
+if os.environ.get("CHANNEL_LAYER", "redis").lower() == "inmemory":
+    CHANNEL_LAYERS = {
+        "default": {"BACKEND": "channels.layers.InMemoryChannelLayer"},
+    }
+else:
+    CHANNEL_LAYERS = {
+        "default": {
+            "BACKEND": "channels_redis.core.RedisChannelLayer",
+            "CONFIG": {
+                "hosts": [
+                    os.environ.get(
+                        "REDIS_URL",
+                        "redis://redis:6379/0",
+                    )
+                ],
+            },
         },
-    },
-}
+    }
+
+# Chat WebSocket limits (chat.consumers).
+CHAT_MESSAGE_MAX_LENGTH = int(os.environ.get("CHAT_MESSAGE_MAX_LENGTH", "4000"))
+CHAT_RATE_LIMIT_MESSAGES = int(os.environ.get("CHAT_RATE_LIMIT_MESSAGES", "10"))
+CHAT_RATE_LIMIT_WINDOW_SECONDS = float(os.environ.get("CHAT_RATE_LIMIT_WINDOW_SECONDS", "5"))
 
 # Celery Configuration
 CELERY_BROKER_URL = os.environ.get(
@@ -372,3 +431,88 @@ CELERY_ACCEPT_CONTENT = ["json"]
 CELERY_TASK_SERIALIZER = "json"
 CELERY_RESULT_SERIALIZER = "json"
 CELERY_TIMEZONE = TIME_ZONE
+
+# Notion integration (notion_sync). The token is a Notion internal-integration
+# secret; never commit it. Without it the sync is disabled and the V2 endpoints
+# serve FloBrain data only. The IDs are Notion *data source* IDs (API version
+# 2025-09-03), not secrets; override them per environment if needed.
+NOTION_API_TOKEN = os.environ.get("NOTION_API_TOKEN", "")
+NOTION_API_VERSION = os.environ.get("NOTION_API_VERSION", "2025-09-03")
+NOTION_API_BASE_URL = "https://api.notion.com/v1"
+NOTION_TASKS_DATA_SOURCE_ID = os.environ.get(
+    "NOTION_TASKS_DATA_SOURCE_ID", "88a7599a-86f4-4cb1-ba53-1af64ffbbf17"
+)
+NOTION_MEMBERS_DATA_SOURCE_ID = os.environ.get(
+    "NOTION_MEMBERS_DATA_SOURCE_ID", "286a1576-9551-80fa-bc7c-000bc1bd2cbe"
+)
+NOTION_TEAMS_DATA_SOURCE_ID = os.environ.get(
+    "NOTION_TEAMS_DATA_SOURCE_ID", "f84f44df-7c8a-4c2f-9231-22d91b2057b0"
+)
+NOTION_HTTP_TIMEOUT_SECONDS = float(os.environ.get("NOTION_HTTP_TIMEOUT_SECONDS", "15"))
+NOTION_SYNC_INTERVAL_MINUTES = int(os.environ.get("NOTION_SYNC_INTERVAL_MINUTES", "10"))
+NOTION_MASTERCLASSES_DATA_SOURCE_ID = os.getenv(
+    "NOTION_MASTERCLASSES_DATA_SOURCE_ID",
+    "",
+)
+
+CELERY_BEAT_SCHEDULE = {
+    # Retries Kimai syncs that failed and deletes removed timesheets.
+    "kimai-sync-sweep": {
+        "task": "time_tracking.tasks.sync_pending_time_entries",
+        "schedule": int(os.environ.get("KIMAI_SYNC_INTERVAL_SECONDS", "120")),
+    },
+    # Removes chat attachments uploaded but never sent (older than 24h).
+    "chat-attachment-cleanup": {
+        "task": "chat.tasks.cleanup_orphan_chat_attachments",
+        "schedule": 60 * 60,
+    },
+}
+
+if NOTION_API_TOKEN:
+    CELERY_BEAT_SCHEDULE |= {
+        "notion-sync": {
+            "task": "notion_sync.tasks.sync_notion",
+            "schedule": NOTION_SYNC_INTERVAL_MINUTES * 60,
+        },
+        # Nightly full sync also removes pages deleted in Notion.
+        "notion-full-sync": {
+            "task": "notion_sync.tasks.sync_notion",
+            "schedule": 24 * 60 * 60,
+            "kwargs": {"full": True},
+        },
+    }
+
+# V2 uploads (task progress-update files).
+# Weekly hours an intern is expected to log (interns list progress bar).
+INTERN_WEEKLY_TARGET_HOURS = int(os.environ.get("INTERN_WEEKLY_TARGET_HOURS", "40"))
+TASK_UPDATE_FILE_MAX_BYTES = int(os.environ.get("TASK_UPDATE_FILE_MAX_BYTES", str(10 * 1024 * 1024)))
+# FloVault: maximum size of one uploaded file.
+VAULT_FILE_MAX_BYTES = int(os.environ.get("VAULT_FILE_MAX_BYTES", str(50 * 1024 * 1024)))
+TASK_UPDATE_MAX_FILES = int(os.environ.get("TASK_UPDATE_MAX_FILES", "5"))
+
+# Flo-Chat: maximum size of one attachment.
+CHAT_ATTACHMENT_MAX_BYTES = int(os.environ.get("CHAT_ATTACHMENT_MAX_BYTES", str(25 * 1024 * 1024)))
+
+# Kimai (open-source time tracking engine behind the Flo-Timer).
+# Leave KIMAI_URL or KIMAI_API_TOKEN empty to run the timer without Kimai.
+# The token belongs to a Kimai service account with the
+# ROLE_SUPER_ADMIN role (it creates users and timesheets for members).
+KIMAI_URL = os.environ.get("KIMAI_URL", "")
+KIMAI_API_TOKEN = os.environ.get("KIMAI_API_TOKEN", "")
+# Plain http is refused unless allowed (only for a private Docker network).
+KIMAI_ALLOW_HTTP = os.environ.get("KIMAI_ALLOW_HTTP", "false").lower() == "true"
+KIMAI_VERIFY_TLS = os.environ.get("KIMAI_VERIFY_TLS", "true").lower() == "true"
+KIMAI_TIMEOUT_SECONDS = float(os.environ.get("KIMAI_TIMEOUT_SECONDS", "10"))
+# Optional: an existing Kimai activity id; otherwise "FloBrain work" is created.
+KIMAI_ACTIVITY_ID = os.environ.get("KIMAI_ACTIVITY_ID") or None
+KIMAI_CUSTOMER_COUNTRY = os.environ.get("KIMAI_CUSTOMER_COUNTRY", "US")
+KIMAI_CUSTOMER_CURRENCY = os.environ.get("KIMAI_CUSTOMER_CURRENCY", "USD")
+
+# Calendar meetings: Zoom Server-to-Server OAuth app. When all three are
+# set, FloBrain creates the Zoom meeting itself; otherwise organizers paste
+# a Zoom / Google Meet / Teams link.
+ZOOM_ACCOUNT_ID = os.environ.get("ZOOM_ACCOUNT_ID", "")
+ZOOM_CLIENT_ID = os.environ.get("ZOOM_CLIENT_ID", "")
+ZOOM_CLIENT_SECRET = os.environ.get("ZOOM_CLIENT_SECRET", "")
+# Domain used in iCalendar UIDs (calendar invites / .ics files).
+CALENDAR_UID_DOMAIN = os.environ.get("CALENDAR_UID_DOMAIN", "flobrain.app")

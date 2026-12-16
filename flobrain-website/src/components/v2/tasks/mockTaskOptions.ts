@@ -34,7 +34,7 @@ export const mockTeams: TaskOption[] = [
   { id: "team-1", label: "Flo-Brain Front End" },
   { id: "team-2", label: "Flo-Brain Backend" },
   { id: "team-3", label: "AI & Robotics Team" },
-  { id: "team-4", label: "Design Team" },
+  { id: "team-4", label: "UX/UI Design" },
   { id: "team-5", label: "Analytics Team" },
 ];
 
@@ -47,6 +47,12 @@ export const mockProjects: TaskProjectOption[] = [
   },
   { id: "project-2", label: "Memory Graph v2", teamId: "team-2", projectManagerId: "person-5" },
   { id: "project-3", label: "Robotics Dashboard", teamId: "team-3", projectManagerId: "person-8" },
+  {
+    id: "project-flohealth",
+    label: "FloHealth",
+    teamId: "team-4",
+    projectManagerId: "person-3",
+  },
   { id: "project-4", label: "Brand Refresh" },
 ];
 

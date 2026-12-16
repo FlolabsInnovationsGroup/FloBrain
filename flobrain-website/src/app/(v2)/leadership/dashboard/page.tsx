@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import LeadershipDashboardPanel from "@/components/v2/LeadershipDashboardPanel";
+import LeadershipDashboardPanel from "@/components/v2/leadership/dashboard/LeadershipDashboardPanel";
 
 export const metadata: Metadata = {
   title: "Dashboard",

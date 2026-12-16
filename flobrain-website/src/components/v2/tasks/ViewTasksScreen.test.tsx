@@ -8,7 +8,7 @@ describe("ViewTasksScreen", () => {
   it("renders the confirmed meeting columns and task rows", () => {
     render(<ViewTasksScreen tasks={mockTasks} />);
 
-    expect(screen.getByRole("heading", { name: /TASKS: FLOHEALTH/i })).toBeInTheDocument();
+    expect(screen.queryByRole("heading")).not.toBeInTheDocument();
     for (const label of ["TASK", "Created by:", "Assigned to:", "STATUS", "DUE DATE"]) {
       expect(screen.getByRole("columnheader", { name: label })).toBeInTheDocument();
     }

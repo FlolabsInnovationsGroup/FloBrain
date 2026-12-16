@@ -1,3 +1,4 @@
+
 from django.db import models
 
 
@@ -24,6 +25,7 @@ class Document(models.Model):
 class DocumentAttachment(models.Model):
     name = models.CharField(max_length=255)
     file = models.FileField(upload_to="attachments/%Y/%m/")
+    extracted_text = models.TextField(blank=True, default="")
     uploaded_by = models.ForeignKey(
         "users.User",
         on_delete=models.CASCADE,

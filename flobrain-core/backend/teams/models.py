@@ -6,6 +6,16 @@ from users.models import User
 class Team(models.Model):
     name = models.CharField(max_length=255)
     description = models.TextField(blank=True, null=True)
+    # BE-07: department shown on the create-team form.
+    department = models.CharField(max_length=100, blank=True, default="")
+    # Link to the matching row in the Notion "Teams" data source, so V2
+    # dashboards can include that team's Notion tasks (see notion_sync).
+    notion_team_id = models.CharField(
+        max_length=36,
+        blank=True,
+        null=True,
+        unique=True,
+    )
     created_by = models.ForeignKey(
         "users.User",
         on_delete=models.CASCADE,

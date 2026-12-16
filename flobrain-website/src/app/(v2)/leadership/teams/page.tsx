@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { TeamsOverview } from "./teams-overview";
+import { TeamsOverview } from "@/components/v2/leadership/teams/TeamsOverview";
 
 export const metadata: Metadata = {
   title: "Teams",
