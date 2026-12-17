@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import type { MeetingRoomState } from "./meetingTypes";
 import {
   ChatBubbleIcon,
@@ -17,7 +18,9 @@ type MeetingControlsProps = {
   cameraOn: boolean;
   onToggleMicrophone: () => void;
   onToggleCamera: () => void;
-  onLeave: () => void;
+  onLeave?: () => void;
+  /** Replaces the Leave button on the right, e.g. Cancel + Join Meeting on the join screens. */
+  actions?: ReactNode;
 };
 
 export function MeetingControls({
@@ -27,6 +30,7 @@ export function MeetingControls({
   onToggleMicrophone,
   onToggleCamera,
   onLeave,
+  actions,
 }: MeetingControlsProps) {
   return (
     <footer className="fb-meeting-controls" data-state={state} aria-label="Meeting controls">
@@ -87,9 +91,11 @@ export function MeetingControls({
       </div>
 
       <div className="fb-meeting-controls-right">
-        <button type="button" className="fb-meeting-leave-btn" onClick={onLeave}>
-          Leave
-        </button>
+        {actions ?? (
+          <button type="button" className="fb-meeting-leave-btn" onClick={onLeave}>
+            Leave
+          </button>
+        )}
       </div>
     </footer>
   );

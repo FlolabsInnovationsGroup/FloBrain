@@ -1,22 +1,14 @@
 "use client";
 
 import type { MeetingRoomData, MeetingRoomState } from "./meetingTypes";
-import { CalendarIcon, LinkIcon, PlusIcon } from "./MeetingIcons";
+import { PlusIcon } from "./MeetingIcons";
+import { MeetingUpcomingList } from "./MeetingUpcomingList";
 
 type MeetingSidebarProps = {
   state: MeetingRoomState;
   room: MeetingRoomData;
   onEnterRooms: () => void;
 };
-
-async function copyToClipboard(value: string) {
-  if (typeof navigator === "undefined" || !navigator.clipboard) return;
-  try {
-    await navigator.clipboard.writeText(value);
-  } catch {
-    // Clipboard permissions are optional for this UI-only screen.
-  }
-}
 
 export function MeetingSidebar({ state, room, onEnterRooms }: MeetingSidebarProps) {
   const isWaiting = state === "waiting";
@@ -33,40 +25,7 @@ export function MeetingSidebar({ state, room, onEnterRooms }: MeetingSidebarProp
       <div className="fb-meeting-sidebar-panel">
         <p className="fb-meeting-sidebar-heading">Upcoming Meetings</p>
 
-        <div className="fb-meeting-upcoming-list">
-          {room.upcomingMeetings.map((meeting) => (
-            <article
-              key={meeting.id}
-              className={`fb-meeting-upcoming-card${
-                meeting.highlighted ? " fb-meeting-upcoming-card--highlighted" : ""
-              }`}
-            >
-              <p className="fb-meeting-upcoming-time">
-                {isWaiting ? <CalendarIcon size={9} className="fb-meeting-upcoming-icon" /> : null}
-                <span>{meeting.timeLabel}</span>
-              </p>
-              <p className="fb-meeting-upcoming-title">{meeting.title}</p>
-              <div className="fb-meeting-upcoming-meta">
-                <span className="fb-meeting-upcoming-tag">{meeting.tag}</span>
-                <span className="fb-meeting-upcoming-recurrence">{meeting.recurrence}</span>
-              </div>
-              <div className="fb-meeting-upcoming-link-row">
-                {isWaiting ? <LinkIcon size={9} className="fb-meeting-upcoming-icon" /> : null}
-                <span className="fb-meeting-upcoming-link" title={meeting.linkLabel}>
-                  {meeting.linkLabel}
-                </span>
-                <button
-                  type="button"
-                  className="fb-meeting-copy"
-                  aria-label={`Copy link for ${meeting.title}`}
-                  onClick={() => void copyToClipboard(meeting.linkUrl)}
-                >
-                  Copy
-                </button>
-              </div>
-            </article>
-          ))}
-        </div>
+        <MeetingUpcomingList meetings={room.upcomingMeetings} showIcons={isWaiting} />
 
         <button type="button" className="fb-meeting-view-all">
           View all {room.upcomingCount} events
