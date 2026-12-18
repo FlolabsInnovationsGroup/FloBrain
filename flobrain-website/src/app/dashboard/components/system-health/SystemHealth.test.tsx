@@ -53,7 +53,6 @@ describe("SystemHealth Component", () => {
   it("should show FloBrain connect message when the request fails without a backend error", async () => {
     mockGetDashboardHealth.mockResolvedValue({
       error: "Couldn't connect to FloBrain",
-      details: "Network Error",
       status: 0,
     });
 

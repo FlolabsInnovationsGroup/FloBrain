@@ -5,36 +5,26 @@
 
 import { apiClient } from "./axios";
 import type { BrainChatApi, BrainChatDetailApi } from "./api";
+import type { AssignmentTaskApi } from "./api/tasks";
+
+// Teams and projects live in lib/api/; re-exported so existing imports keep working.
+export {
+  fetchTeams,
+  fetchTeam,
+  type TeamApi,
+  type TeamDetailApi,
+  type TeamMemberApi,
+  type TeamProjectApi,
+} from "./api/teams";
+export {
+  fetchProjects,
+  createProject,
+  type CreateProjectPayload,
+  type ProjectApi,
+  type ProjectStatusApi,
+} from "./api/projects";
 
 // ─── Backend response types ───────────────────────────────────────────────────
-
-export type TeamApi = {
-  id: number;
-  name: string;
-  description: string;
-  lead: string;
-  member_count: number;
-  progress: number;
-  completed_tasks: number;
-  total_tasks: number;
-  created_at: string;
-};
-
-export type TeamProjectApi = {
-  id: number;
-  name: string;
-  active_tasks: number;
-  closed_tasks: number;
-  active_interns: number;
-  progress: number;
-};
-
-export type TeamDetailApi = TeamApi & {
-  blockers: number;
-  active_interns: number;
-  active_projects: number;
-  projects: TeamProjectApi[];
-};
 
 export type InternApi = {
   id: string;
@@ -46,17 +36,6 @@ export type InternApi = {
   specialization: string;
 };
 
-export type ProjectApi = {
-  id: number;
-  name: string;
-  team: string;
-  team_lead: string;
-  interns: number;
-  progress: number;
-  status: string;
-  target_date: string | null;
-};
-
 export type QuickPromptApi = {
   id: number;
   category: "writing" | "ideas" | "planning" | "summarize";
@@ -65,39 +44,14 @@ export type QuickPromptApi = {
   prompt: string;
 };
 
-/** Stored values of projects.Project.status. */
-export type ProjectStatusApi = "on_track" | "at_risk" | "completed";
+export type TaskBoardApi = AssignmentTaskApi["board"];
 
-/** Body of POST /api/projects/ (team leads only). */
-export type CreateProjectPayload = {
-  name: string;
-  team_id: number;
-  /** User UUID of the project manager. */
-  team_lead_id: string | null;
-  status: ProjectStatusApi;
-  /** YYYY-MM-DD */
-  target_date: string | null;
-};
-
-export type TaskBoardApi = {
-  id: number;
-  name: string;
-  board_type: "personal" | "team";
-};
-
-export type AssignedTaskApi = {
-  id: string;
-  title: string;
-  description: string;
-  status: "active" | "pending" | "overdue" | "inactive" | "completed";
-  priority: "high" | "medium" | "low";
-  due_date: string | null;
-  board: TaskBoardApi;
-  created_by: string;
-  assigned_to: { id: string; name: string } | null;
-  created_at: string;
-  updated_at: string;
-};
+/**
+ * Rows of /api/tasks/assigned-to-me/ and /created-by-me/ (full type in lib/api/tasks.ts).
+ * `status` is the stored value (todo, in_progress, done, ...); use `ui_status` for the
+ * V2 vocabulary (active, pending, overdue, inactive, completed).
+ */
+export type AssignedTaskApi = AssignmentTaskApi;
 
 export type RecentDocActivityApi = {
   id: number;
@@ -122,40 +76,17 @@ export type AttachmentApi = {
 };
 
 // ─── Calendar API types ───────────────────────────────────────────────────────
+// Calendar, meeting and to-do types and functions live in ./api/calendar.ts;
+// they are re-exported here so existing imports keep working.
 
-export type CalendarEventType = "life" | "work";
-
-export type CalendarEventApi = {
-  id: number;
-  title: string;
-  event_type: CalendarEventType;
-  date: string;
-  start_time: string;
-  end_time: string;
-};
-
-export type CalendarEventPayload = {
-  title: string;
-  event_type: CalendarEventType;
-  date: string;
-  start_time: string;
-  end_time: string;
-};
-
-export type TodoApi = {
-  id: number;
-  title: string;
-  completed: boolean;
-};
-
-export type TodoPayload = {
-  title: string;
-};
-
-export type TodoUpdatePayload = {
-  title?: string;
-  completed?: boolean;
-};
+export type {
+  CalendarEventType,
+  CalendarEventApi,
+  CalendarEventPayload,
+  TodoApi,
+  TodoPayload,
+  TodoUpdatePayload,
+} from "./api/calendar";
 
 // ─── TanStack Query keys ──────────────────────────────────────────────────────
 
@@ -177,38 +108,10 @@ export const v2Keys = {
   profile: ["v2", "profile"] as const,
 };
 
-// ─── Teams API ────────────────────────────────────────────────────────────────
-
-export async function fetchTeams(): Promise<TeamApi[]> {
-  const r = await apiClient.get<TeamApi[]>("/api/teams/");
-  return r.data;
-}
-
-export async function fetchTeam(
-  id: string | number,
-): Promise<TeamDetailApi> {
-  const r = await apiClient.get<TeamDetailApi>(`/api/teams/${id}/`);
-  return r.data;
-}
-
 // ─── Interns API ──────────────────────────────────────────────────────────────
 
 export async function fetchInterns(): Promise<InternApi[]> {
   const r = await apiClient.get<InternApi[]>("/api/interns/");
-  return r.data;
-}
-
-// ─── Projects API ─────────────────────────────────────────────────────────────
-
-export async function fetchProjects(): Promise<ProjectApi[]> {
-  const r = await apiClient.get<ProjectApi[]>("/api/projects/");
-  return r.data;
-}
-
-export async function createProject(
-  payload: CreateProjectPayload,
-): Promise<ProjectApi> {
-  const r = await apiClient.post<ProjectApi>("/api/projects/", payload);
   return r.data;
 }
 
@@ -245,99 +148,18 @@ export async function fetchAttachments(): Promise<AttachmentApi[]> {
   return r.data;
 }
 
-// ─── Calendar Events API ──────────────────────────────────────────────────────
+// ─── Calendar Events + To-Do API (see ./api/calendar.ts) ──────────────────────
 
-/**
- * GET /api/calendar/events/
- *
- * Optional filters:
- * month: YYYY-MM
- * eventType: "life" | "work"
- */
-export async function fetchCalendarEvents(
-  month?: string,
-  eventType?: CalendarEventType,
-): Promise<CalendarEventApi[]> {
-  const r = await apiClient.get<CalendarEventApi[]>(
-    "/api/calendar/events/",
-    {
-      params: {
-        ...(month ? { month } : {}),
-        ...(eventType ? { event_type: eventType } : {}),
-      },
-    },
-  );
-
-  return r.data;
-}
-
-/** POST /api/calendar/events/ */
-export async function createCalendarEvent(
-  payload: CalendarEventPayload,
-): Promise<CalendarEventApi> {
-  const r = await apiClient.post<CalendarEventApi>(
-    "/api/calendar/events/",
-    payload,
-  );
-
-  return r.data;
-}
-
-/** PATCH /api/calendar/events/{id}/ */
-export async function updateCalendarEvent(
-  id: number,
-  payload: Partial<CalendarEventPayload>,
-): Promise<CalendarEventApi> {
-  const r = await apiClient.patch<CalendarEventApi>(
-    `/api/calendar/events/${id}/`,
-    payload,
-  );
-
-  return r.data;
-}
-
-/** DELETE /api/calendar/events/{id}/ */
-export async function deleteCalendarEvent(id: number): Promise<void> {
-  await apiClient.delete(`/api/calendar/events/${id}/`);
-}
-
-// ─── Calendar To-Do API ───────────────────────────────────────────────────────
-
-/** GET /api/calendar/todos/ */
-export async function fetchTodos(): Promise<TodoApi[]> {
-  const r = await apiClient.get<TodoApi[]>("/api/calendar/todos/");
-  return r.data;
-}
-
-/** POST /api/calendar/todos/ */
-export async function createTodo(
-  payload: TodoPayload,
-): Promise<TodoApi> {
-  const r = await apiClient.post<TodoApi>(
-    "/api/calendar/todos/",
-    payload,
-  );
-
-  return r.data;
-}
-
-/** PATCH /api/calendar/todos/{id}/ */
-export async function updateTodo(
-  id: number,
-  payload: TodoUpdatePayload,
-): Promise<TodoApi> {
-  const r = await apiClient.patch<TodoApi>(
-    `/api/calendar/todos/${id}/`,
-    payload,
-  );
-
-  return r.data;
-}
-
-/** DELETE /api/calendar/todos/{id}/ */
-export async function deleteTodo(id: number): Promise<void> {
-  await apiClient.delete(`/api/calendar/todos/${id}/`);
-}
+export {
+  fetchCalendarEvents,
+  createCalendarEvent,
+  updateCalendarEvent,
+  deleteCalendarEvent,
+  fetchTodos,
+  createTodo,
+  updateTodo,
+  deleteTodo,
+} from "./api/calendar";
 
 // ─── Helper: format ISO date string → "Dec 15, 2026" ─────────────────────────
 

@@ -18,6 +18,7 @@ const LIST_MONTHS = [
 
 /** Figma list dates look like "Aug. 28 2026". */
 export function formatTaskListDate(iso: string): string {
+  if (!iso) return "—";
   if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
   const [year, month, day] = iso.split("-").map(Number);
   const date = new Date(year, month - 1, day);

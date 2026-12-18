@@ -2,13 +2,25 @@
 
 import Link from "next/link";
 import { ChevronLeft } from "lucide-react";
-import { useId, useState, type ChangeEvent } from "react";
+import { useState } from "react";
+import { useMutation, useQuery } from "@tanstack/react-query";
 
-import type { Task } from "@/types/task";
+import type { Task, TaskStatus } from "@/types/task";
 import { CollapsibleSection } from "@/components/v2/form/CollapsibleSection";
-import { formatAssigneeSummary, taskListStatusLabel } from "@/lib/taskDisplay";
+import { apiErrorMessage } from "@/lib/api/common";
+import {
+  assignTask,
+  unassignTask,
+  updateTask,
+  type TaskWritableUiStatus,
+} from "@/lib/api/tasks";
+import { fetchUserDirectory, usersKeys } from "@/lib/api/users";
+import { formatAssigneeSummary, formatTaskListDate, taskListStatusLabel } from "@/lib/taskDisplay";
 
 import { DesignScrollbar } from "./DesignScrollbar";
+import { TaskCollaborationPanels } from "./TaskCollaborationPanels";
+import { TaskReviewPanel } from "./TaskReviewPanel";
+import { useInvalidateTasks } from "./useTaskHelpers";
 
 import "./TaskViews.css";
 import "./CreateTaskForm.css";
@@ -25,116 +37,15 @@ const DETAIL_SECTIONS: readonly {
   { key: "acceptanceCriteria", title: "Acceptance Criteria" },
 ];
 
-type CollaborationPanelConfig = {
-  id: string;
-  title: string;
-  hint: string | null;
-  fields: readonly {
-    key: string;
-    label: string;
-    placeholder: string;
-    multiline?: boolean;
-  }[];
-};
-
-/** Figma collaboration rows — local inputs until backend exists. */
-const COLLABORATION_PANELS: readonly CollaborationPanelConfig[] = [
-  {
-    id: "progress",
-    title: "Progress Updates / WIP",
-    hint: "(files, progress, next steps)",
-    fields: [
-      {
-        key: "files",
-        label: "Files / links",
-        placeholder: "Paste file names or links",
-      },
-      {
-        key: "progress",
-        label: "Progress",
-        placeholder: "What moved forward?",
-        multiline: true,
-      },
-      {
-        key: "nextSteps",
-        label: "Next steps",
-        placeholder: "What comes next?",
-        multiline: true,
-      },
-    ],
-  },
-  {
-    id: "comments",
-    title: "Team/Task Comments",
-    hint: "(feedback, questions, blockers)",
-    fields: [
-      {
-        key: "feedback",
-        label: "Feedback",
-        placeholder: "Share feedback",
-        multiline: true,
-      },
-      {
-        key: "questions",
-        label: "Questions",
-        placeholder: "Ask a question",
-        multiline: true,
-      },
-      {
-        key: "blockers",
-        label: "Blockers",
-        placeholder: "Call out blockers",
-        multiline: true,
-      },
-    ],
-  },
-  {
-    id: "resources",
-    title: "Related Resources",
-    hint: "(docs, specs, reports, designs)",
-    fields: [
-      {
-        key: "title",
-        label: "Resource title",
-        placeholder: "Doc, spec, report, or design name",
-      },
-      {
-        key: "url",
-        label: "Link",
-        placeholder: "https://",
-      },
-      {
-        key: "notes",
-        label: "Notes",
-        placeholder: "Why this resource matters",
-        multiline: true,
-      },
-    ],
-  },
-  {
-    id: "brainwriting",
-    title: "Brainwriting",
-    hint: null,
-    fields: [
-      {
-        key: "idea",
-        label: "Idea",
-        placeholder: "Capture an idea for the team",
-        multiline: true,
-      },
-    ],
-  },
-] as const;
-
-/** Prototype meeting block from Lead Controls Figma (node 47:204). */
-const MEETING_DETAILS = {
-  linkLabel: "Zoom Login",
-  email: "zoom.buddy@flolabsinnovations.com",
-  password: "7Usd4VR!2",
-} as const;
+const WRITABLE_STATUSES: readonly TaskWritableUiStatus[] = ["pending", "active", "inactive", "completed"];
 
 type TaskDetailsScreenProps = {
   task: Task;
+  /** Numeric task id used by the API. */
+  taskId: number;
+  currentUserId?: string;
+  /** Viewer leads the task's team (may remove others' updates, resources, ideas). */
+  isTeamLead?: boolean;
 };
 
 function sectionBody(value: string | string[]) {
@@ -142,8 +53,8 @@ function sectionBody(value: string | string[]) {
     if (value.length === 0) return <p className="fb-v2-task-detail-empty">No items yet.</p>;
     return (
       <ul className="fb-v2-task-detail-list">
-        {value.map((item) => (
-          <li key={item}>{item}</li>
+        {value.map((item, index) => (
+          <li key={`${index}-${item}`}>{item}</li>
         ))}
       </ul>
     );
@@ -165,77 +76,143 @@ function BackToTasksLink() {
   );
 }
 
-function CollaborationPanel({ panel }: { panel: CollaborationPanelConfig }) {
-  const [open, setOpen] = useState(false);
-  const [values, setValues] = useState<Record<string, string>>(() =>
-    Object.fromEntries(panel.fields.map((field) => [field.key, ""]))
-  );
-  const regionId = useId();
-  const toggleLabel = panel.hint ? `${panel.title} ${panel.hint}` : panel.title;
-
-  return (
-    <div className="fb-v2-task-detail-panel" data-open={open ? "true" : undefined}>
-      <button
-        type="button"
-        className="fb-v2-task-detail-panel-toggle"
-        aria-expanded={open}
-        aria-controls={regionId}
-        aria-label={toggleLabel}
-        onClick={() => setOpen((previous) => !previous)}
-      >
-        <span className="fb-v2-task-detail-panel-label">
-          <span className="fb-v2-task-detail-panel-title">{panel.title}</span>
-          {panel.hint ? <span className="fb-v2-task-detail-panel-hint"> {panel.hint}</span> : null}
-        </span>
-        <span className="fb-v2-task-detail-panel-add" aria-hidden="true">
-          {open ? "−" : "+"}
-        </span>
-      </button>
-
-      <div
-        id={regionId}
-        className="fb-v2-task-detail-panel-body"
-        role="region"
-        aria-label={panel.title}
-        hidden={!open}
-      >
-        {panel.fields.map((field) => {
-          const fieldId = `${panel.id}-${field.key}`;
-          const sharedProps = {
-            id: fieldId,
-            name: fieldId,
-            className: field.multiline
-              ? "fb-v2-task-input fb-v2-task-textarea"
-              : "fb-v2-task-input",
-            placeholder: field.placeholder,
-            value: values[field.key] ?? "",
-            onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-              const nextValue = event.target.value;
-              setValues((previous) => ({ ...previous, [field.key]: nextValue }));
-            },
-          };
-
-          return (
-            <label key={field.key} className="fb-v2-task-detail-panel-field" htmlFor={fieldId}>
-              <span className="fb-v2-task-detail-panel-field-label">{field.label}</span>
-              {field.multiline ? (
-                <textarea {...sharedProps} rows={3} />
-              ) : (
-                <input type="text" {...sharedProps} />
-              )}
-            </label>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
 /**
  * Task Details template from Lead Controls Figma (node 47:207).
  * "Back to tasks" renders inline above the detail content, below the shared nav band.
  */
-export function TaskDetailsScreen({ task }: TaskDetailsScreenProps) {
+function StatusControl({ task, taskId }: { task: Task; taskId: number }) {
+  const invalidateTasks = useInvalidateTasks();
+  const [status, setStatus] = useState<TaskStatus>(task.status);
+  const [error, setError] = useState("");
+  const mutation = useMutation({
+    mutationFn: (next: TaskWritableUiStatus) => updateTask(taskId, { status: next }),
+    onMutate: (next) => {
+      setError("");
+      const previous = status;
+      setStatus(next);
+      return { previous };
+    },
+    onSuccess: (updated) => setStatus(updated.ui_status),
+    onError: (err, _next, context) => {
+      if (context) setStatus(context.previous);
+      setError(apiErrorMessage(err, "The status could not be changed."));
+    },
+    onSettled: invalidateTasks,
+  });
+
+  return (
+    <>
+      <select
+        aria-label="Change status"
+        className="fb-v2-board-select"
+        data-tone={status}
+        value={status}
+        disabled={mutation.isPending}
+        onChange={(event) => mutation.mutate(event.target.value as TaskWritableUiStatus)}
+      >
+        {status === "overdue" ? (
+          <option value="overdue" disabled>
+            {taskListStatusLabel("overdue")}
+          </option>
+        ) : null}
+        {WRITABLE_STATUSES.map((option) => (
+          <option key={option} value={option}>
+            {taskListStatusLabel(option)}
+          </option>
+        ))}
+      </select>
+      {error ? (
+        <span className="fb-v2-collab-error" role="alert">
+          {" "}
+          {error}
+        </span>
+      ) : null}
+    </>
+  );
+}
+
+/** Assign a team member (POST /assign/) or clear the primary assignee (DELETE /assign/). */
+function AssignControl({ task, taskId }: { task: Task; taskId: number }) {
+  const invalidateTasks = useInvalidateTasks();
+  const [userId, setUserId] = useState("");
+  const [error, setError] = useState("");
+  const teamId = Number(task.team.id);
+  const query = { team_id: teamId, page_size: 100 };
+  const members = useQuery({
+    queryKey: usersKeys.directory(query),
+    queryFn: () => fetchUserDirectory(query),
+    enabled: Number.isSafeInteger(teamId) && teamId > 0,
+  });
+  const onError = (err: unknown) => setError(apiErrorMessage(err, "The assignment could not be changed."));
+  const assign = useMutation({
+    mutationFn: (id: string) => assignTask(taskId, id),
+    onSuccess: () => {
+      setUserId("");
+      setError("");
+      invalidateTasks();
+    },
+    onError,
+  });
+  const unassign = useMutation({
+    mutationFn: () => unassignTask(taskId),
+    onSuccess: () => {
+      setError("");
+      invalidateTasks();
+    },
+    onError,
+  });
+
+  if (!members.data) return null;
+  const assignedIds = new Set(task.assignedTo.map((person) => person.id));
+  const candidates = members.data.results.filter((person) => !assignedIds.has(person.id));
+
+  return (
+    <div className="fb-v2-assign">
+      <label className="sr-only" htmlFor={`assign-${taskId}`}>
+        Assign a team member
+      </label>
+      <select
+        id={`assign-${taskId}`}
+        className="fb-v2-board-select"
+        value={userId}
+        onChange={(event) => setUserId(event.target.value)}
+      >
+        <option value="">Assign someone…</option>
+        {candidates.map((person) => (
+          <option key={person.id} value={person.id}>
+            {person.name}
+          </option>
+        ))}
+      </select>
+      <button
+        type="button"
+        className="fb-v2-board-btn"
+        disabled={!userId || assign.isPending}
+        onClick={() => assign.mutate(userId)}
+      >
+        Assign
+      </button>
+      {task.assignedTo.length > 0 ? (
+        <button
+          type="button"
+          className="fb-v2-board-btn"
+          disabled={unassign.isPending}
+          onClick={() => unassign.mutate()}
+        >
+          Unassign {task.assignedTo[0].name}
+        </button>
+      ) : null}
+      {error ? (
+        <p className="fb-v2-collab-error" role="alert">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+export function TaskDetailsScreen({ task, taskId, currentUserId, isTeamLead }: TaskDetailsScreenProps) {
+  const isTaskCreator = Boolean(currentUserId) && task.createdBy.id === currentUserId;
   return (
     <div className="fb-v2-task-detail" data-fb-v2-task-detail="">
       <BackToTasksLink />
@@ -251,7 +228,9 @@ export function TaskDetailsScreen({ task }: TaskDetailsScreenProps) {
             </div>
             <div>
               <dt>Status:</dt>
-              <dd data-tone={task.status}>{taskListStatusLabel(task.status)}</dd>
+              <dd data-tone={task.status}>
+                <StatusControl key={task.status} task={task} taskId={taskId} />
+              </dd>
             </div>
             <div>
               <dt>Team:</dt>
@@ -261,7 +240,19 @@ export function TaskDetailsScreen({ task }: TaskDetailsScreenProps) {
               <dt>Project</dt>
               <dd>{task.project.name}</dd>
             </div>
+            <div>
+              <dt>Due:</dt>
+              <dd>{formatTaskListDate(task.dueDate)}</dd>
+            </div>
+            <div>
+              <dt>Created by:</dt>
+              <dd>{task.createdBy.name}</dd>
+            </div>
           </dl>
+
+          {task.team.id !== "personal" ? <AssignControl task={task} taskId={taskId} /> : null}
+
+          {task.description ? <p className="fb-v2-task-detail-prose">{task.description}</p> : null}
 
           <div className="fb-v2-task-sections fb-v2-task-detail-sections">
             {DETAIL_SECTIONS.map((section) => {
@@ -278,26 +269,14 @@ export function TaskDetailsScreen({ task }: TaskDetailsScreenProps) {
             })}
           </div>
 
-          <div className="fb-v2-task-detail-panels">
-            {COLLABORATION_PANELS.map((panel) => (
-              <CollaborationPanel key={panel.id} panel={panel} />
-            ))}
-          </div>
+          <TaskReviewPanel taskId={taskId} />
 
-          <section className="fb-v2-task-detail-meeting" aria-label="Meeting details">
-            <p>
-              <span className="fb-v2-task-detail-meeting-label">Meeting Link:</span>{" "}
-              <span className="fb-v2-task-detail-meeting-value">{MEETING_DETAILS.linkLabel}</span>
-            </p>
-            <p>
-              <span className="fb-v2-task-detail-meeting-label">FloLabs Email:</span>{" "}
-              <span className="fb-v2-task-detail-meeting-value">{MEETING_DETAILS.email}</span>
-            </p>
-            <p>
-              <span className="fb-v2-task-detail-meeting-label">Password:</span>{" "}
-              <span className="fb-v2-task-detail-meeting-value">{MEETING_DETAILS.password}</span>
-            </p>
-          </section>
+          <TaskCollaborationPanels
+            taskId={taskId}
+            currentUserId={currentUserId}
+            isTaskCreator={isTaskCreator}
+            isTeamLead={isTeamLead}
+          />
         </div>
       </DesignScrollbar>
     </div>

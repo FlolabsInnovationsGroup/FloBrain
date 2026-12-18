@@ -1,6 +1,18 @@
 import { render, screen, fireEvent } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import BrainPage from "./page";
+
+// The page renders SettingsDialog, which uses TanStack Query (the app's
+// root layout provides the client; tests must too).
+function renderBrainPage() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <BrainPage />
+    </QueryClientProvider>
+  );
+}
 
 vi.mock("@/contexts/AuthContext", () => ({
   useAuth: () => ({ isAuthenticated: false, isLoading: false }),
@@ -43,7 +55,7 @@ beforeEach(() => {
 
 describe("BrainPage", () => {
   it("renders welcome content and left panel", () => {
-    render(<BrainPage />);
+    renderBrainPage();
     expect(screen.getByTestId("left-panel")).toBeInTheDocument();
     expect(screen.getByText("Welcome to FLOBRAIN")).toBeInTheDocument();
     expect(screen.getByText(/Start a new conversation/)).toBeInTheDocument();
@@ -51,7 +63,7 @@ describe("BrainPage", () => {
   });
 
   it("starts new chat when Start New Chat is clicked", () => {
-    render(<BrainPage />);
+    renderBrainPage();
     fireEvent.click(screen.getByRole("button", { name: /Start New Chat/i }));
     expect(screen.getByTestId("chat-area")).toBeInTheDocument();
     expect(screen.getByTestId("message-input")).toBeInTheDocument();

@@ -3,33 +3,27 @@ import { AxiosError, AxiosHeaders } from "axios";
 import { useRouter } from "next/navigation";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { createProject, fetchInterns, fetchTeams, type ProjectApi } from "@/lib/v2-api";
+import { createProject, type ProjectDetailApi } from "@/lib/api/projects";
+import { fetchTeams } from "@/lib/api/teams";
+import { fetchUserDirectory } from "@/lib/api/users";
 import { renderWithProviders } from "@/test/render";
 import { CreateProjectScreen, describeCreateProjectError } from "./CreateProjectScreen";
 
-vi.mock("@/lib/v2-api", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/v2-api")>();
-  return {
-    ...actual,
-    fetchTeams: vi.fn(),
-    fetchInterns: vi.fn(),
-    createProject: vi.fn(),
-  };
+vi.mock("@/lib/api/teams", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/api/teams")>();
+  return { ...actual, fetchTeams: vi.fn() };
+});
+vi.mock("@/lib/api/projects", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/api/projects")>();
+  return { ...actual, createProject: vi.fn() };
+});
+vi.mock("@/lib/api/users", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/api/users")>();
+  return { ...actual, fetchUserDirectory: vi.fn() };
 });
 
 const push = vi.fn();
 const back = vi.fn();
-
-const created: ProjectApi = {
-  id: 9,
-  name: "Flohealth",
-  team: "Design Team",
-  team_lead: "amara",
-  interns: 0,
-  progress: 0,
-  status: "On Track",
-  target_date: null,
-};
 
 function axiosError(status: number, data: unknown) {
   const headers = new AxiosHeaders();
@@ -40,6 +34,21 @@ function axiosError(status: number, data: unknown) {
     headers,
     config: { headers },
   });
+}
+
+function person(id: string, name: string) {
+  return {
+    id,
+    name,
+    handle: id,
+    initials: "",
+    online: false,
+    email: "",
+    designation: "",
+    specialization: "",
+    notion_role: "",
+    teams: [],
+  };
 }
 
 beforeEach(() => {
@@ -65,44 +74,48 @@ beforeEach(() => {
       created_at: "",
     },
   ]);
-  // The same person in two teams is listed once.
-  const intern = { designation: "Intern", project: "", hours: 0, specialization: "" };
-  vi.mocked(fetchInterns).mockResolvedValue([
-    { ...intern, id: "u-1", name: "Amara Okafor", team: "Design Team" },
-    { ...intern, id: "u-1", name: "Amara Okafor", team: "Space Team" },
-    { ...intern, id: "u-2", name: "Ben Lewis", team: "Design Team" },
-  ]);
+  vi.mocked(fetchUserDirectory).mockResolvedValue({
+    results: [person("u-1", "Amara Okafor"), person("u-2", "Ben Lewis")],
+    pagination: { count: 2, page: 1, page_size: 50, total_pages: 1, has_next: false, has_previous: false },
+  });
   vi.mocked(createProject).mockReset();
 });
 
 async function fillAndSubmit() {
-  await screen.findByRole("option", { name: "Design Team" });
+  await screen.findByRole("option", { name: "Design Team" }, { timeout: 5000 });
   fireEvent.change(screen.getByLabelText("Project name"), { target: { value: "Flohealth" } });
   fireEvent.change(screen.getByLabelText("Team"), { target: { value: "1" } });
   fireEvent.click(screen.getByRole("button", { name: "Create Project" }));
 }
 
 describe("CreateProjectScreen", () => {
-  it("loads teams and de-duplicated people into the dropdowns", async () => {
+  it("loads the chosen team's people for the manager dropdown", async () => {
     renderWithProviders(<CreateProjectScreen />);
 
-    expect(await screen.findByRole("option", { name: "Design Team" })).toBeInTheDocument();
+    await screen.findByRole("option", { name: "Design Team" }, { timeout: 5000 });
+    expect(fetchUserDirectory).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText("Team"), { target: { value: "1" } });
+
     const manager = screen.getByLabelText("Project manager");
     await waitFor(() => expect(manager.querySelectorAll('option[value="u-1"]')).toHaveLength(1));
+    expect(fetchUserDirectory).toHaveBeenCalledWith(expect.objectContaining({ team_id: 1 }));
   });
 
-  it("creates the project and returns to the project list", async () => {
-    vi.mocked(createProject).mockResolvedValue(created);
+  it("creates the project and opens it", async () => {
+    vi.mocked(createProject).mockResolvedValue({ id: 9 } as ProjectDetailApi);
     renderWithProviders(<CreateProjectScreen />);
     await fillAndSubmit();
 
-    await waitFor(() => expect(push).toHaveBeenCalledWith("/leadership/projects"));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/leadership/projects/9"));
     expect(vi.mocked(createProject).mock.calls[0][0]).toEqual({
       name: "Flohealth",
       team_id: 1,
       team_lead_id: null,
       status: "on_track",
       target_date: null,
+      description: "",
+      priority: "high",
+      member_ids: [],
     });
   });
 

@@ -32,6 +32,8 @@ export type VaultFileApi = {
   keywords: string[];
   description: string;
   download_url: string | null;
+  /** External link (e.g. Figma) for link uploads; null for stored files. */
+  link_url?: string | null;
   /** True when the current user may delete it (leadership only). */
   can_remove: boolean;
   /** Latest version of the same document when this one is outdated. */
@@ -88,7 +90,8 @@ export type VaultDuplicateCheckApi = {
 /** `POST /api/vault/files/`: the upload is created as a pending approval. */
 export type VaultUploadResultApi = {
   id: string;
-  status: "pending_approval";
+  /** "wip" when the upload was marked WIP (no approval requested). */
+  status: "pending_approval" | "wip";
 };
 
 export type VaultFile = {
@@ -111,6 +114,7 @@ export type VaultFile = {
   keywords: string[];
   description: string;
   downloadUrl: string | null;
+  linkUrl: string | null;
   canRemove: boolean;
   supersededBy: string | null;
   reviewNote: string | null;
@@ -158,6 +162,8 @@ export type VaultFilterOptions = {
 };
 
 export type VaultUploadDraft = {
+  /** The picked file; sent as multipart `file`. */
+  file: File | null;
   fileName: string;
   originalFileName: string;
   sizeBytes: number | null;

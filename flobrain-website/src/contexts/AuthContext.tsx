@@ -48,13 +48,13 @@ type AuthContextValue = {
   userId: string | null;
   isAuthenticated: boolean;
   isLoading: boolean;
-  login: (email: string, password: string) => Promise<{ ok: boolean; error?: string; details?: unknown }>;
+  login: (email: string, password: string) => Promise<{ ok: boolean; error?: string; fieldErrors?: Record<string, string> }>;
   register: (payload: {
     name: string;
     email: string;
     password: string;
     phone?: string;
-  }) => Promise<{ ok: boolean; error?: string; details?: unknown }>;
+  }) => Promise<{ ok: boolean; error?: string; fieldErrors?: Record<string, string> }>;
   logout: () => Promise<void>;
 };
 
@@ -79,7 +79,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return {
         ok: false,
         error: res.error ?? "Sign in failed",
-        details: res.details,
+        fieldErrors: res.fieldErrors,
       };
     }
     setStoredAuth(
@@ -103,7 +103,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return {
           ok: false,
           error: res.error ?? "Registration failed",
-          details: res.details,
+          fieldErrors: res.fieldErrors,
         };
       }
       setStoredAuth(

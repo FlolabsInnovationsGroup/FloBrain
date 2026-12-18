@@ -11,11 +11,22 @@ import {
   Bell,
   HelpCircle,
   LogOut,
+  SlidersHorizontal,
+  KeyRound,
+  BarChart3,
+  Cpu,
+  Plug,
 } from "lucide-react";
 import ProfileSettings from "../ProfileSettings";
 import AccountSecuritySettings from "../AccountSecuritySettings";
 import NotificationsSettings from "../NotificationsSettings";
 import HelpSettings from "../HelpSettings";
+import PreferencesSettings from "../PreferencesSettings";
+import ApiKeysSettings from "../ApiKeysSettings";
+import UsageSettings from "../UsageSettings";
+import ModelsSettings from "../ModelsSettings";
+import IntegrationsSettings from "../IntegrationsSettings";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useAuth } from "@/contexts/AuthContext";
 import { Dialog, DialogContent } from "@/components/layout/dialog";
 import { cn } from "@/lib/utils";
@@ -23,11 +34,25 @@ import { settingsBtnDestructiveOutline } from "../settings-styles";
 
 const MOBILE_BREAKPOINT = 768;
 
-type SettingsTab = "profile" | "account" | "notifications" | "help";
+type SettingsTab =
+  | "profile"
+  | "account"
+  | "preferences"
+  | "keys"
+  | "usage"
+  | "models"
+  | "integrations"
+  | "notifications"
+  | "help";
 
-const navItems: { id: SettingsTab; label: string; icon: React.ReactNode }[] = [
+const navItems: { id: SettingsTab; label: string; icon: React.ReactNode; adminOnly?: boolean }[] = [
   { id: "profile", label: "Profile", icon: <User className="h-5 w-5" /> },
   { id: "account", label: "Account & Security", icon: <Shield className="h-5 w-5" /> },
+  { id: "preferences", label: "Preferences", icon: <SlidersHorizontal className="h-5 w-5" /> },
+  { id: "keys", label: "API Keys", icon: <KeyRound className="h-5 w-5" /> },
+  { id: "usage", label: "Usage", icon: <BarChart3 className="h-5 w-5" /> },
+  { id: "models", label: "Models", icon: <Cpu className="h-5 w-5" /> },
+  { id: "integrations", label: "Integrations", icon: <Plug className="h-5 w-5" />, adminOnly: true },
   { id: "notifications", label: "Notifications", icon: <Bell className="h-5 w-5" /> },
   { id: "help", label: "Help", icon: <HelpCircle className="h-5 w-5" /> },
 ];
@@ -35,6 +60,11 @@ const navItems: { id: SettingsTab; label: string; icon: React.ReactNode }[] = [
 const tabTitles: Record<SettingsTab, string> = {
   profile: "Profile Settings",
   account: "Account & Security",
+  preferences: "Preferences",
+  keys: "API Keys",
+  usage: "Usage",
+  models: "Model Registry",
+  integrations: "Integrations",
   notifications: "Notifications",
   help: "Help",
 };
@@ -84,6 +114,8 @@ export default function SettingsDialog({ open, onClose }: SettingsDialogProps) {
   const router = useRouter();
   const { logout } = useAuth();
   const [activeTab, setActiveTab] = useState<SettingsTab>("profile");
+  // Shows the Integrations tab and model controls; the API still enforces admin.
+  const isAdmin = useCurrentUser({ enabled: open }).data?.is_admin ?? false;
   const [isMenuVisible, setIsMenuVisible] = useState(true);
   const [isMobile, setIsMobile] = useState(() =>
     typeof window !== "undefined" ? window.innerWidth < MOBILE_BREAKPOINT : false
@@ -119,7 +151,7 @@ export default function SettingsDialog({ open, onClose }: SettingsDialogProps) {
 
   const renderNav = () => (
     <nav className="flex flex-col gap-0.5" aria-label="Settings sections">
-      {navItems.map((item) => (
+      {navItems.filter((item) => !item.adminOnly || isAdmin).map((item) => (
         <NavButton
           key={item.id}
           active={activeTab === item.id}
@@ -193,6 +225,11 @@ export default function SettingsDialog({ open, onClose }: SettingsDialogProps) {
             <div className="min-h-0 flex-1 overflow-y-auto p-6">
               {activeTab === "profile" && <ProfileSettings />}
               {activeTab === "account" && <AccountSecuritySettings />}
+              {activeTab === "preferences" && <PreferencesSettings />}
+              {activeTab === "keys" && <ApiKeysSettings />}
+              {activeTab === "usage" && <UsageSettings />}
+              {activeTab === "models" && <ModelsSettings canManage={isAdmin} />}
+              {activeTab === "integrations" && isAdmin && <IntegrationsSettings />}
               {activeTab === "notifications" && <NotificationsSettings />}
               {activeTab === "help" && <HelpSettings />}
             </div>

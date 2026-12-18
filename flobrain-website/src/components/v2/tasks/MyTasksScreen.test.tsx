@@ -70,6 +70,6 @@ describe("MyTasksScreen", () => {
 
   it("shows an empty state when there are no tasks", () => {
     render(<MyTasksScreen tasks={[]} now={NOW} />);
-    expect(screen.getByText("No tasks match these filters.")).toBeInTheDocument();
+    expect(screen.getByText(/No tasks yet/)).toBeInTheDocument();
   });
 });

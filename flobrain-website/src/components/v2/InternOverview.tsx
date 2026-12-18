@@ -30,6 +30,13 @@ export default function InternOverview({ interns, showViewAll }: InternOverviewP
       viewAllHref={showViewAll ? "/leadership/interns" : undefined}
       viewAllLabel="View all interns"
     >
+      {interns.length === 0 && (
+        <tr>
+          <td colSpan={5} className="text-[var(--fb-v2-text-muted)]">
+            No interns to show yet.
+          </td>
+        </tr>
+      )}
       {interns.map((intern) => (
         <tr key={intern.id}>
           <td>{intern.name}</td>
