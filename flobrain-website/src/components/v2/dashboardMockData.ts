@@ -1,13 +1,41 @@
+// Demo data for the standalone /leadership-preview page only.
+// The real dashboards (/leadership, /leadership/dashboard) read /api/leadership/summary/.
 import type { Team } from "./TeamOverview";
 import type { Intern } from "./InternOverview";
 import type { Milestone } from "./DeadlinesMilestones";
 
-export type DemoTask = {
-  id: number;
+/** A row of the dashboard's NEW TASKS list. */
+export type DashboardTask = {
+  id: number | string;
   name: string;
   project: string;
-  assignee: string;
+  assignee?: string;
+  /** Where the task lives; shown as a small tag for Notion tasks. */
+  source?: "flobrain" | "notion";
+  /** Backend task status (todo, in_progress, blocked…); defaults to pending. */
+  status?: string;
 };
+
+/** Preview-created task (always has an assignee). */
+export type DemoTask = DashboardTask & { id: number; assignee: string };
+
+export type DashboardMetric = {
+  label: string;
+  value: number | string;
+  /** Subtle secondary line, e.g. the FloBrain / Notion breakdown. */
+  hint?: string;
+};
+
+/** KPI numbers of the preview, adjusted by what the preview user creates. */
+export function demoMetrics(createdProjects: number, createdTasks: number): DashboardMetric[] {
+  return [
+    { label: "Total Interns", value: 24 },
+    { label: "Active Projects", value: 8 + createdProjects },
+    { label: "Tasks Completed This Week", value: 37 },
+    { label: "Pending Tasks", value: 12 + createdTasks },
+    { label: "Project Blockers", value: 3 },
+  ];
+}
 
 export const initialTeams: Team[] = [
   { id: 1, name: "Frontend", lead: "Maria", members: 6, progress: 75, status: "On track" },

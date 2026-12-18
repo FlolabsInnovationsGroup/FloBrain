@@ -1,9 +1,23 @@
 // Create Project form logic. Pure functions, shared by the form, the screen and tests.
-import type { CreateProjectPayload, ProjectStatusApi } from "./v2-api";
-import type { TaskPriority } from "@/types/task";
+import {
+  PROJECT_DESCRIPTION_MAX_LENGTH,
+  PROJECT_ITEM_LABEL_MAX_LENGTH,
+  PROJECT_MAX_MEMBERS,
+  PROJECT_NAME_MAX_LENGTH,
+  PROJECT_TYPE_MAX_LENGTH,
+  type CreateProjectPayload,
+  type ProjectDetailApi,
+  type ProjectStatusApi,
+  type UpdateProjectPayload,
+} from "./api/projects";
+import type { ProjectPriority } from "@/types/task";
 
-export const PROJECT_NAME_MAX_LENGTH = 255;
-export const PROJECT_DESCRIPTION_MAX_LENGTH = 1000;
+export {
+  PROJECT_DESCRIPTION_MAX_LENGTH,
+  PROJECT_ITEM_LABEL_MAX_LENGTH,
+  PROJECT_NAME_MAX_LENGTH,
+  PROJECT_TYPE_MAX_LENGTH,
+};
 
 /** Statuses the backend accepts (projects.Project.STATUS_CHOICES). */
 export const PROJECT_STATUS_OPTIONS: readonly { value: ProjectStatusApi; label: string }[] = [
@@ -21,7 +35,7 @@ export type CreateProjectFormState = {
   projectManagerId: string;
   /** YYYY-MM-DD or "" */
   targetDate: string;
-  priority: TaskPriority;
+  priority: ProjectPriority;
   status: ProjectStatusApi;
   memberIds: string[];
 };
@@ -62,6 +76,8 @@ export function validateCreateProject(
 ): CreateProjectErrors {
   const errors: CreateProjectErrors = {};
   if (!form.name.trim()) errors.name = "Enter a project name.";
+  else if (form.name.trim().length > PROJECT_NAME_MAX_LENGTH)
+    errors.name = `Use at most ${PROJECT_NAME_MAX_LENGTH} characters.`;
   if (!form.teamId) errors.teamId = "Choose a team.";
   if (form.targetDate) {
     if (!isValidISODate(form.targetDate)) errors.targetDate = "Enter a valid date.";
@@ -71,10 +87,7 @@ export function validateCreateProject(
   return errors;
 }
 
-/**
- * Body for POST /api/projects/. The backend has no fields yet for description,
- * priority or members, so those stay in the form until the API supports them.
- */
+/** Body for POST /api/projects/. People must belong to the chosen team. */
 export function toCreateProjectPayload(form: CreateProjectFormState): CreateProjectPayload {
   return {
     name: form.name.trim(),
@@ -82,5 +95,78 @@ export function toCreateProjectPayload(form: CreateProjectFormState): CreateProj
     team_lead_id: form.projectManagerId || null,
     status: form.status,
     target_date: form.targetDate || null,
+    description: form.description.trim().slice(0, PROJECT_DESCRIPTION_MAX_LENGTH),
+    priority: form.priority,
+    member_ids: [...new Set(form.memberIds)].slice(0, PROJECT_MAX_MEMBERS),
   };
+}
+
+// ─── Edit project ─────────────────────────────────────────────────────────────
+
+export type EditProjectFormState = {
+  name: string;
+  description: string;
+  projectType: string;
+  projectManagerId: string;
+  targetDate: string;
+  priority: ProjectPriority;
+  status: ProjectStatusApi;
+};
+
+export type EditProjectField = "name" | "description" | "projectType" | "targetDate";
+export type EditProjectErrors = Partial<Record<EditProjectField, string>>;
+
+export function editFormFromProject(project: ProjectDetailApi): EditProjectFormState {
+  return {
+    name: project.name,
+    description: project.description ?? "",
+    projectType: project.project_type ?? "",
+    projectManagerId: project.team_lead_id ?? "",
+    targetDate: project.target_date ?? "",
+    priority: project.priority,
+    status: project.status,
+  };
+}
+
+/** An existing project may already be overdue, so past dates are allowed here. */
+export function validateEditProject(form: EditProjectFormState): EditProjectErrors {
+  const errors: EditProjectErrors = {};
+  const name = form.name.trim();
+  if (!name) errors.name = "Enter a project name.";
+  else if (name.length > PROJECT_NAME_MAX_LENGTH)
+    errors.name = `Use at most ${PROJECT_NAME_MAX_LENGTH} characters.`;
+  if (form.description.trim().length > PROJECT_DESCRIPTION_MAX_LENGTH)
+    errors.description = `Use at most ${PROJECT_DESCRIPTION_MAX_LENGTH} characters.`;
+  if (form.projectType.trim().length > PROJECT_TYPE_MAX_LENGTH)
+    errors.projectType = `Use at most ${PROJECT_TYPE_MAX_LENGTH} characters.`;
+  if (form.targetDate && !isValidISODate(form.targetDate)) errors.targetDate = "Enter a valid date.";
+  return errors;
+}
+
+export function toUpdateProjectPayload(form: EditProjectFormState): UpdateProjectPayload {
+  return {
+    name: form.name.trim(),
+    description: form.description.trim(),
+    project_type: form.projectType.trim(),
+    team_lead_id: form.projectManagerId || null,
+    target_date: form.targetDate || null,
+    priority: form.priority,
+    status: form.status,
+  };
+}
+
+/** Validates a goal or milestone label; returns an error message or null. */
+export function validateItemLabel(label: string): string | null {
+  const trimmed = label.trim();
+  if (!trimmed) return "Enter a label.";
+  if (trimmed.length > PROJECT_ITEM_LABEL_MAX_LENGTH)
+    return `Use at most ${PROJECT_ITEM_LABEL_MAX_LENGTH} characters.`;
+  return null;
+}
+
+/** Milestone progress must be a whole number 0-100. */
+export function parseProgress(value: string): number | null {
+  if (!/^\d{1,3}$/.test(value.trim())) return null;
+  const n = Number(value);
+  return n >= 0 && n <= 100 ? n : null;
 }

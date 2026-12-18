@@ -2,11 +2,24 @@
 
 import { useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown } from "lucide-react";
 
+import { useDirectorySearch } from "@/components/v2/form/useDirectorySearch";
+import {
+  TEAM_DEPARTMENT_MAX_LENGTH,
+  TEAM_DESCRIPTION_MAX_LENGTH,
+  TEAM_MAX_PEOPLE,
+  TEAM_NAME_MAX_LENGTH,
+  createTeam,
+  teamsKeys,
+  type CreateTeamPayload,
+} from "@/lib/api/teams";
 import MemberMultiSelect from "./MemberMultiSelect";
-import { mockMembers } from "./mockMembers";
+import type { Member } from "./types";
 import "./CreateTeamForm.css";
+import { apiErrorMessage } from "@/lib/api/common";
 
 type TeamForm = {
   name: string;
@@ -14,7 +27,7 @@ type TeamForm = {
   description: string;
   leadId: string;
   coLeadId: string;
-  memberIds: number[];
+  members: Member[];
 };
 
 type FieldName = "name" | "department" | "leadId" | "coLeadId";
@@ -26,18 +39,35 @@ const emptyForm: TeamForm = {
   description: "",
   leadId: "",
   coLeadId: "",
-  memberIds: [],
+  members: [],
 };
 
-function validate(form: TeamForm): FormErrors {
+export function validateTeamForm(form: TeamForm): FormErrors {
   const errors: FormErrors = {};
   if (!form.name.trim()) errors.name = "Enter a team name.";
+  else if (form.name.trim().length > TEAM_NAME_MAX_LENGTH)
+    errors.name = `Use at most ${TEAM_NAME_MAX_LENGTH} characters.`;
   if (!form.department.trim()) errors.department = "Enter a department.";
+  else if (form.department.trim().length > TEAM_DEPARTMENT_MAX_LENGTH)
+    errors.department = `Use at most ${TEAM_DEPARTMENT_MAX_LENGTH} characters.`;
   if (!form.leadId) errors.leadId = "Choose a team lead.";
   if (form.coLeadId && form.coLeadId === form.leadId) {
     errors.coLeadId = "The co-lead must be a different person from the team lead.";
   }
   return errors;
+}
+
+/** Body for POST /api/teams/. The backend adds the creator as a lead. */
+export function toCreateTeamPayload(form: TeamForm): CreateTeamPayload {
+  const description = form.description.trim();
+  return {
+    name: form.name.trim(),
+    department: form.department.trim(),
+    ...(description ? { description } : {}),
+    lead_id: form.leadId || null,
+    co_lead_id: form.coLeadId || null,
+    member_ids: form.members.map((member) => member.id),
+  };
 }
 
 type FieldProps = {
@@ -66,12 +96,26 @@ function Field({ id, label, error, children }: FieldProps) {
 export default function CreateTeamForm() {
   const [form, setForm] = useState<TeamForm>(emptyForm);
   const [errors, setErrors] = useState<FormErrors>({});
-  const [notice, setNotice] = useState("");
+  const [memberQuery, setMemberQuery] = useState("");
+  const router = useRouter();
+  const queryClient = useQueryClient();
+
+  // Lead / co-lead options: the first page of people the caller may see.
+  const leaders = useDirectorySearch("");
+  const memberSearch = useDirectorySearch(memberQuery);
+
+  const mutation = useMutation({
+    mutationFn: createTeam,
+    onSuccess: async (team) => {
+      await queryClient.invalidateQueries({ queryKey: teamsKeys.all });
+      router.push(`/leadership/teams/${team.id}`);
+    },
+  });
 
   function update<K extends keyof TeamForm>(field: K, value: TeamForm[K]) {
     setForm((previous) => ({ ...previous, [field]: value }));
     setErrors((previous) => ({ ...previous, [field]: undefined }));
-    setNotice("");
+    if (mutation.isError) mutation.reset();
   }
 
   // Shared accessibility props so screen readers announce each field's error.
@@ -85,27 +129,25 @@ export default function CreateTeamForm() {
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const nextErrors = validate(form);
+    if (mutation.isPending) return;
+    const nextErrors = validateTeamForm(form);
     setErrors(nextErrors);
 
     const firstInvalid = (Object.keys(nextErrors) as FieldName[])[0];
     if (firstInvalid) {
-      setNotice("");
       (event.currentTarget.elements.namedItem(firstInvalid) as HTMLElement | null)?.focus();
       return;
     }
 
-    setNotice(
-      `Demo only: "${form.name.trim()}" passed validation but was not saved. ` +
-        "Teams can be created once the backend is connected."
-    );
+    mutation.mutate(toCreateTeamPayload(form));
   }
 
-  const memberOptions = mockMembers.map((member) => (
+  const memberOptions = leaders.users.map((member) => (
     <option key={member.id} value={member.id}>
       {member.name}
     </option>
   ));
+  const leaderPlaceholder = leaders.isLoading && leaders.users.length === 0 ? "Loading people…" : null;
 
   return (
     <form noValidate onSubmit={handleSubmit} className="fb-v2-form-card">
@@ -116,7 +158,7 @@ export default function CreateTeamForm() {
           aria-required="true"
           className="fb-v2-input fb-v2-form-input"
           placeholder="e.g. Wearable Team 1"
-          maxLength={80}
+          maxLength={TEAM_NAME_MAX_LENGTH}
           value={form.name}
           onChange={(event) => update("name", event.target.value)}
         />
@@ -129,7 +171,7 @@ export default function CreateTeamForm() {
           aria-required="true"
           className="fb-v2-input fb-v2-form-input"
           placeholder="e.g. Engineering"
-          maxLength={80}
+          maxLength={TEAM_DEPARTMENT_MAX_LENGTH}
           value={form.department}
           onChange={(event) => update("department", event.target.value)}
         />
@@ -148,7 +190,7 @@ export default function CreateTeamForm() {
           name="description"
           className="fb-v2-input fb-v2-form-input fb-v2-textarea"
           placeholder="e.g. Builds the wearable companion app"
-          maxLength={500}
+          maxLength={TEAM_DESCRIPTION_MAX_LENGTH}
           value={form.description}
           onChange={(event) => update("description", event.target.value)}
         />
@@ -165,7 +207,7 @@ export default function CreateTeamForm() {
               value={form.leadId}
               onChange={(event) => update("leadId", event.target.value)}
             >
-              <option value="">Select team lead</option>
+              <option value="">{leaderPlaceholder ?? "Select team lead"}</option>
               {memberOptions}
             </select>
             <ChevronDown size={16} className="fb-v2-select-icon" aria-hidden="true" />
@@ -181,7 +223,7 @@ export default function CreateTeamForm() {
               value={form.coLeadId}
               onChange={(event) => update("coLeadId", event.target.value)}
             >
-              <option value="">No co-lead</option>
+              <option value="">{leaderPlaceholder ?? "No co-lead"}</option>
               {memberOptions}
             </select>
             <ChevronDown size={16} className="fb-v2-select-icon" aria-hidden="true" />
@@ -192,14 +234,23 @@ export default function CreateTeamForm() {
       <MemberMultiSelect
         id="team-members"
         label="Add members"
-        members={mockMembers}
-        selectedIds={form.memberIds}
-        onChange={(memberIds) => update("memberIds", memberIds)}
+        members={memberSearch.users.map((user) => ({ id: user.id, name: user.name }))}
+        selected={form.members}
+        onChange={(members) => update("members", members.slice(0, TEAM_MAX_PEOPLE))}
+        query={memberQuery}
+        onQueryChange={setMemberQuery}
+        loading={memberSearch.isLoading || memberSearch.isDebouncing}
+        errorText={memberSearch.isError ? apiErrorMessage(memberSearch.error, "Couldn't load people.") : undefined}
       />
 
-      {notice && (
-        <p role="status" className="fb-v2-form-notice">
-          {notice}
+      {leaders.isError && (
+        <p role="alert" className="fb-v2-field-error">
+          {apiErrorMessage(leaders.error, "Couldn't load people. Check that you're signed in.")}
+        </p>
+      )}
+      {mutation.isError && (
+        <p role="alert" className="fb-v2-field-error">
+          {apiErrorMessage(mutation.error, "Couldn't create the team. Please try again.")}
         </p>
       )}
 
@@ -207,8 +258,13 @@ export default function CreateTeamForm() {
         <Link href="/leadership/dashboard" className="fb-v2-btn-ghost fb-v2-form-button">
           Cancel
         </Link>
-        <button type="submit" className="fb-v2-btn-primary fb-v2-form-button">
-          Create Team
+        <button
+          type="submit"
+          className="fb-v2-btn-primary fb-v2-form-button"
+          disabled={mutation.isPending}
+          aria-busy={mutation.isPending || undefined}
+        >
+          {mutation.isPending ? "Creating…" : "Create Team"}
         </button>
       </div>
     </form>

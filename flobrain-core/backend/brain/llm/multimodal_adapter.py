@@ -7,6 +7,8 @@ import uuid
 
 from django.conf import settings
 
+from flobrain.outbound import INSECURE_TRANSPORT_MESSAGE, credentials_allowed
+
 from .base import LLMResult
 
 logger = logging.getLogger(__name__)
@@ -64,8 +66,18 @@ def _format_messages_as_prompt(messages: list[dict]) -> str:
     return "\n\n".join(parts)
 
 
+class InsecureTransportError(RuntimeError):
+    """A credential would have been sent over plain HTTP."""
+
+
 def _do_request(url: str, body: bytes, content_type: str, headers: dict, timeout: int) -> dict:
-    """Execute an HTTP POST and return the parsed JSON body. Raises on failure."""
+    """Execute an HTTP POST and return the parsed JSON body. Raises on failure.
+
+    Refuses (InsecureTransportError) to send an Authorization header over
+    plain HTTP to anything but loopback unless MULTIMODAL_ALLOW_HTTP is set.
+    """
+    if "Authorization" in headers and not credentials_allowed(url):
+        raise InsecureTransportError(INSECURE_TRANSPORT_MESSAGE)
     all_headers = {"Content-Type": content_type, **headers}
     req = urllib.request.Request(url, data=body, headers=all_headers, method="POST")
     with urllib.request.urlopen(req, timeout=timeout) as resp:
@@ -132,6 +144,13 @@ class MultimodalLLMAdapter:
 
         try:
             data = _do_request(url, body, content_type, headers, self._timeout)
+        except InsecureTransportError:
+            logger.error("Refusing to send MULTIMODAL_API_KEY over plain HTTP to %s", url)
+            return LLMResult(
+                generated_response="Error: the AI service connection is not secure.",
+                model=model or "unknown",
+                file_type="text",
+            )
         except urllib.error.HTTPError as exc:
             body_text = exc.read().decode("utf-8", errors="replace")
             logger.error("Multimodal service HTTP %s at %s: %s", exc.code, url, body_text)
@@ -232,6 +251,13 @@ class MultimodalLLMAdapter:
                 "application/json",
                 {"Authorization": f"Bearer {token}"},
                 self._timeout,
+            )
+        except InsecureTransportError:
+            logger.error("Refusing to send a request token over plain HTTP to %s", url)
+            return LLMResult(
+                generated_response="Error: the AI service connection is not secure.",
+                model=resolved_model,
+                file_type="text",
             )
         except urllib.error.HTTPError as exc:
             body_text = exc.read().decode("utf-8", errors="replace")

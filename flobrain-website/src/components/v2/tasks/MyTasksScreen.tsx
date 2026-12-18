@@ -7,7 +7,6 @@ import { useMemo, useState } from "react";
 import StatusBadge from "../StatusBadge";
 import { taskListStatusLabel } from "@/lib/taskDisplay";
 import type { Task } from "@/types/task";
-import { getMockMyTasks } from "./mockMyTasks";
 
 type FilterOption = { id: string; label: string };
 
@@ -98,7 +97,7 @@ export function formatLastAccessed(iso: string, now: Date): string {
   return `${days} days ago`;
 }
 
-export function MyTasksScreen({ tasks = getMockMyTasks(), now = new Date() }: MyTasksScreenProps) {
+export function MyTasksScreen({ tasks = [], now = new Date() }: MyTasksScreenProps) {
   const [teamFilter, setTeamFilter] = useState("all");
   const [projectFilter, setProjectFilter] = useState("all");
 
@@ -197,7 +196,9 @@ export function MyTasksScreen({ tasks = getMockMyTasks(), now = new Date() }: My
               {visibleTasks.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="px-4 py-10 text-center text-gray-400">
-                    No tasks match these filters.
+                    {tasks.length === 0
+                      ? "No tasks yet. Tasks assigned to you or created by you show up here."
+                      : "No tasks match these filters."}
                   </td>
                 </tr>
               ) : (

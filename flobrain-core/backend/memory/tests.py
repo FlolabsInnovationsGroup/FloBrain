@@ -125,7 +125,7 @@ class MemoryAPITestCase(TestCase):
         )
 
         self.assertEqual(response.status_code, 400)
-        self.assertEqual(response.json()["error"], "No editable fields provided")
+        self.assertEqual(response.json(), {"detail": "No editable fields provided."})
 
 
 class MemoryOwnerIsolationTestCase(TestCase):

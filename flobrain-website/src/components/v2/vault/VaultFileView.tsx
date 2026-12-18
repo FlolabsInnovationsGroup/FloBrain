@@ -1,8 +1,9 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, CircleAlert, CircleCheck, Download, File, Lock, Star } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { ArrowLeft, CircleAlert, CircleCheck, Download, ExternalLink, File, Lock, Star, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { safeHttpUrl } from "@/lib/api/masterclasses";
 import { fetchVaultFile, vaultKeys } from "@/lib/vault-api";
 import type { VaultFile } from "@/types/vault";
 import { FileBadge, StatusPill, VaultErrorState } from "./VaultControls";
@@ -62,7 +63,7 @@ function Preview({ file }: { file: VaultFile }) {
         <span className="fb-v2-vault-preview-line" data-w="40" />
       </div>
       <p className="fb-v2-vault-preview-note">
-        Live preview loads from the file once the vault API is connected.
+        {file.downloadUrl ? "Download the file to view it." : "This entry links to an external file."}
       </p>
     </div>
   );
@@ -75,6 +76,8 @@ export function VaultFileView({
   onOpen,
   onToggleStar,
   onDownload,
+  onDelete,
+  deleting = false,
 }: {
   id: string;
   section: FileSection;
@@ -82,7 +85,10 @@ export function VaultFileView({
   onOpen: (id: string, section?: FileSection) => void;
   onToggleStar: (file: VaultFile) => void;
   onDownload: (file: VaultFile) => void;
+  onDelete?: (file: VaultFile) => void;
+  deleting?: boolean;
 }) {
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const detail = useQuery({ queryKey: vaultKeys.file(id), queryFn: () => fetchVaultFile(id) });
   const historyRef = useRef<HTMLElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -172,15 +178,62 @@ export function VaultFileView({
           >
             <Star size={15} aria-hidden="true" fill={file.starred ? "currentColor" : "none"} />
           </button>
-          <button
-            type="button"
-            className="fb-v2-vault-btn"
-            data-variant="primary"
-            onClick={() => onDownload(file)}
-          >
-            <Download size={14} aria-hidden="true" />
-            Download
-          </button>
+          {file.downloadUrl ? (
+            <button
+              type="button"
+              className="fb-v2-vault-btn"
+              data-variant="primary"
+              onClick={() => onDownload(file)}
+            >
+              <Download size={14} aria-hidden="true" />
+              Download
+            </button>
+          ) : safeHttpUrl(file.linkUrl) ? (
+            <a
+              className="fb-v2-vault-btn"
+              data-variant="primary"
+              href={safeHttpUrl(file.linkUrl) ?? undefined}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <ExternalLink size={14} aria-hidden="true" />
+              Open link
+            </a>
+          ) : null}
+          {file.canRemove && onDelete ? (
+            confirmDelete ? (
+              <span className="fb-v2-vault-detail-actions" data-plain="" role="group" aria-label="Confirm removal">
+                <button
+                  type="button"
+                  className="fb-v2-vault-btn"
+                  data-variant="outline"
+                  disabled={deleting}
+                  onClick={() => setConfirmDelete(false)}
+                >
+                  Keep
+                </button>
+                <button
+                  type="button"
+                  className="fb-v2-vault-btn"
+                  data-variant="primary"
+                  disabled={deleting}
+                  onClick={() => onDelete(file)}
+                >
+                  {deleting ? "Removing…" : `Remove ${file.version}`}
+                </button>
+              </span>
+            ) : (
+              <button
+                type="button"
+                className="fb-v2-vault-btn"
+                data-variant="outline"
+                onClick={() => setConfirmDelete(true)}
+              >
+                <Trash2 size={14} aria-hidden="true" />
+                Remove
+              </button>
+            )
+          ) : null}
         </div>
 
         <UpToDate file={file} onOpen={(next) => onOpen(next)} />

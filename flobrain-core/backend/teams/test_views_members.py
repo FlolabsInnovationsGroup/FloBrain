@@ -86,7 +86,7 @@ class TeamAddMemberViewTests(TeamMemberApiSetup):
         )
 
         self.assertEqual(response.status_code, 403)
-        self.assertEqual(response.json()["error"], "Only team leads can add members")
+        self.assertEqual(response.json()["detail"], "Only team leads can add members")
         self.assertFalse(
             TeamMember.objects.filter(team=self.team, user=self.candidate).exists()
         )
@@ -102,7 +102,7 @@ class TeamAddMemberViewTests(TeamMemberApiSetup):
         self.assertEqual(response.status_code, 400)
         self.assertEqual(
             response.json(),
-            {"error": "User is already a member of this team"},
+            {"detail": "User is already a member of this team"},
         )
         self.assertEqual(
             TeamMember.objects.get(team=self.team, user=self.member).role,
@@ -117,7 +117,7 @@ class TeamAddMemberViewTests(TeamMemberApiSetup):
         )
 
         self.assertEqual(response.status_code, 401)
-        self.assertEqual(response.json()["error"], "Authentication required")
+        self.assertEqual(response.json()["detail"], "Authentication required. Valid Bearer token required.")
         self.assertFalse(
             TeamMember.objects.filter(team=self.team, user=self.candidate).exists()
         )
@@ -142,8 +142,8 @@ class TeamAddMemberViewTests(TeamMemberApiSetup):
 
         self.assertEqual(response.status_code, 400)
         data = response.json()
-        self.assertEqual(data["error"], "Validation failed")
-        self.assertIn("user_id", data["details"])
+        self.assertNotIn("error", data)
+        self.assertIn("user_id", data)
         self.assertEqual(TeamMember.objects.filter(team=self.team).count(), 2)
 
     def test_nonexistent_user_id_returns_400(self):
@@ -156,8 +156,8 @@ class TeamAddMemberViewTests(TeamMemberApiSetup):
 
         self.assertEqual(response.status_code, 400)
         data = response.json()
-        self.assertEqual(data["error"], "Validation failed")
-        self.assertIn("user_id", data["details"])
+        self.assertNotIn("error", data)
+        self.assertIn("user_id", data)
         self.assertEqual(TeamMember.objects.filter(team=self.team).count(), 2)
 
     def test_nonexistent_team_returns_404(self):
@@ -169,7 +169,7 @@ class TeamAddMemberViewTests(TeamMemberApiSetup):
         )
 
         self.assertEqual(response.status_code, 404)
-        self.assertEqual(response.json(), {"error": "Team not found"})
+        self.assertEqual(response.json(), {"detail": "Team not found"})
         self.assertFalse(
             TeamMember.objects.filter(user=self.candidate).exists()
         )
@@ -199,7 +199,7 @@ class TeamRemoveMemberViewTests(TeamMemberApiSetup):
 
         self.assertEqual(response.status_code, 403)
         self.assertEqual(
-            response.json()["error"], "Only team leads can remove members"
+            response.json()["detail"], "Only team leads can remove members"
         )
         self.assertTrue(
             TeamMember.objects.filter(team=self.team, user=self.lead).exists()
@@ -212,7 +212,7 @@ class TeamRemoveMemberViewTests(TeamMemberApiSetup):
         self.assertEqual(response.status_code, 400)
         self.assertEqual(
             response.json(),
-            {"error": "Team lead cannot remove themselves"},
+            {"detail": "Team lead cannot remove themselves"},
         )
         self.assertTrue(
             TeamMember.objects.filter(team=self.team, user=self.lead, role="lead").exists()
@@ -222,7 +222,7 @@ class TeamRemoveMemberViewTests(TeamMemberApiSetup):
         response = self.client.delete(self.member_url(self.member.id))
 
         self.assertEqual(response.status_code, 401)
-        self.assertEqual(response.json()["error"], "Authentication required")
+        self.assertEqual(response.json()["detail"], "Authentication required. Valid Bearer token required.")
         self.assertTrue(
             TeamMember.objects.filter(team=self.team, user=self.member).exists()
         )
@@ -248,7 +248,7 @@ class TeamRemoveMemberViewTests(TeamMemberApiSetup):
         response = self.client.delete(self.member_url(self.candidate.id))
 
         self.assertEqual(response.status_code, 404)
-        self.assertEqual(response.json(), {"error": "Member not found"})
+        self.assertEqual(response.json(), {"detail": "Member not found"})
         self.assertEqual(TeamMember.objects.filter(team=self.team).count(), 2)
 
     def test_nonexistent_user_uuid_returns_404(self):
@@ -256,14 +256,14 @@ class TeamRemoveMemberViewTests(TeamMemberApiSetup):
         response = self.client.delete(self.member_url(uuid.uuid4()))
 
         self.assertEqual(response.status_code, 404)
-        self.assertEqual(response.json(), {"error": "Member not found"})
+        self.assertEqual(response.json(), {"detail": "Member not found"})
 
     def test_nonexistent_team_returns_404(self):
         self.auth(self.lead_token)
         response = self.client.delete(self.member_url(self.member.id, team_id=999999))
 
         self.assertEqual(response.status_code, 404)
-        self.assertEqual(response.json(), {"error": "Team not found"})
+        self.assertEqual(response.json(), {"detail": "Team not found"})
         self.assertTrue(
             TeamMember.objects.filter(team=self.team, user=self.member).exists()
         )

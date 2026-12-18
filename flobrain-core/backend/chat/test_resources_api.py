@@ -78,6 +78,32 @@ class RoomResourceTests(TestCase):
         self.assertNotIn("/media/", str(detail.content))
         self.assertNotIn("file", detail.data["attachment"])
 
+    def test_members_can_download_linked_attachment(self):
+        rid = client_for(self.member).post(
+            self.url, {"attachment_id": self.attachment.id}, format="json"
+        ).data["id"]
+        download_url = f"{self.url}{rid}/download/"
+        response = client_for(self.other_member).get(download_url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(b"".join(response.streaming_content), b"%PDF-1.4 test")
+        self.assertIn("attachment;", response["Content-Disposition"])
+        self.assertEqual(response["X-Content-Type-Options"], "nosniff")
+        self.assertEqual(client_for(self.outsider).get(download_url).status_code, 404)
+        self.assertEqual(client_for().get(download_url).status_code, 401)
+
+    def test_download_of_document_resource_or_other_room_is_404(self):
+        rid = self.link_doc().data["id"]
+        self.assertEqual(client_for(self.member).get(f"{self.url}{rid}/download/").status_code, 404)
+        att_rid = client_for(self.member).post(
+            self.url, {"attachment_id": self.attachment.id}, format="json"
+        ).data["id"]
+        other_room = make_room(self.member)
+        response = client_for(self.member).get(
+            f"/api/chat/rooms/{other_room.id}/resources/{att_rid}/download/"
+        )
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(response.data, {"detail": "Resource not found."})
+
     def test_cannot_link_someone_elses_document(self):
         response = client_for(self.member).post(
             self.url, {"document_id": self.foreign_doc.id}, format="json"

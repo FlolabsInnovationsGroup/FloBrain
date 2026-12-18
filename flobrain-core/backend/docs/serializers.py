@@ -1,4 +1,7 @@
+from django.conf import settings
 from rest_framework import serializers
+
+from chat.attachments import safe_name
 from .models import Document, DocumentAttachment
 
 
@@ -41,14 +44,17 @@ class DocumentUpdateSerializer(serializers.ModelSerializer):
         }
 
 
+def attachment_download_path(attachment_id):
+    return f"/api/docs/attachments/{attachment_id}/download/"
+
+
 class AttachmentSerializer(serializers.ModelSerializer):
+    # Authenticated, owner-only download endpoint. Files are never served
+    # from a public /media/ URL.
     file_url = serializers.SerializerMethodField()
 
     def get_file_url(self, obj):
-        request = self.context.get("request")
-        if request and obj.file:
-            return request.build_absolute_uri(obj.file.url)
-        return obj.file.url if obj.file else None
+        return attachment_download_path(obj.id) if obj.file else None
 
     class Meta:
         model = DocumentAttachment
@@ -56,13 +62,30 @@ class AttachmentSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
+DEFAULT_ATTACHMENT_MAX_BYTES = 25 * 1024 * 1024
+
+
+def attachment_max_bytes():
+    return int(getattr(settings, "DOCS_ATTACHMENT_MAX_BYTES", DEFAULT_ATTACHMENT_MAX_BYTES))
+
+
 class AttachmentCreateSerializer(serializers.Serializer):
     file = serializers.FileField()
     name = serializers.CharField(max_length=255, required=False, allow_blank=True)
 
+    def validate_file(self, upload):
+        if upload.size == 0:
+            raise serializers.ValidationError("The file is empty.")
+        limit = attachment_max_bytes()
+        if upload.size > limit:
+            raise serializers.ValidationError(
+                f"The file is too large (max {limit // (1024 * 1024)} MB)."
+            )
+        return upload
+
     def validate(self, attrs):
-        if not attrs.get("name"):
-            attrs["name"] = attrs["file"].name
+        # Display name: no path, control or bidi characters.
+        attrs["name"] = safe_name(attrs.get("name") or attrs["file"].name)
         return attrs
 
 

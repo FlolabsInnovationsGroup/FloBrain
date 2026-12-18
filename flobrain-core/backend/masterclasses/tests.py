@@ -229,6 +229,9 @@ class MasterclassAPITests(TestCase):
         )
 
         self.assertEqual(response.status_code, 400)
+        # Field errors at the top level, not wrapped in "detail".
+        self.assertIn("user_ids", response.json())
+        self.assertNotIn("detail", response.json())
 
     def test_intern_can_update_own_progress(self):
         assignment = MasterclassAssignment.objects.create(
@@ -312,6 +315,8 @@ class MasterclassAPITests(TestCase):
         )
 
         self.assertEqual(response.status_code, 400)
+        self.assertIn("progress", response.json())
+        self.assertNotIn("detail", response.json())
 
     def test_invalid_progress_status_returns_400(self):
         self.auth(self.intern)

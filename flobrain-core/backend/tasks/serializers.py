@@ -220,6 +220,15 @@ class TaskCreateSerializer(serializers.ModelSerializer):
 
 
 class TaskUpdateSerializer(serializers.ModelSerializer):
+    # Same sanitising as the V2 task endpoints, so board edits can't store HTML.
+    title = PlainTextField(max_length=255, multiline=False, required=False)
+    description = PlainTextField(max_length=10000, required=False, allow_blank=True)
+    # Kanban moves may use the V2 vocabulary too (active, pending, ...), like
+    # PATCH /api/tasks/{id}/ does.
+    status = serializers.ChoiceField(
+        choices=[c[0] for c in Task.STATUS_CHOICES] + list(UI_STATUS_WRITE_MAP),
+        required=False,
+    )
     assigned_to = serializers.PrimaryKeyRelatedField(
         queryset=User.objects.all(),
         required=False,
@@ -237,9 +246,6 @@ class TaskUpdateSerializer(serializers.ModelSerializer):
             "assigned_to",
         ]
         extra_kwargs = {
-            "title": {"required": False},
-            "description": {"required": False},
-            "status": {"required": False},
             "priority": {"required": False},
             "due_date": {"required": False, "allow_null": True},
         }
@@ -248,6 +254,9 @@ class TaskUpdateSerializer(serializers.ModelSerializer):
         if self.instance is not None and self.instance.board_id:
             return self.instance.board
         return self.context.get("board")
+
+    def validate_status(self, value):
+        return UI_STATUS_WRITE_MAP.get(value, value)
 
     def validate_assigned_to(self, assigned_to):
         if assigned_to is None:

@@ -1,4 +1,5 @@
 import logging
+import mimetypes
 
 from django.db import transaction
 from django.db.models import Q
@@ -10,7 +11,17 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from docs.models import Document, DocumentAttachment
-from flobrain.api_support import JWTUserRateThrottle, V2UploadThrottle, authenticate, parse_bounded_int
+from flobrain.api_support import (
+    JWTUserRateThrottle,
+    V2UploadThrottle,
+    authenticate,
+    conflict,
+    forbidden,
+    not_found,
+    parse_bounded_int,
+    unauthorized,
+    validation_error,
+)
 from tasks.collab_views import _validate_upload
 from users.models import User
 
@@ -46,36 +57,21 @@ def _get_user_or_401(request):
     user = authenticate(request)
 
     if not user:
-        return None, Response(
-            {
-                "error": "Authentication required",
-                "details": "Valid Bearer token required",
-            },
-            status=status.HTTP_401_UNAUTHORIZED,
-        )
+        return None, unauthorized()
 
     return user, None
 
 
 def _not_found():
-    return Response(
-        {"error": "Not found", "details": "Chat room not found"},
-        status=status.HTTP_404_NOT_FOUND,
-    )
+    return not_found("Chat room not found.")
 
 
-def _forbidden(details):
-    return Response(
-        {"error": "Forbidden", "details": details},
-        status=status.HTTP_403_FORBIDDEN,
-    )
+def _forbidden(detail):
+    return forbidden(detail)
 
 
 def _validation_error(errors):
-    return Response(
-        {"error": "Validation failed", "details": errors},
-        status=status.HTTP_400_BAD_REQUEST,
-    )
+    return validation_error(errors)
 
 
 def _outside_directory(user, user_ids):
@@ -486,10 +482,7 @@ class ChatRoomMembersView(_ChatWriteView):
                 .first()
             )
             if target is None:
-                return Response(
-                    {"error": "Not found", "details": "Member not found"},
-                    status=status.HTTP_404_NOT_FOUND,
-                )
+                return not_found("Member not found.")
 
             room = membership.room
             payload = _member_payload(target)
@@ -568,29 +561,20 @@ class ChatRoomResourceListView(_ChatWriteView):
             # Owner-scoped like the docs API: someone else's doc is a 404.
             doc = Document.objects.filter(id=data["document_id"], owner=user).first()
             if doc is None:
-                return Response(
-                    {"error": "Not found", "details": "Document not found"},
-                    status=status.HTTP_404_NOT_FOUND,
-                )
+                return not_found("Document not found.")
             target["document"] = doc
         else:
             att = DocumentAttachment.objects.filter(
                 id=data["attachment_id"], uploaded_by=user
             ).first()
             if att is None:
-                return Response(
-                    {"error": "Not found", "details": "Attachment not found"},
-                    status=status.HTTP_404_NOT_FOUND,
-                )
+                return not_found("Attachment not found.")
             target["attachment"] = att
 
         room = membership.room
         with transaction.atomic():
             if ChatRoomResource.objects.filter(room=room, **target).exists():
-                return Response(
-                    {"error": "Conflict", "details": "Already linked to this room"},
-                    status=status.HTTP_409_CONFLICT,
-                )
+                return conflict("Already linked to this room.")
             resource = ChatRoomResource.objects.create(room=room, added_by=user, **target)
             data = ChatRoomResourceSerializer(resource).data
             events.broadcast_event(room.id, "resource.added", resource=data)
@@ -620,10 +604,7 @@ class ChatRoomResourceDetailView(_ChatWriteView):
             return _not_found()
         resource = self._resource(room_id, resource_id)
         if resource is None:
-            return Response(
-                {"error": "Not found", "details": "Resource not found"},
-                status=status.HTTP_404_NOT_FOUND,
-            )
+            return not_found("Resource not found.")
         return Response(ChatRoomResourceDetailSerializer(resource).data)
 
     def delete(self, request, room_id, resource_id):
@@ -636,10 +617,7 @@ class ChatRoomResourceDetailView(_ChatWriteView):
             return _not_found()
         resource = self._resource(room_id, resource_id)
         if resource is None:
-            return Response(
-                {"error": "Not found", "details": "Resource not found"},
-                status=status.HTTP_404_NOT_FOUND,
-            )
+            return not_found("Resource not found.")
         if (
             resource.added_by_id != user.id
             and membership.role != ChatRoomMember.ROLE_ADMIN
@@ -652,6 +630,45 @@ class ChatRoomResourceDetailView(_ChatWriteView):
             events.broadcast_event(room_id, "resource.removed", resource_id=rid)
 
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class ChatRoomResourceDownloadView(APIView):
+    """
+    GET /api/chat/rooms/{id}/resources/{rid}/download/
+
+    Downloads a docs-library file linked into the room. Linking shares the
+    file with the room, so any current member may read it here (the docs
+    API itself stays owner-only). Always served as a download.
+    """
+
+    def get(self, request, room_id, resource_id):
+        user, error_response = _get_user_or_401(request)
+        if error_response:
+            return error_response
+        if _membership(room_id, user) is None:
+            return _not_found()
+        resource = (
+            ChatRoomResource.objects.select_related("attachment")
+            .filter(room_id=room_id, id=resource_id, attachment__isnull=False)
+            .first()
+        )
+        if resource is None or not resource.attachment.file:
+            return not_found("Resource not found.")
+        attachment = resource.attachment
+        try:
+            handle = attachment.file.open("rb")
+        except (FileNotFoundError, ValueError):
+            return not_found("Resource not found.")
+        response = FileResponse(
+            handle,
+            as_attachment=True,
+            filename=attachment.name,
+            content_type=mimetypes.guess_type(attachment.name)[0] or "application/octet-stream",
+        )
+        response["X-Content-Type-Options"] = "nosniff"
+        response["Content-Security-Policy"] = "default-src 'none'; sandbox"
+        response["Cache-Control"] = "private, no-store"
+        return response
 
 
 class DirectRoomView(_ChatWriteView):

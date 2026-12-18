@@ -1,4 +1,3 @@
-from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -9,6 +8,8 @@ from .serializers import (
     UserPlanQuotaSerializer,
     UserUsageSummarySerializer,
 )
+from flobrain.api_errors import not_found, unauthorized
+from flobrain.api_support import paginate
 
 
 class UsageQuotaView(APIView):
@@ -17,36 +18,37 @@ class UsageQuotaView(APIView):
     def get(self, request):
         user = get_user_from_request(request)
         if not user:
-            return Response(
-                {"error": "Authentication required"},
-                status=status.HTTP_401_UNAUTHORIZED,
-            )
+            return unauthorized()
         try:
             quota = UserPlanQuota.objects.get(user=user)
         except UserPlanQuota.DoesNotExist:
-            return Response(
-                {"error": "No quota record found for this user"},
-                status=status.HTTP_404_NOT_FOUND,
-            )
+            return not_found("No quota record found for this user")
         return Response(UserPlanQuotaSerializer(quota).data)
 
 
 class UsageRecordsView(APIView):
-    """GET a paginated list of the requesting user's token usage records."""
+    """GET a page of the requesting user's token usage records, newest first.
 
-    PAGE_SIZE = 50
+    Query params: ``page`` (default 1), ``page_size`` (default 20, max 100).
+    Response: ``{"results": [...], "pagination": {...}}``.
+    """
+
+    DEFAULT_PAGE_SIZE = 20
+    MAX_PAGE_SIZE = 100
 
     def get(self, request):
         user = get_user_from_request(request)
         if not user:
-            return Response(
-                {"error": "Authentication required"},
-                status=status.HTTP_401_UNAUTHORIZED,
-            )
-        records = TokenUsageRecord.objects.filter(user=user).order_by("-created_at")[
-            : self.PAGE_SIZE
-        ]
-        return Response(TokenUsageRecordSerializer(records, many=True).data)
+            return unauthorized()
+        records = TokenUsageRecord.objects.filter(user=user).order_by("-created_at", "-id")
+        items, meta, error = paginate(
+            records, request, default_size=self.DEFAULT_PAGE_SIZE, max_size=self.MAX_PAGE_SIZE
+        )
+        if error:
+            return error
+        return Response(
+            {"results": TokenUsageRecordSerializer(items, many=True).data, "pagination": meta}
+        )
 
 
 class UsageSummaryView(APIView):
@@ -60,10 +62,7 @@ class UsageSummaryView(APIView):
     def get(self, request):
         user = get_user_from_request(request)
         if not user:
-            return Response(
-                {"error": "Authentication required"},
-                status=status.HTTP_401_UNAUTHORIZED,
-            )
+            return unauthorized()
         qs = UserUsageSummary.objects.filter(user=user).order_by("-period_start")
         period_type = request.query_params.get("period_type")
         if period_type in ("daily", "monthly"):

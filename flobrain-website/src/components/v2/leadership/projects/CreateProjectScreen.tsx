@@ -1,20 +1,16 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isAxiosError } from "axios";
 
+import { useDirectorySearch } from "@/components/v2/form/useDirectorySearch";
 import { DesignScrollbar } from "@/components/v2/tasks/DesignScrollbar";
 import { toCreateProjectPayload, type CreateProjectFormState } from "@/lib/projects";
-import {
-  createProject,
-  fetchInterns,
-  fetchTeams,
-  v2Keys,
-  type InternApi,
-  type TeamApi,
-} from "@/lib/v2-api";
+import { createProject, projectsKeys } from "@/lib/api/projects";
+import { fetchTeams, teamsKeys, type TeamApi } from "@/lib/api/teams";
+import type { DirectoryUserApi } from "@/lib/api/users";
 import type { TaskOption } from "@/types/task";
 import { CreateProjectForm, type CreateProjectOptions } from "./CreateProjectForm";
 
@@ -25,13 +21,8 @@ function toTeamOptions(teams: readonly TeamApi[]): TaskOption[] {
   return teams.map((team) => ({ id: String(team.id), label: team.name }));
 }
 
-/** /api/interns/ returns one row per team membership, so a person can appear twice. */
-function toPeopleOptions(interns: readonly InternApi[]): TaskOption[] {
-  const byId = new Map<string, string>();
-  for (const intern of interns) if (!byId.has(intern.id)) byId.set(intern.id, intern.name);
-  return [...byId]
-    .map(([id, label]) => ({ id, label }))
-    .sort((a, b) => a.label.localeCompare(b.label));
+function toPeopleOptions(users: readonly DirectoryUserApi[]): TaskOption[] {
+  return users.map((user) => ({ id: user.id, label: user.name }));
 }
 
 /** Turns an API failure into one readable sentence. */
@@ -51,37 +42,52 @@ export function describeCreateProjectError(error: unknown): string {
 }
 
 /**
- * Create Project page content. Loads teams and people, validates in the form,
- * then saves with POST /api/projects/ and returns to the project list.
+ * Create Project page content. Loads teams, then the chosen team's people
+ * (GET /api/users/?team_id=, the backend only accepts team members), and
+ * saves with POST /api/projects/.
  */
 export function CreateProjectScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
+  const [teamId, setTeamId] = useState("");
+  const [peopleQuery, setPeopleQuery] = useState("");
 
-  const teamsQuery = useQuery({ queryKey: v2Keys.teams, queryFn: fetchTeams });
-  const internsQuery = useQuery({ queryKey: v2Keys.interns, queryFn: fetchInterns });
+  const teamsQuery = useQuery({ queryKey: teamsKeys.all, queryFn: fetchTeams });
+  const numericTeam = teamId ? Number(teamId) : undefined;
+  // Manager dropdown: everyone on the team. Member picker: debounced search.
+  const teamPeople = useDirectorySearch("", { teamId: numericTeam, enabled: Boolean(teamId) });
+  const memberSearch = useDirectorySearch(peopleQuery, { teamId: numericTeam, enabled: Boolean(teamId) });
 
   const options = useMemo<CreateProjectOptions>(
     () => ({
       teams: toTeamOptions(teamsQuery.data ?? []),
-      people: toPeopleOptions(internsQuery.data ?? []),
+      people: toPeopleOptions(teamId ? teamPeople.users : []),
     }),
-    [teamsQuery.data, internsQuery.data],
+    [teamsQuery.data, teamPeople.users, teamId],
+  );
+  const pickerPeople = useMemo(
+    () => toPeopleOptions(teamId ? memberSearch.users : []),
+    [memberSearch.users, teamId],
   );
 
   const mutation = useMutation({
     mutationFn: createProject,
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: v2Keys.projects });
-      router.push("/leadership/projects");
+    onSuccess: async (project) => {
+      await queryClient.invalidateQueries({ queryKey: projectsKeys.all });
+      await queryClient.invalidateQueries({ queryKey: teamsKeys.all });
+      router.push(`/leadership/projects/${project.id}`);
     },
   });
 
-  const lookupFailed = teamsQuery.isError || internsQuery.isError;
+  const lookupFailed = teamsQuery.isError || teamPeople.isError;
 
   function handleSubmit(form: CreateProjectFormState) {
     mutation.mutate(toCreateProjectPayload(form));
   }
+
+  let peopleMessage: string | undefined;
+  if (!teamId) peopleMessage = "Choose a team first.";
+  else if (memberSearch.isError) peopleMessage = "Couldn't load the team's people.";
 
   return (
     <div className="fb-v2-task-page">
@@ -94,6 +100,12 @@ export function CreateProjectScreen() {
             again.
           </p>
         ) : null}
+        {teamsQuery.isSuccess && teamsQuery.data.length === 0 ? (
+          <p role="status" className={ALERT_CLASS}>
+            You aren&apos;t on any team yet. Create a team first; only team leads can create
+            projects.
+          </p>
+        ) : null}
         {mutation.isError ? (
           <p role="alert" className={ALERT_CLASS}>
             {describeCreateProjectError(mutation.error)}
@@ -101,8 +113,16 @@ export function CreateProjectScreen() {
         ) : null}
         <CreateProjectForm
           options={options}
-          optionsLoading={teamsQuery.isPending || internsQuery.isPending}
+          memberOptions={pickerPeople}
+          optionsLoading={teamsQuery.isPending}
           submitting={mutation.isPending}
+          onTeamChange={(id) => {
+            setTeamId(id);
+            setPeopleQuery("");
+          }}
+          onPeopleSearch={setPeopleQuery}
+          peopleLoading={memberSearch.isLoading || memberSearch.isDebouncing}
+          peopleMessage={peopleMessage}
           onSubmit={handleSubmit}
           onCancel={() => router.back()}
         />
