@@ -26,6 +26,7 @@ export const PUBLIC_ROUTES: PublicRoute[] = [
   { path: "/home", changeFrequency: "weekly", priority: 0.9 },
   { path: "/pricing", changeFrequency: "monthly", priority: 0.8 },
   { path: "/contact", changeFrequency: "monthly", priority: 0.7 },
+  { path: "/careers", changeFrequency: "weekly", priority: 0.6 },
   { path: "/signin", changeFrequency: "yearly", priority: 0.4 },
   { path: "/register", changeFrequency: "yearly", priority: 0.4 },
   { path: "/forgot-password", changeFrequency: "yearly", priority: 0.3 },
