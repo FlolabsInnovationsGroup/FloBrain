@@ -112,7 +112,7 @@ class PresetPreferencesSerializer(serializers.ModelSerializer):
 
 
 class UserPreferencesSerializer(serializers.ModelSerializer):
-    preset_detail = PresetPreferencesSerializer(read_only=True)
+    preset_detail = PresetPreferencesSerializer(source='preset', read_only=True, allow_null=True)
 
     class Meta:
         model = UserPreferences

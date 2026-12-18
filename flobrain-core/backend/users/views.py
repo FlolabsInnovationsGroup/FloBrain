@@ -3,7 +3,6 @@ import logging
 from datetime import datetime, timezone
 from typing import cast, Optional
 
-from django.conf import settings
 from django.core.exceptions import ObjectDoesNotExist
 from django.db import DatabaseError, IntegrityError, transaction
 from django.http import JsonResponse
@@ -27,6 +26,7 @@ from .serializers import (
     UserPreferencesSerializer,
     PresetPreferencesSerializer,
 )
+from flobrain.api_errors import bad_request, conflict, not_found, server_error, unauthorized, validation_error
 
 logger = logging.getLogger(__name__)
 _UserManager = getattr(User, "objects")
@@ -52,25 +52,15 @@ class RegisterView(APIView):
                     },
                     status=status.HTTP_201_CREATED,
                 )
-            return Response(
-                {"error": "Validation failed", "details": serializer.errors},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+            return validation_error(serializer.errors)
         except IntegrityError:
-            return Response(
-                {"error": "User already exists", "details": "Email is already registered"},
-                status=status.HTTP_409_CONFLICT,
-            )
-        except DatabaseError as e:
-            return Response(
-                {"error": "Database error", "details": str(e)},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            )
+            return conflict("Email is already registered")
+        except DatabaseError:
+            logger.exception("Registration failed: database error")
+            return server_error("Registration failed. Please try again later.")
         except Exception:
-            return Response(
-                {"error": "Internal server error", "details": "Registration failed"},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            )
+            logger.exception("Registration failed")
+            return server_error("Registration failed. Please try again later.")
 
 
 class LoginView(APIView):
@@ -89,17 +79,14 @@ class LoginView(APIView):
                         "userId": str(user.id),
                     },
                 )
-            return Response(
-                {"error": "Invalid credentials", "details": serializer.errors},
-                status=status.HTTP_401_UNAUTHORIZED,
-            )
-        except Exception as e:
+            errors = serializer.errors
+            if set(errors) - {"non_field_errors"}:
+                # A required field is missing or malformed.
+                return validation_error(errors)
+            return unauthorized("Invalid email or password.")
+        except Exception:
             logger.exception("Login failed")
-            details = str(e) if getattr(settings, "DEBUG", False) else "Authentication service unavailable"
-            return Response(
-                {"error": "Login failed", "details": details},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            )
+            return server_error("Authentication service unavailable.")
 
 
 def _hash_refresh_token(token: str) -> str:
@@ -116,18 +103,12 @@ class LogoutView(APIView):
     def post(self, request):
         user = get_user_from_request(request)
         if not user:
-            return Response(
-                {"error": "Authentication required", "details": "Valid Bearer token required"},
-                status=status.HTTP_401_UNAUTHORIZED,
-            )
+            return unauthorized()
         try:
             user_id = str(user.id)
             refresh_token = request.data.get("refresh_token") or request.data.get("refresh")
             if not refresh_token:
-                return Response(
-                    {"error": "refresh_token is required"},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
+                return validation_error({"refresh_token": ["This field is required."]})
 
             payload = decode_token(refresh_token)
             if payload and payload.get("type") == "refresh" and payload.get("sub") == user_id:
@@ -144,17 +125,12 @@ class LogoutView(APIView):
                 )
             else:
                 # Token doesn't belong to this user or is not a refresh token
-                return Response(
-                    {"error": "Invalid refresh token"},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
+                return bad_request("Invalid refresh token.")
 
             return Response({"message": "Logged out successfully"})
         except Exception:
-            return Response(
-                {"error": "Logout failed", "details": "Please clear browser data"},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            )
+            logger.exception("Logout failed")
+            return server_error("Logout failed. Please clear browser data.")
 
 
 class RefreshView(APIView):
@@ -162,38 +138,20 @@ class RefreshView(APIView):
         try:
             refresh = request.data.get("refresh")
             if not refresh:
-                return Response(
-                    {"error": "refresh token is required"},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
+                return validation_error({"refresh": ["This field is required."]})
             payload = decode_token(refresh)
             if not payload or payload.get("type") != "refresh":
-                return Response(
-                    {"error": "Invalid or expired refresh token"},
-                    status=status.HTTP_401_UNAUTHORIZED,
-                )
+                return unauthorized("Invalid or expired refresh token")
             if BlacklistedRefreshToken.objects.filter(token_hash=_hash_refresh_token(refresh)).exists():
-                return Response(
-                    {"error": "Token has been revoked", "details": "Please sign in again"},
-                    status=status.HTTP_401_UNAUTHORIZED,
-                )
+                return unauthorized("Token has been revoked. Please sign in again.")
             user_id = payload.get("sub")
             if not user_id:
-                return Response(
-                    {"error": "Invalid token"},
-                    status=status.HTTP_401_UNAUTHORIZED,
-                )
+                return unauthorized("Invalid token")
             if not getattr(User, "objects").filter(id=user_id).exists():
-                return Response(
-                    {"error": "User not found"},
-                    status=status.HTTP_401_UNAUTHORIZED,
-                )
+                return unauthorized("User not found")
             return Response({"access": make_access_token(user_id)})
         except Exception:
-            return Response(
-                {"error": "Refresh failed", "details": "Invalid or expired token"},
-                status=status.HTTP_401_UNAUTHORIZED,
-            )
+            return unauthorized("Invalid or expired token")
 
 def get_user_from_request(request) -> Optional[User]:
     """Extract User from Authorization: Bearer <access_token>. Returns None if invalid/missing."""
@@ -219,12 +177,20 @@ def _profile_payload(user):
     from .models import UserProfile
 
     profile = UserProfile.objects.filter(user=user).first()
+    lead_team_ids = sorted(
+        TeamMember.objects.filter(user=user, role="lead").values_list("team_id", flat=True)
+    )
     return {
         "id": str(user.id),
         "fullName": getattr(user, "username", None) or user.email or "",
         "email": user.email,
         "designation": profile.designation if profile else "",
         "specialization": profile.specialization if profile else "",
+        # What the UI may show; every endpoint still enforces its own rules.
+        "roles": sorted(user.roles.values_list("name", flat=True)),
+        "is_admin": user.roles.filter(name="admin").exists(),
+        "is_team_lead": bool(lead_team_ids),
+        "lead_team_ids": lead_team_ids,
     }
 
 
@@ -234,19 +200,13 @@ class ProfileView(APIView):
     def get(self, request):
         user = get_user_from_request(request)
         if not user:
-            return Response(
-                {"error": "Authentication required", "details": "Valid Bearer token required"},
-                status=status.HTTP_401_UNAUTHORIZED,
-            )
+            return unauthorized()
         return Response(_profile_payload(user))
 
     def patch(self, request):
         user = get_user_from_request(request)
         if not user:
-            return Response(
-                {"error": "Authentication required", "details": "Valid Bearer token required"},
-                status=status.HTTP_401_UNAUTHORIZED,
-            )
+            return unauthorized()
         # Normalize fullName -> username for serializer
         payload = dict(request.data) if request.data else {}
         if "fullName" in payload and "username" not in payload:
@@ -258,10 +218,7 @@ class ProfileView(APIView):
             context={"user": user},
         )
         if not serializer.is_valid():
-            return Response(
-                {"error": "Validation failed", "details": serializer.errors},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+            return validation_error(serializer.errors)
         serializer.save()
         return Response(_profile_payload(user))
 
@@ -272,19 +229,13 @@ class ChangePasswordView(APIView):
     def post(self, request):
         user = get_user_from_request(request)
         if not user:
-            return Response(
-                {"error": "Authentication required", "details": "Valid Bearer token required"},
-                status=status.HTTP_401_UNAUTHORIZED,
-            )
+            return unauthorized()
         serializer = ChangePasswordSerializer(
             data=request.data or {},
             context={"user": user},
         )
         if not serializer.is_valid():
-            return Response(
-                {"error": "Validation failed", "details": serializer.errors},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+            return validation_error(serializer.errors)
         serializer.save()
         return Response({"message": "Password updated successfully"})
 
@@ -295,19 +246,13 @@ class DeleteAccountView(APIView):
     def post(self, request):
         user = get_user_from_request(request)
         if not user:
-            return Response(
-                {"error": "Authentication required", "details": "Valid Bearer token required"},
-                status=status.HTTP_401_UNAUTHORIZED,
-            )
+            return unauthorized()
         serializer = DeleteAccountSerializer(
             data=request.data or {},
             context={"user": user},
         )
         if not serializer.is_valid():
-            return Response(
-                {"error": "Validation failed", "details": serializer.errors},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+            return validation_error(serializer.errors)
         user_id = str(user.id)
         with transaction.atomic():
             # Memory rows go with the account; derived stores are cleaned after commit
@@ -323,100 +268,61 @@ class UserPreferencesListCreateView(APIView):
     def get(self, request, pk=None):
         user = get_user_from_request(request)
         if not user:
-            return Response(
-                {"error": "Authentication required", "details": "Valid Bearer token required"},
-                status=status.HTTP_401_UNAUTHORIZED,
-            )
+            return unauthorized()
         try:
-            prefs = UserPreferences.objects.filter(user=user)
+            prefs = UserPreferences.objects.filter(user=user).select_related('preset')
             serializer = UserPreferencesSerializer(prefs, many=True)
             return Response(serializer.data)
-        except Exception as e:
+        except Exception:
             logger.exception("Failed to fetch user preferences")
-            return Response(
-                {"error": "Failed to fetch preferences", "details": str(e)},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            )
+            return server_error("Failed to fetch preferences.")
 
     def post(self, request, pk=None):
         user = get_user_from_request(request)
         if not user:
-            return Response(
-                {"error": "Authentication required", "details": "Valid Bearer token required"},
-                status=status.HTTP_401_UNAUTHORIZED,
-            )
+            return unauthorized()
         try:
             serializer = UserPreferencesSerializer(data=request.data, context={'request': request, 'user': user})
             if serializer.is_valid():
                 serializer.save(user=user)
                 return Response(serializer.data, status=status.HTTP_201_CREATED)
-            return Response(
-                {"error": "Validation failed", "details": serializer.errors},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+            return validation_error(serializer.errors)
         except IntegrityError:
-            return Response(
-                {"error": "Preference already exists", "details": "Duplicate preference key"},
-                status=status.HTTP_409_CONFLICT,
-            )
-        except Exception as e:
+            return conflict("Duplicate preference key")
+        except Exception:
             logger.exception("Failed to create preference")
-            return Response(
-                {"error": "Failed to create preference", "details": str(e)},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            )
+            return server_error("Failed to create preference.")
 
     def patch(self, request, pk=None):
         user = get_user_from_request(request)
         if not user:
-            return Response(
-                {"error": "Authentication required", "details": "Valid Bearer token required"},
-                status=status.HTTP_401_UNAUTHORIZED,
-            )
+            return unauthorized()
         try:
             preference = UserPreferences.objects.get(id=pk, user=user)
             serializer = UserPreferencesSerializer(preference, data=request.data, partial=True, context={'request': request, 'user': user})
             if serializer.is_valid():
                 serializer.save()
                 return Response(serializer.data)
-            return Response(
-                {"error": "Validation failed", "details": serializer.errors},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+            return validation_error(serializer.errors)
         except ObjectDoesNotExist:
-            return Response(
-                {"error": "Preference not found"},
-                status=status.HTTP_404_NOT_FOUND,
-            )
-        except Exception as e:
+            return not_found("Preference not found")
+        except Exception:
             logger.exception("Failed to update preference")
-            return Response(
-                {"error": "Failed to update preference", "details": str(e)},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            )
+            return server_error("Failed to update preference.")
 
     def delete(self, request, pk=None):
         user = get_user_from_request(request)
         if not user:
-            return Response(
-                {"error": "Authentication required", "details": "Valid Bearer token required"},
-                status=status.HTTP_401_UNAUTHORIZED,
-            )
+            return unauthorized()
         try:
             preference = UserPreferences.objects.get(id=pk, user=user)
             preference.delete()
             return Response({"message": "Preference deleted successfully"}, status=status.HTTP_204_NO_CONTENT)
         except ObjectDoesNotExist:
-            return Response(
-                {"error": "Preference not found"},
-                status=status.HTTP_404_NOT_FOUND,
-            )
-        except Exception as e:
+            return not_found("Preference not found")
+        except Exception:
             logger.exception("Failed to delete preference")
-            return Response(
-                {"error": "Failed to delete preference", "details": str(e)},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            )
+            return server_error("Failed to delete preference.")
 
 
 class PresetPreferencesListView(APIView):
@@ -425,9 +331,6 @@ class PresetPreferencesListView(APIView):
             presets = PresetPreferences.objects.all()
             serializer = PresetPreferencesSerializer(presets, many=True)
             return Response(serializer.data)
-        except Exception as e:
+        except Exception:
             logger.exception("Failed to fetch presets")
-            return Response(
-                {"error": "Failed to fetch presets", "details": str(e)},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            )
+            return server_error("Failed to fetch presets.")

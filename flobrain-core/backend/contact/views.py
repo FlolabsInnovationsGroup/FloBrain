@@ -10,6 +10,7 @@ from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.throttling import AnonRateThrottle
 from rest_framework.views import APIView
+from flobrain.api_errors import error_response, validation_error
 
 logger = logging.getLogger(__name__)
 
@@ -39,7 +40,7 @@ class ContactView(APIView):
         errors = self._validate(payload)
 
         if errors:
-            return Response({"errors": errors}, status=status.HTTP_422_UNPROCESSABLE_ENTITY)
+            return validation_error(errors, status.HTTP_422_UNPROCESSABLE_ENTITY)
 
         try:
             self._send_notification(payload)
@@ -48,9 +49,9 @@ class ContactView(APIView):
                 "Contact email delivery failed",
                 extra={"email": payload["email"]},
             )
-            return Response(
-                {"error": "We couldn't deliver your message. Please try again shortly."},
-                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            return error_response(
+                "We couldn't deliver your message. Please try again shortly.",
+                status.HTTP_503_SERVICE_UNAVAILABLE,
             )
 
         logger.info("Contact form submitted", extra={"email": payload["email"]})
