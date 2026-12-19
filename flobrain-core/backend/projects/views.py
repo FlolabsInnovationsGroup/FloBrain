@@ -155,7 +155,9 @@ class ProjectListCreateView(_WriteView):
             return _forbidden("Only team leads can create projects.")
 
         project = serializer.save_project(user=user)
-        return Response(project_detail(project, can_edit=True), status=status.HTTP_201_CREATED)
+        return Response(
+            project_detail(project, can_edit=True, can_delete=True), status=status.HTTP_201_CREATED
+        )
 
 
 class ProjectDetailView(_WriteView):
@@ -169,7 +171,11 @@ class ProjectDetailView(_WriteView):
         user, project = self._project(request, project_id)
         if user is None:
             return project
-        return Response(project_detail(project, can_edit=can_edit(user, project)))
+        return Response(
+            project_detail(
+                project, can_edit=can_edit(user, project), can_delete=can_manage(user, project)
+            )
+        )
 
     def patch(self, request, project_id):
         user, project = self._project(request, project_id)
@@ -181,7 +187,7 @@ class ProjectDetailView(_WriteView):
         if not serializer.is_valid():
             return _bad(serializer.errors)
         project = serializer.save_project(user=user)
-        return Response(project_detail(project, can_edit=True))
+        return Response(project_detail(project, can_edit=True, can_delete=can_manage(user, project)))
 
     def delete(self, request, project_id):
         user, project = self._project(request, project_id)

@@ -3,9 +3,11 @@
 import { ArrowUp, ChevronDown, File, Plus, X } from "lucide-react";
 import { useId, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import type { VaultFilterOptions, VaultUploadDraft } from "@/types/vault";
+import { VAULT_EXTENSIONS, VAULT_LIMITS } from "@/lib/vault-api";
 import { VaultSelect } from "./VaultControls";
 
 export const EMPTY_DRAFT: VaultUploadDraft = {
+  file: null,
   fileName: "",
   originalFileName: "",
   sizeBytes: null,
@@ -60,7 +62,7 @@ function ChipInput({
 
   function add() {
     const value = text.trim().replace(/,$/, "").trim();
-    if (value && !values.includes(value)) onChange([...values, value]);
+    if (value && !values.includes(value) && values.length < VAULT_LIMITS.maxTags) onChange([...values, value]);
     setText("");
   }
 
@@ -97,6 +99,7 @@ function ChipInput({
           id={inputId}
           value={text}
           placeholder={placeholder}
+          maxLength={VAULT_LIMITS.tag}
           onChange={(event) => setText(event.target.value)}
           onKeyDown={onKeyDown}
           onBlur={add}
@@ -145,6 +148,7 @@ export function UploadForm({
     if (!file) return;
     onChange({
       ...draft,
+      file,
       originalFileName: file.name,
       sizeBytes: file.size,
       fileName: draft.fileName || withoutExtension(file.name),
@@ -205,6 +209,7 @@ export function UploadForm({
         <input
           ref={fileInput}
           type="file"
+          accept={VAULT_EXTENSIONS.map((ext) => `.${ext}`).join(",")}
           className="sr-only"
           tabIndex={-1}
           aria-hidden="true"
@@ -218,6 +223,7 @@ export function UploadForm({
           className="fb-v2-vault-field"
           aria-label="File name"
           placeholder="File name"
+          maxLength={VAULT_LIMITS.fileName}
           value={draft.fileName}
           aria-invalid={invalid("fileName") || undefined}
           aria-describedby={ids.hint}
@@ -290,6 +296,7 @@ export function UploadForm({
           id={ids.desc}
           className="fb-v2-vault-field fb-v2-vault-textarea"
           placeholder="What is this file and why does it matter?"
+          maxLength={VAULT_LIMITS.description}
           value={draft.description}
           onChange={(event) => onChange({ ...draft, description: event.target.value })}
         />

@@ -1,204 +1,304 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
-import { describe, it, expect } from "vitest";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { AxiosError, AxiosHeaders } from "axios";
+import { beforeEach, describe, it, expect, vi } from "vitest";
+import { renderWithProviders } from "@/test/render";
 import { ScorecardOverview } from "./ScorecardOverview";
+import {
+  downloadScorecardPdf,
+  fetchScorecard,
+  fetchScorecards,
+  saveScorecardDraft,
+  submitScorecard,
+  type ScorecardDetailApi,
+  type ScorecardListApi,
+  type ScorecardPayload,
+  type ScorecardRef,
+} from "@/lib/api/scorecards";
+
+vi.mock("@/lib/api/scorecards", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/api/scorecards")>();
+  return {
+    ...actual,
+    fetchScorecards: vi.fn(),
+    fetchScorecard: vi.fn(),
+    saveScorecardDraft: vi.fn(),
+    submitScorecard: vi.fn(),
+    downloadScorecardPdf: vi.fn(),
+  };
+});
+
+const WEEK = { start: "2026-12-14", end: "2026-12-20", label: "Dec 14 – Dec 20, 2026" };
+const PREV_WEEK = { start: "2026-12-07", end: "2026-12-13", label: "Dec 7 – Dec 13, 2026" };
+
+function list(week = WEEK): ScorecardListApi {
+  return {
+    week,
+    stats: { interns_to_score: 2, submitted: 1, drafts: 0, flags_raised: 1 },
+    interns: [
+      { id: "u-claudia", name: "Claudia Lopez", department: "Design", team_id: 1, status: "Not started", hours: 38, rank: null },
+      { id: "u-maya", name: "Maya Patel", department: "AI & Data", team_id: 2, status: "Submitted", hours: 41, rank: 2 },
+    ],
+  };
+}
+
+function detail(internId: string, overrides: Partial<ScorecardDetailApi> = {}): ScorecardDetailApi {
+  return {
+    intern: { id: internId, name: internId, department: "Design" },
+    team_id: 1,
+    week: WEEK,
+    status: "Not started",
+    hours: 38,
+    rank: null,
+    tracked: [
+      { id: "deliverables", metric: "Deliverables shipped", source: "FloBrain", value: "4", decision: null },
+      { id: "hours", metric: "Hours logged", source: "Time tracker", value: "38h", decision: null },
+      { id: "reviews", metric: "Code reviews", source: "GitHub", value: null, decision: null, note: "not connected" },
+    ],
+    ratings: {},
+    comments: {},
+    strengths: "",
+    focus: "",
+    summary: {
+      overall: null,
+      sections: { work: null, growth: null, people: null },
+      level: null,
+      delta_vs_last: null,
+      trend: [
+        { week_start: "2026-12-07", overall: 2.5 },
+        { week_start: "2026-12-14", overall: null },
+      ],
+    },
+    submitted_at: null,
+    updated_at: null,
+    ...overrides,
+  };
+}
+
+const FULL_RATINGS: ScorecardPayload["ratings"] = {
+  quality: "3",
+  "team-goals": "3",
+  initiative: "3",
+  learning: "2",
+  collaboration: "3",
+  communication: "3",
+  mentorship: "no",
+};
+
+beforeEach(() => {
+  vi.mocked(fetchScorecards).mockReset().mockImplementation((week?: string) =>
+    Promise.resolve(week ? list(PREV_WEEK) : list())
+  );
+  vi.mocked(fetchScorecard)
+    .mockReset()
+    .mockImplementation((ref: ScorecardRef) =>
+      Promise.resolve(
+        ref.internId === "u-maya"
+          ? detail("u-maya", {
+              status: "Submitted",
+              ratings: FULL_RATINGS,
+              focus: "Ship it",
+              submitted_at: "2026-12-16T10:00:00Z",
+              summary: {
+                overall: 2.83,
+                sections: { work: 3, growth: 2.5, people: 3 },
+                level: "Meeting",
+                delta_vs_last: 0.33,
+                trend: [{ week_start: "2026-12-14", overall: 2.83 }],
+              },
+            })
+          : detail(ref.internId)
+      )
+    );
+  vi.mocked(saveScorecardDraft).mockReset();
+  vi.mocked(submitScorecard).mockReset();
+  vi.mocked(downloadScorecardPdf).mockReset().mockResolvedValue();
+});
+
+async function renderLoaded() {
+  renderWithProviders(<ScorecardOverview />);
+  await screen.findByRole("heading", { name: "Tracked this week" });
+}
 
 describe("ScorecardOverview", () => {
-  it("renders the intern header, week range, and actions", () => {
-    render(<ScorecardOverview />);
+  it("renders the selected intern header, week label, stats and actions from the API", async () => {
+    await renderLoaded();
 
     expect(screen.getByRole("heading", { name: "Claudia Lopez" })).toBeInTheDocument();
     expect(screen.getByText("38 hours")).toBeInTheDocument();
-    expect(screen.getByText("Rank #4 in points")).toBeInTheDocument();
-    expect(screen.getByText("Dec 1 – Dec 7, 2026")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /previous week/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /export pdf/i })).toBeInTheDocument();
-  });
-
-  it("renders the four stat cards", () => {
-    render(<ScorecardOverview />);
-
+    expect(screen.getByText("Not ranked yet")).toBeInTheDocument();
+    expect(screen.getByText("Dec 14 – Dec 20, 2026")).toBeInTheDocument();
     for (const label of ["Interns to Score", "Submitted", "Drafts", "Flags Raised"]) {
       expect(screen.getByRole("heading", { name: label })).toBeInTheDocument();
     }
+    expect(screen.getByRole("link", { name: /add interns/i })).toHaveAttribute("href", "/leadership/teams");
+    expect(screen.getByRole("button", { name: /export pdf/i })).toBeEnabled();
+    expect(fetchScorecard).toHaveBeenCalledWith({ internId: "u-claudia", teamId: 1, week: undefined });
   });
 
-  it("renders the add interns action and status label instead of the interns heading", () => {
-    render(<ScorecardOverview />);
+  it("shows a friendly no-permission state on 403", async () => {
+    vi.mocked(fetchScorecards).mockRejectedValue(
+      new AxiosError("Forbidden", "ERR", undefined, undefined, {
+        status: 403,
+        statusText: "",
+        headers: {},
+        config: { headers: new AxiosHeaders() },
+        data: { detail: "Scorecards are only available to team leads." },
+      })
+    );
+    renderWithProviders(<ScorecardOverview />);
 
-    expect(screen.getByRole("button", { name: /add interns/i })).toBeInTheDocument();
-    expect(screen.getByText("STATUS")).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Interns" })).not.toBeInTheDocument();
+    expect(await screen.findByText("Team leads only")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Tracked this week" })).not.toBeInTheDocument();
   });
 
-  it("highlights the selected intern and updates the header", () => {
-    render(<ScorecardOverview />);
+  it("renders tracked rows with confirm/flag only for connected metrics", async () => {
+    await renderLoaded();
 
-    const claudia = screen.getByRole("button", { name: /Claudia Lopez/ });
-    const maya = screen.getByRole("button", { name: /Maya Patel/ });
-
-    expect(claudia).toHaveAttribute("aria-current", "true");
-    expect(maya).not.toHaveAttribute("aria-current");
-
-    fireEvent.click(maya);
-
-    expect(maya).toHaveAttribute("aria-current", "true");
-    expect(claudia).not.toHaveAttribute("aria-current");
-    expect(screen.getByRole("heading", { name: "Maya Patel" })).toBeInTheDocument();
-    expect(screen.getByText("41 hours")).toBeInTheDocument();
-    expect(screen.getByText("Rank #2 in points")).toBeInTheDocument();
-  });
-
-  it("renders the tracked table with six confirm and flag rows", () => {
-    render(<ScorecardOverview />);
-
-    expect(screen.getByRole("heading", { name: "Tracked this week" })).toBeInTheDocument();
-    for (const heading of ["Metric", "Source", "Value", "Confirm/Flag"]) {
-      expect(screen.getByRole("columnheader", { name: heading })).toBeInTheDocument();
-    }
-
-    expect(screen.getAllByRole("button", { name: "Confirm" })).toHaveLength(6);
-    expect(screen.getAllByRole("button", { name: "Flag" })).toHaveLength(6);
-  });
-
-  it("marks a row confirmed when its Confirm button is clicked", () => {
-    render(<ScorecardOverview />);
+    expect(screen.getAllByRole("button", { name: "Confirm" })).toHaveLength(2);
+    expect(screen.getAllByRole("button", { name: "Flag" })).toHaveLength(2);
+    expect(screen.getByText("not connected")).toBeInTheDocument();
 
     const confirm = screen.getAllByRole("button", { name: "Confirm" })[0];
-    expect(confirm).toHaveAttribute("aria-pressed", "false");
-
     fireEvent.click(confirm);
     expect(confirm).toHaveAttribute("aria-pressed", "true");
-
     fireEvent.click(confirm);
     expect(confirm).toHaveAttribute("aria-pressed", "false");
   });
 
-  it("renders both Work rating blocks with titles, questions, and options", () => {
-    render(<ScorecardOverview />);
+  it("renders every rating block with the five allowed values", async () => {
+    await renderLoaded();
 
-    expect(screen.getByRole("heading", { name: "Work" })).toBeInTheDocument();
-    expect(
-      screen.getByRole("heading", { name: "Quality of Work & deliverable Readiness" })
-    ).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Contribution to Team Goals" })).toBeInTheDocument();
-
-    const quality = screen.getByRole("group", {
-      name: "Is the work accurate, complete and ready to use?",
-    });
-    expect(within(quality).getAllByRole("radio")).toHaveLength(5);
-    expect(within(quality).getByText("Developing Quality")).toBeInTheDocument();
-    expect(within(quality).getByText("Ready to Deliver")).toBeInTheDocument();
-    expect(
-      within(quality).getByText("Work is complete and requires only minor tweaks.")
-    ).toBeInTheDocument();
-    expect(within(quality).getByText("Not observed")).toBeInTheDocument();
-
-    const team = screen.getByRole("group", {
-      name: "Did their work move the team's project forward?",
-    });
-    expect(within(team).getAllByRole("radio")).toHaveLength(5);
-    expect(within(team).getByText("Significant Impact")).toBeInTheDocument();
-  });
-
-  it("renders the Growth section with its blocks", () => {
-    render(<ScorecardOverview />);
-
-    expect(screen.getByRole("heading", { name: "Growth" })).toBeInTheDocument();
-
-    const initiative = screen.getByRole("group", {
-      name: "Do they find the next thing to do?",
-    });
-    expect(within(initiative).getAllByRole("radio")).toHaveLength(5);
-    expect(within(initiative).getByText("Responds to Direction")).toBeInTheDocument();
-    expect(within(initiative).getByText("Proactive Contributor")).toBeInTheDocument();
-    expect(
-      within(initiative).getByText("Completes assigned work and follows established priorities.")
-    ).toBeInTheDocument();
-
-    const learning = screen.getByRole("group", {
-      name: "Compared with their last scorecard",
-    });
-    expect(within(learning).getAllByRole("radio")).toHaveLength(5);
-    expect(within(learning).getByText("Needs Improvement")).toBeInTheDocument();
-    expect(within(learning).getByText("Advanced")).toBeInTheDocument();
-  });
-
-  it("renders the People section with its blocks", () => {
-    render(<ScorecardOverview />);
-
+    const quality = screen.getByRole("group", { name: "Is the work accurate, complete and ready to use?" });
+    expect(within(quality).getAllByRole("radio").map((r) => (r as HTMLInputElement).value)).toEqual([
+      "1",
+      "2",
+      "3",
+      "4",
+      "no",
+    ]);
+    expect(screen.getAllByRole("radio")).toHaveLength(35);
     expect(screen.getByRole("heading", { name: "People" })).toBeInTheDocument();
-    expect(screen.getByText("avg #")).toBeInTheDocument();
-
-    const collaboration = screen.getByRole("group", {
-      name: "How do they work with the team?",
-    });
-    expect(within(collaboration).getAllByRole("radio")).toHaveLength(5);
-    expect(within(collaboration).getByText("Dependable Team Contributor")).toBeInTheDocument();
-    expect(
-      within(collaboration).getByText("Actively strengthens team collaboration and helps others.")
-    ).toBeInTheDocument();
-    expect(within(collaboration).getByText("Not observed")).toBeInTheDocument();
-
-    const communication = screen.getByRole("group", {
-      name: "Are their updates clear and on time?",
-    });
-    expect(within(communication).getAllByRole("radio")).toHaveLength(5);
-    expect(
-      within(communication).getByText("Updates others act on without follow-up")
-    ).toBeInTheDocument();
-
-    const mentorship = screen.getByRole("group", {
-      name: "Do they help other interns learn?",
-    });
-    expect(within(mentorship).getAllByRole("radio")).toHaveLength(5);
-    expect(
-      within(mentorship).getByText("Teaches others; lifts the team's skills")
-    ).toBeInTheDocument();
   });
 
-  it("selects a rating and accepts a comment", () => {
-    render(<ScorecardOverview />);
+  it("updates the live overall score while rating", async () => {
+    await renderLoaded();
 
-    const quality = screen.getByRole("group", {
-      name: "Is the work accurate, complete and ready to use?",
-    });
-    const readyToDeliver = within(quality).getByRole("radio", { name: /Ready to Deliver/ });
-    expect(readyToDeliver).not.toBeChecked();
-
-    fireEvent.click(readyToDeliver);
-    expect(readyToDeliver).toBeChecked();
-
-    const comment = screen.getAllByRole("textbox", {
-      name: "Example or comment (required for a 1 or a 4)",
-    })[0];
-    fireEvent.change(comment, { target: { value: "Great week." } });
-    expect(comment).toHaveValue("Great week.");
-  });
-
-  it("renders the overall summary section with fields and actions", () => {
-    render(<ScorecardOverview />);
-
+    const quality = screen.getByRole("group", { name: "Is the work accurate, complete and ready to use?" });
+    fireEvent.click(within(quality).getByRole("radio", { name: /Ready to Deliver/ }));
     const summary = screen.getByRole("region", { name: "Summary" });
+    // Overall and the Work section are both 4/4.
+    expect(within(summary).getAllByText("4/4")).toHaveLength(2);
+    expect(within(summary).getByText(/Exceeding/)).toBeInTheDocument();
+  });
 
-    expect(within(summary).getByText("Summary")).toBeInTheDocument();
-    expect(within(summary).getByText("Overall this week")).toBeInTheDocument();
-    for (const metric of ["Work", "Growth", "People"]) {
-      expect(within(summary).getByText(metric)).toBeInTheDocument();
-    }
-    expect(within(summary).getByText("Trend: last 3 + this week")).toBeInTheDocument();
+  it("saves a draft with the full payload", async () => {
+    vi.mocked(saveScorecardDraft).mockImplementation((ref, body) =>
+      Promise.resolve(detail(ref.internId, { status: "Draft", ratings: body.ratings, focus: body.focus }))
+    );
+    await renderLoaded();
 
-    const strengths = within(summary).getByRole("textbox", { name: "Strengths this week" });
-    fireEvent.change(strengths, { target: { value: "Great communication." } });
-    expect(strengths).toHaveValue("Great communication.");
-
-    const focus = within(summary).getByRole("textbox", {
-      name: "Focus for next week (required)",
+    const quality = screen.getByRole("group", { name: "Is the work accurate, complete and ready to use?" });
+    fireEvent.click(within(quality).getByRole("radio", { name: /Ready for Review/ }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Focus for next week (required)" }), {
+      target: { value: "Tests" },
     });
-    fireEvent.change(focus, { target: { value: "Ship the design system." } });
-    expect(focus).toHaveValue("Ship the design system.");
+    fireEvent.click(screen.getByRole("button", { name: "Save Draft" }));
 
-    expect(within(summary).getByRole("button", { name: "Save Draft" })).toBeInTheDocument();
-    expect(within(summary).getByRole("button", { name: "Submit Scorecard" })).toBeInTheDocument();
-    expect(within(summary).getByRole("button", { name: "How scoring works" })).toBeInTheDocument();
+    expect(await screen.findByText("Draft saved.")).toBeInTheDocument();
+    expect(saveScorecardDraft).toHaveBeenCalledWith(
+      { internId: "u-claudia", teamId: 1, week: undefined },
+      { ratings: { quality: "3" }, comments: {}, decisions: {}, strengths: "", focus: "Tests" }
+    );
+  });
+
+  it("blocks submit until everything required is filled, without calling the API", async () => {
+    await renderLoaded();
+
+    fireEvent.click(screen.getByRole("button", { name: "Submit Scorecard" }));
+
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("Rate:");
+    expect(alert).toHaveTextContent("Confirm or flag: Deliverables shipped, Hours logged");
+    expect(alert).toHaveTextContent("Add a focus for next week");
+    expect(screen.queryByRole("group", { name: "Confirm submit" })).not.toBeInTheDocument();
+    expect(submitScorecard).not.toHaveBeenCalled();
+  });
+
+  it("asks for confirmation, submits, then becomes read-only", async () => {
+    vi.mocked(fetchScorecard).mockImplementation((ref) =>
+      Promise.resolve(
+        detail(ref.internId, {
+          status: "Draft",
+          ratings: FULL_RATINGS,
+          focus: "Ship it",
+          tracked: detail(ref.internId).tracked.map((row) => ({
+            ...row,
+            decision: row.value === null ? null : "confirm",
+          })),
+        })
+      )
+    );
+    vi.mocked(submitScorecard).mockImplementation((ref, body) =>
+      Promise.resolve(
+        detail(ref.internId, {
+          status: "Submitted",
+          ratings: body.ratings,
+          focus: body.focus,
+          submitted_at: "2026-12-18T10:00:00Z",
+        })
+      )
+    );
+    await renderLoaded();
+
+    fireEvent.click(screen.getByRole("button", { name: "Submit Scorecard" }));
+    const confirm = screen.getByRole("group", { name: "Confirm submit" });
+    expect(submitScorecard).not.toHaveBeenCalled();
+
+    fireEvent.click(within(confirm).getByRole("button", { name: "Yes, submit" }));
+
+    expect(await screen.findByText(/This scorecard is read-only/)).toBeInTheDocument();
+    expect(submitScorecard).toHaveBeenCalledWith(
+      { internId: "u-claudia", teamId: 1, week: undefined },
+      expect.objectContaining({ ratings: FULL_RATINGS, focus: "Ship it", decisions: { deliverables: "confirm", hours: "confirm" } })
+    );
+    expect(screen.queryByRole("button", { name: "Submit Scorecard" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save Draft" })).not.toBeInTheDocument();
+    for (const radio of screen.getAllByRole("radio")) expect(radio).toBeDisabled();
+    expect(screen.getByRole("textbox", { name: "Focus for next week (required)" })).toBeDisabled();
+  });
+
+  it("shows a submitted scorecard read-only with its stored score", async () => {
+    await renderLoaded();
+
+    fireEvent.click(screen.getByRole("button", { name: /Maya Patel/ }));
+    expect(await screen.findByText(/This scorecard is read-only/)).toBeInTheDocument();
+    expect(screen.getByText("Rank #2 in points")).toBeInTheDocument();
+    const summary = screen.getByRole("region", { name: "Summary" });
+    expect(within(summary).getByText("2.83/4")).toBeInTheDocument();
+    for (const button of screen.getAllByRole("button", { name: "Confirm" })) expect(button).toBeDisabled();
+  });
+
+  it("moves to the previous week and back", async () => {
+    await renderLoaded();
+
+    fireEvent.click(screen.getByRole("button", { name: /previous week/i }));
+    expect(await screen.findByText("Dec 7 – Dec 13, 2026")).toBeInTheDocument();
+    expect(fetchScorecards).toHaveBeenLastCalledWith("2026-12-07");
+
+    fireEvent.click(screen.getByRole("button", { name: /next week/i }));
+    expect(await screen.findByText("Dec 14 – Dec 20, 2026")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /next week/i })).not.toBeInTheDocument();
+  });
+
+  it("exports the selected intern's scorecard as PDF", async () => {
+    await renderLoaded();
+
+    fireEvent.click(screen.getByRole("button", { name: /export pdf/i }));
+    await waitFor(() =>
+      expect(downloadScorecardPdf).toHaveBeenCalledWith(
+        { internId: "u-claudia", teamId: 1, week: undefined },
+        "scorecard-2026-12-14.pdf"
+      )
+    );
   });
 });

@@ -1,79 +1,99 @@
 "use client";
 
+import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { notFound } from "next/navigation";
-import { fetchTeam, v2Keys, type TeamDetailApi } from "@/lib/v2-api";
-import { getMockTeam } from "./mockData";
+import { NoPermissionState } from "@/components/states";
+import { apiErrorMessage, apiErrorStatus } from "@/lib/api/common";
+import {
+  fetchMyUserId,
+  fetchTeam,
+  isTeamLead,
+  teamsKeys,
+  type TeamDetailApi,
+} from "@/lib/api/teams";
 import { TeamDetails } from "./TeamDetails";
-import type { TeamDetail, TeamProject } from "./types";
-import type { Team } from "./types";
+import type { TeamDetail } from "./types";
 
 import "./teams.css";
 
-function mapTeamDetail(t: TeamDetailApi): TeamDetail {
-  const base: Team = {
+export function mapTeamDetail(t: TeamDetailApi): TeamDetail {
+  return {
     id: String(t.id),
     name: t.name,
     lead: t.lead,
-    description: t.description,
+    description: t.description ?? "",
+    department: t.department ?? "",
     progress: t.progress,
     memberCount: t.member_count,
     completedTasks: t.completed_tasks,
     totalTasks: t.total_tasks,
-  };
-
-  const projects: TeamProject[] = (t.projects ?? []).map((p) => ({
-    id: String(p.id),
-    name: p.name,
-    activeTasks: p.active_tasks,
-    closedTasks: p.closed_tasks,
-    activeInterns: p.active_interns,
-    progress: p.progress,
-  }));
-
-  return {
-    ...base,
     blockers: t.blockers,
     activeProjects: t.active_projects,
     activeInterns: t.active_interns,
-    projects,
+    members: (t.members ?? []).map((member) => ({
+      userId: member.user_id,
+      name: member.user_name,
+      role: member.role,
+    })),
+    projects: (t.projects ?? []).map((p) => ({
+      id: String(p.id),
+      name: p.name,
+      activeTasks: p.active_tasks,
+      closedTasks: p.closed_tasks,
+      activeInterns: p.active_interns,
+      progress: p.progress,
+    })),
   };
 }
 
+function Centered({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="flex h-full w-full flex-col items-center justify-center gap-3 p-8 text-center">
+      {children}
+    </div>
+  );
+}
+
 export function TeamDetailClient({ id }: { id: string }) {
-  const { data, isLoading, isError, error } = useQuery({
-    queryKey: v2Keys.team(id),
+  const teamQuery = useQuery({
+    queryKey: teamsKeys.detail(id),
     queryFn: () => fetchTeam(id),
     retry: false,
   });
+  const meQuery = useQuery({ queryKey: teamsKeys.me, queryFn: fetchMyUserId, staleTime: Infinity });
 
-  if (isLoading) {
+  if (teamQuery.isPending) {
     return (
-      <div className="flex h-full w-full items-center justify-center p-8">
-        <p className="text-sm" style={{ color: "var(--fb-v2-text-muted)" }}>
+      <Centered>
+        <p className="fb-teams-status text-sm" role="status">
           Loading team…
         </p>
-      </div>
+      </Centered>
     );
   }
 
-  // Fall back to a sample team when the API is unavailable or returns nothing.
-  const team = data ? mapTeamDetail(data) : getMockTeam(id);
-
-  if (!team) {
-    const status = (error as { response?: { status?: number } })?.response?.status;
-    if (isError && status === 404) notFound();
-    if (isError) {
-      return (
-        <div className="flex h-full w-full items-center justify-center p-8">
-          <p className="text-sm" style={{ color: "var(--fb-v2-error)" }}>
-            Failed to load team details.
-          </p>
-        </div>
-      );
-    }
-    return null;
+  if (teamQuery.isError) {
+    const status = apiErrorStatus(teamQuery.error);
+    if (status === 403) return <NoPermissionState description="You don't have access to this team." />;
+    return (
+      <Centered>
+        <p className="fb-teams-feedback" role="alert">
+          {status === 404
+            ? "Team not found, or you're not a member of it."
+            : apiErrorMessage(teamQuery.error, "Failed to load team details.")}
+        </p>
+        <Link href="/leadership/teams" className="fb-teams-btn">
+          Back to Teams
+        </Link>
+      </Centered>
+    );
   }
 
-  return <TeamDetails team={team} />;
+  return (
+    <TeamDetails
+      team={mapTeamDetail(teamQuery.data)}
+      currentUserId={meQuery.data}
+      canManage={isTeamLead(teamQuery.data, meQuery.data)}
+    />
+  );
 }

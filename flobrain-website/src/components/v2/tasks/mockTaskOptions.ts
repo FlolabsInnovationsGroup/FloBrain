@@ -1,19 +1,10 @@
 // Mock lookups for the V2 prototype. Replace with api.getProjects(), api.getTeams() and
 // api.getInterns() once the backend exists. View Tasks can reuse these IDs for mock rows.
+// Kept for tests and the mock fixtures only; the app loads real options in CreateTaskScreen.
 import type { TaskOption } from "@/types/task";
+import type { TaskFormOptions, TaskProjectOption } from "@/lib/tasks";
 
-export type TaskProjectOption = TaskOption & {
-  /** Used to prefill the form's team when the project is chosen. */
-  teamId?: string;
-  /** Used to prefill the form's project manager when the project is chosen. */
-  projectManagerId?: string;
-};
-
-export type TaskFormOptions = {
-  projects: readonly TaskProjectOption[];
-  teams: readonly TaskOption[];
-  people: readonly TaskOption[];
-};
+export type { TaskFormOptions, TaskProjectOption };
 
 export const mockPeople: TaskOption[] = [
   { id: "person-1", label: "Amara Okafor" },

@@ -463,7 +463,8 @@ class KimaiSyncTests(FloTimerBase):
         with override_settings(KIMAI_URL="", KIMAI_API_TOKEN=""):
             self.assertIsNone(kimai_config())
             self.assertEqual(sync.sync_entry(1), "disabled")
-        with override_settings(KIMAI_URL="http://kimai:8001"):
+        # Explicit False: docker-compose sets KIMAI_ALLOW_HTTP=true for local dev.
+        with override_settings(KIMAI_URL="http://kimai:8001", KIMAI_ALLOW_HTTP=False):
             self.assertIsNone(kimai_config())
         with override_settings(KIMAI_URL="http://kimai:8001", KIMAI_ALLOW_HTTP=True):
             self.assertIsNotNone(kimai_config())

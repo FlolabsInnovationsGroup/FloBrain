@@ -179,3 +179,49 @@ class PresetPreferencesPublicAccessTestCase(TestCase):
         response = client.get("/api/settings/presets/")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(len(response.json()), 1)
+
+
+class PreferencesPresetDetailTestCase(TestCase):
+    """Responses carry the linked preset as ``preset_detail`` (null when none)."""
+
+    def setUp(self):
+        self.client = APIClient()
+        self.user = User.objects.create(username="Pref", email="pref@example.com", password_hash="unused")
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {make_access_token(str(self.user.id))}")
+        self.preset = PresetPreferences.objects.create(
+            name="Focus", description="Fewer interruptions", settings={"theme": "dark"}
+        )
+        self.expected = {
+            "id": str(self.preset.id),
+            "name": "Focus",
+            "description": "Fewer interruptions",
+            "settings": {"theme": "dark"},
+        }
+
+    def test_create_list_and_patch_include_preset_detail(self):
+        created = self.client.post(
+            "/api/settings/preferences/", {"preset": str(self.preset.id), "overrides": {}}, format="json"
+        )
+        self.assertEqual(created.status_code, 201)
+        self.assertEqual(created.json()["preset_detail"], self.expected)
+
+        listed = self.client.get("/api/settings/preferences/")
+        self.assertEqual(listed.status_code, 200)
+        self.assertEqual(listed.json()[0]["preset_detail"], self.expected)
+
+        patched = self.client.patch(
+            f"/api/settings/preferences/{created.json()['id']}/", {"preset": None}, format="json"
+        )
+        self.assertEqual(patched.status_code, 200)
+        self.assertIn("preset_detail", patched.json())
+        self.assertIsNone(patched.json()["preset_detail"])
+
+    def test_preset_detail_is_read_only(self):
+        created = self.client.post(
+            "/api/settings/preferences/",
+            {"overrides": {}, "preset_detail": {"name": "Hacked"}},
+            format="json",
+        )
+        self.assertEqual(created.status_code, 201)
+        self.assertIsNone(created.json()["preset_detail"])
+        self.assertEqual(PresetPreferences.objects.get().name, "Focus")

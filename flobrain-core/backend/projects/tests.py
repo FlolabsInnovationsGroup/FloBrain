@@ -195,6 +195,9 @@ class ProjectApiTests(TestCase):
         self.project.team_lead = self.member
         self.project.save()
         self.auth(self.member)
+        detail = self.client.get(f"/api/projects/{self.project.id}/").json()
+        self.assertTrue(detail["can_edit"])
+        self.assertFalse(detail["can_delete"])
         self.assertEqual(
             self.client.patch(f"/api/projects/{self.project.id}/", {"name": "Renamed"}, format="json").status_code,
             403,
@@ -212,6 +215,8 @@ class ProjectApiTests(TestCase):
         )
         self.assertEqual(response.status_code, 200, response.content)
         self.assertEqual(response.json()["name"], "Creator update")
+        self.auth(self.lead)
+        self.assertTrue(self.client.get(f"/api/projects/{self.project.id}/").json()["can_delete"])
         self.auth(self.lead)
         self.assertEqual(self.client.delete(f"/api/projects/{self.project.id}/").status_code, 204)
 

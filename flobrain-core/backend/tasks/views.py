@@ -324,6 +324,9 @@ def team_task_detail(request, team_id, task_id):
 
     if request.method == "PATCH":
         old_status = task.status
+        if "assigned_to" in request.data and not _can_manage_assignment(user, task):
+            return _assignment_forbidden(task)
+
         serializer = TaskUpdateSerializer(
             task,
             data=request.data,
@@ -386,6 +389,14 @@ def accessible_tasks_for(user):
     )
 
 
+def _assignment_forbidden(task):
+    if task.board.board_type == Board.BOARD_TYPE_PERSONAL:
+        detail = "Only the task creator can change its assignment."
+    else:
+        detail = "Only a team lead can change task assignments."
+    return Response({"detail": detail}, status=status.HTTP_403_FORBIDDEN)
+
+
 def _can_manage_assignment(user, task):
     board = task.board
 
@@ -412,14 +423,7 @@ def task_assign(request, task_id):
     task = get_object_or_404(accessible_tasks_for(user), id=task_id)
 
     if not _can_manage_assignment(user, task):
-        if task.board.board_type == Board.BOARD_TYPE_PERSONAL:
-            detail = "Only the task creator can change its assignment."
-        else:
-            detail = "Only a team lead can change task assignments."
-        return Response(
-            {"detail": detail},
-            status=status.HTTP_403_FORBIDDEN,
-        )
+        return _assignment_forbidden(task)
 
     if request.method == "DELETE":
         if task.assigned_to_id:

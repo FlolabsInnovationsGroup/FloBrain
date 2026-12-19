@@ -453,7 +453,7 @@ class ChatWithDocumentAPITestCase(TestCase):
         })
 
         self.assertEqual(response.status_code, 400)
-        self.assertIn("attachment_ids", response.json()["details"])
+        self.assertIn("attachment_ids", response.json())
 
     def test_duplicate_attachment_ids_are_rejected(self):
         attachment = self._create_attachment()
@@ -467,7 +467,7 @@ class ChatWithDocumentAPITestCase(TestCase):
         })
 
         self.assertEqual(response.status_code, 400)
-        self.assertIn("attachment_ids", response.json()["details"])
+        self.assertIn("attachment_ids", response.json())
 
     def test_unsupported_file_extension_is_rejected(self):
         attachment = self._create_attachment(
@@ -484,7 +484,8 @@ class ChatWithDocumentAPITestCase(TestCase):
             })
 
         self.assertEqual(response.status_code, 400)
-        self.assertIn("Unsupported document type", response.json()["error"])
+        self.assertIn("is not supported", response.json()["detail"])
+        self.assertNotIn("error", response.json())
         extraction.assert_not_called()
 
     def test_extraction_failure_returns_422(self):
@@ -507,9 +508,9 @@ class ChatWithDocumentAPITestCase(TestCase):
             })
 
         self.assertEqual(response.status_code, 422)
-        self.assertEqual(
-            response.json()["error"],
-            "Document extraction failed",
+        self.assertIn(
+            "The uploaded file is not a valid PDF.",
+            response.json()["detail"],
         )
         self.assertFalse(
             self.chat.messages.filter(role=Message.ROLE_USER).exists()
@@ -561,8 +562,8 @@ class ChatWithDocumentAPITestCase(TestCase):
 
         self.assertEqual(response.status_code, 400)
         self.assertEqual(
-            response.json()["details"],
-            "text, image, or attachment_ids required",
+            response.json(),
+            {"non_field_errors": ["text, image, or attachment_ids is required."]},
         )
 
     def test_extraction_timeout_returns_504(self):
@@ -583,10 +584,7 @@ class ChatWithDocumentAPITestCase(TestCase):
             })
 
         self.assertEqual(response.status_code, 504)
-        self.assertEqual(
-            response.json()["error"],
-            "Document processing timed out",
-        )
+        self.assertIn("took too long", response.json()["detail"])
 
 class QuickPromptListAPITestCase(TestCase):
 

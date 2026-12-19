@@ -3,11 +3,24 @@
 import { useImperativeHandle, useRef, type Ref } from "react";
 
 import MetricCard from "./MetricCard";
-import StatusBadge from "./StatusBadge";
+import StatusBadge, { type StatusVariant } from "./StatusBadge";
 import TeamOverview, { type Team } from "./TeamOverview";
 import InternOverview, { type Intern } from "./InternOverview";
 import DeadlinesMilestones, { type Milestone } from "./DeadlinesMilestones";
-import type { DemoTask } from "./dashboardMockData";
+import type { DashboardMetric, DashboardTask } from "./dashboardMockData";
+
+const TASK_STATUS: Record<string, { variant: StatusVariant; label: string }> = {
+  todo: { variant: "pending", label: "To do" },
+  in_progress: { variant: "active", label: "In progress" },
+  in_review: { variant: "pending", label: "In review" },
+  blocked: { variant: "blocked", label: "Blocked" },
+  done: { variant: "completed", label: "Done" },
+};
+
+function TaskStatusBadge({ status }: { status?: string }) {
+  const known = status ? TASK_STATUS[status] : undefined;
+  return <StatusBadge variant={known?.variant ?? "pending"} label={known?.label ?? "Pending"} />;
+}
 
 export type DashboardResultsHandle = {
   jumpToMatch: () => void;
@@ -17,8 +30,8 @@ type DashboardOverviewProps = {
   teams: Team[];
   interns: Intern[];
   milestones: Milestone[];
-  tasks: DemoTask[];
-  createdProjects: number;
+  tasks: DashboardTask[];
+  metrics: DashboardMetric[];
   search: string;
   showViewAll?: boolean;
   ref?: Ref<DashboardResultsHandle>;
@@ -33,7 +46,7 @@ export default function DashboardOverview({
   interns,
   milestones,
   tasks,
-  createdProjects,
+  metrics,
   search,
   showViewAll,
   ref,
@@ -63,7 +76,7 @@ export default function DashboardOverview({
   );
 
   const visibleTasks = tasks.filter(
-    (task) => matches(task.name) || matches(task.project) || matches(task.assignee)
+    (task) => matches(task.name) || matches(task.project) || matches(task.assignee ?? "")
   );
 
   function jumpToMatch() {
@@ -100,14 +113,6 @@ export default function DashboardOverview({
     visibleMilestones.length === 0 &&
     visibleTasks.length === 0;
 
-  const metrics = [
-    { label: "Total Interns", value: 24 },
-    { label: "Active Projects", value: 8 + createdProjects },
-    { label: "Tasks Completed This Week", value: 37 },
-    { label: "Pending Tasks", value: 12 + tasks.length },
-    { label: "Project Blockers", value: 3 },
-  ];
-
   return (
     <>
       {noResults && (
@@ -119,7 +124,12 @@ export default function DashboardOverview({
       {/* KPI CARDS */}
       <div className="fb-v2-metrics">
         {metrics.map((metric) => (
-          <MetricCard key={metric.label} label={metric.label} value={metric.value} />
+          <MetricCard
+            key={metric.label}
+            label={metric.label}
+            value={metric.value}
+            hint={metric.hint}
+          />
         ))}
       </div>
 
@@ -152,12 +162,21 @@ export default function DashboardOverview({
                 className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--fb-v2-border)] pb-3 last:border-0 last:pb-0"
               >
                 <div>
-                  <p className="font-medium">{task.name}</p>
+                  <p className="font-medium">
+                    {task.name}
+                    {task.source === "notion" ? (
+                      <span className="ml-2 text-[0.6875rem] font-normal text-[var(--fb-v2-text-subtle)]">
+                        Notion
+                      </span>
+                    ) : null}
+                  </p>
                   <p className="text-xs text-[var(--fb-v2-text-muted)]">
-                    {task.project} | Assigned to {task.assignee}
+                    {[task.project, task.assignee ? `Assigned to ${task.assignee}` : ""]
+                      .filter(Boolean)
+                      .join(" | ")}
                   </p>
                 </div>
-                <StatusBadge variant="pending" label="Pending" />
+                <TaskStatusBadge status={task.status} />
               </div>
             ))}
           </div>

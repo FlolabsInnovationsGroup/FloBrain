@@ -37,6 +37,12 @@ class TeamSerializerTests(TestCase):
         self.assertEqual(serializer.data["user_name"], self.user.email)
         self.assertEqual(serializer.data["role"], "lead")
 
+    def test_member_name_prefers_username(self):
+        self.user.username = "Ada Lovelace"
+        self.user.save(update_fields=["username"])
+        member = TeamMember.objects.create(team=self.team, user=self.user, role="lead")
+        self.assertEqual(TeamMemberSerializer(member).data["user_name"], "Ada Lovelace")
+
     def test_team_list_serializer(self):
         TeamMember.objects.create(
             team=self.team,

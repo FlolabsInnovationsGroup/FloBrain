@@ -95,6 +95,9 @@ describe("CreateProjectForm", () => {
       team_lead_id: options.people[0].id,
       status: "at_risk",
       target_date: "2099-06-30",
+      description: "",
+      priority: "low",
+      member_ids: [],
     });
   });
 

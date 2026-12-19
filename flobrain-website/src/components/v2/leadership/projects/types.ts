@@ -22,6 +22,8 @@ export type ProjectMilestone = {
   label: string;
   /** Completion of this milestone, 0–100. */
   progress: number;
+  /** YYYY-MM-DD or "" */
+  targetDate?: string;
 };
 
 export type ProjectTimelineState = "done" | "current" | "upcoming";
@@ -40,4 +42,6 @@ export type ProjectDetail = Project & {
   goals: ProjectGoal[];
   milestones: ProjectMilestone[];
   timeline: ProjectTimelineStage[];
+  /** True when the caller may edit fields, goals and milestones. */
+  canEdit?: boolean;
 };

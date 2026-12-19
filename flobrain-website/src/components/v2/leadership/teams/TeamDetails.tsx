@@ -4,11 +4,15 @@ import Link from "next/link";
 
 import { DesignScrollbar } from "@/components/v2/tasks/DesignScrollbar";
 
+import { TeamMembersPanel } from "./TeamMembersPanel";
 import { TeamProjectProgress } from "./TeamProjectProgress";
 import type { TeamDetail } from "./types";
 
 type TeamDetailsProps = {
   team: TeamDetail;
+  currentUserId?: string;
+  /** True for team leads: shows add/remove member controls. */
+  canManage?: boolean;
 };
 
 /**
@@ -16,7 +20,7 @@ type TeamDetailsProps = {
  * Shared V2 chrome (nav + create CTAs) stays in PageStructure — this is
  * only the center content: back link, header, project progress, project rows.
  */
-export function TeamDetails({ team }: TeamDetailsProps) {
+export function TeamDetails({ team, currentUserId, canManage = false }: TeamDetailsProps) {
   const [featured, ...restProjects] = team.projects;
   const title = /team/i.test(team.name) ? team.name.toUpperCase() : `${team.name} TEAM`.toUpperCase();
 
@@ -38,6 +42,9 @@ export function TeamDetails({ team }: TeamDetailsProps) {
               <div className="fb-teams-detail-copy">
                 <h2 className="fb-teams-detail-title">{title}</h2>
                 <p className="fb-teams-detail-lead">Lead: {team.lead}</p>
+                {team.department ? (
+                  <p className="fb-teams-detail-lead">Department: {team.department}</p>
+                ) : null}
                 <p className="fb-teams-detail-description">{team.description}</p>
               </div>
             </div>
@@ -58,17 +65,30 @@ export function TeamDetails({ team }: TeamDetailsProps) {
             </dl>
           </header>
 
-          {featured ? <TeamProjectProgress project={featured} /> : null}
+          {featured ? (
+            <TeamProjectProgress project={featured} />
+          ) : (
+            <p className="fb-teams-status text-sm">This team has no projects yet.</p>
+          )}
 
           <ul className="fb-teams-detail-project-list">
-            {restProjects.map((_, index) => (
-              <li key={`project-${index + 2}`}>
+            {restProjects.map((project) => (
+              <li key={project.id}>
                 <article className="fb-teams-detail-project-row">
-                  <h3>{`PROJECT: #${index + 2}`}</h3>
+                  <h3>
+                    <Link href={`/leadership/projects/${project.id}`}>PROJECT: {project.name}</Link>
+                  </h3>
                 </article>
               </li>
             ))}
           </ul>
+
+          <TeamMembersPanel
+            teamId={team.id}
+            members={team.members}
+            currentUserId={currentUserId}
+            canManage={canManage}
+          />
         </div>
       </DesignScrollbar>
     </div>

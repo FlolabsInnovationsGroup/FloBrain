@@ -6,14 +6,18 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import {
   checkVaultDuplicates,
+  deleteVaultFile,
+  downloadVaultFile,
   fetchRecentVaultFiles,
   fetchVaultApprovals,
   fetchVaultFilterOptions,
   requestVaultUpload,
   searchVaultFiles,
   setVaultFileStarred,
+  validateVaultDraft,
   vaultKeys,
 } from "@/lib/vault-api";
+import { safeHttpUrl } from "@/lib/api/masterclasses";
 import type {
   VaultFile,
   VaultFilters,
@@ -35,6 +39,7 @@ import {
 } from "./VaultResults";
 import { EMPTY_DRAFT, UploadBar, UploadForm } from "./VaultUpload";
 import { EMPTY_FILTERS, STATUS_LABEL } from "./vault-format";
+import { apiErrorMessage } from "@/lib/api/common";
 
 /** `?preview=` lets reviewers see each state without a backend. */
 export type VaultPreview = "loading" | "error" | "empty" | null;
@@ -128,17 +133,48 @@ export function VaultScreen({ preview = null }: { preview?: VaultPreview }) {
   const upload = useMutation({
     mutationFn: ({ mode, replaces }: { mode: VaultUploadMode; replaces?: string }) =>
       requestVaultUpload(draft, mode, replaces),
-    onSuccess: (_, { mode }) => {
+    onSuccess: (result, { mode }) => {
       setNotice({
         tone: "success",
         text:
-          mode === "new_version"
-            ? `${draft.fileName} was sent for approval as a new version. A lead reviews it under Approvals.`
-            : `${draft.fileName} was sent for approval. A lead reviews it under Approvals.`,
+          result.status === "wip"
+            ? `${draft.fileName} was saved to the vault as work in progress.`
+            : mode === "new_version"
+              ? `${draft.fileName} was sent for approval as a new version. A lead reviews it under Approvals.`
+              : `${draft.fileName} was sent for approval. A lead reviews it under Approvals.`,
       });
       closeUpload();
       void queryClient.invalidateQueries({ queryKey: vaultKeys.all });
     },
+    onError: (error) => {
+      setDuplicates([]);
+      setNotice({ tone: "info", text: apiErrorMessage(error, "The upload failed. Please try again.") });
+    },
+  });
+
+  const download = useMutation({
+    mutationFn: async (files: VaultFile[]) => {
+      for (const file of files) await downloadVaultFile(file);
+    },
+    onError: (error) =>
+      setNotice({ tone: "info", text: apiErrorMessage(error, "The download failed. Please try again.") }),
+  });
+
+  const remove = useMutation({
+    mutationFn: (file: VaultFile) => deleteVaultFile(file.id),
+    onSuccess: (_, file) => {
+      setNotice({ tone: "success", text: `${file.fileName} was removed from the vault.` });
+      setSelected((current) => {
+        const next = new Set(current);
+        next.delete(file.id);
+        return next;
+      });
+      setView({ kind: "home" });
+      queryClient.removeQueries({ queryKey: vaultKeys.file(file.id) });
+      void queryClient.invalidateQueries({ queryKey: vaultKeys.all });
+    },
+    onError: (error) =>
+      setNotice({ tone: "info", text: apiErrorMessage(error, "The file couldn't be removed.") }),
   });
 
   // ─── Handlers ───────────────────────────────────────────────────────────────
@@ -170,14 +206,24 @@ export function VaultScreen({ preview = null }: { preview?: VaultPreview }) {
     setView({ kind: "file", id, section });
   }
 
-  function downloadNotice(files: VaultFile[]) {
-    setNotice({
-      tone: "info",
-      text:
-        files.length === 1
-          ? `Download of ${files[0].fileName} starts once the vault API is connected.`
-          : `Download of ${files.length} files starts once the vault API is connected.`,
-    });
+  /** Stored files download with the session token; link uploads open the link. */
+  function downloadFiles(files: VaultFile[]) {
+    setNotice(null);
+    const stored = files.filter((file) => file.downloadUrl);
+    const links = files.filter((file) => !file.downloadUrl);
+    if (links.length === 1 && stored.length === 0) {
+      const href = safeHttpUrl(links[0].linkUrl);
+      if (href) window.open(href, "_blank", "noopener,noreferrer");
+      else setNotice({ tone: "info", text: `${links[0].fileName} has no file to download.` });
+      return;
+    }
+    if (links.length > 0) {
+      setNotice({
+        tone: "info",
+        text: `${links.length} linked ${links.length === 1 ? "file has" : "files have"} no download; open ${links.length === 1 ? "it" : "them"} from the file page.`,
+      });
+    }
+    if (stored.length > 0) download.mutate(stored);
   }
 
   function openUpload() {
@@ -192,7 +238,19 @@ export function VaultScreen({ preview = null }: { preview?: VaultPreview }) {
   }
 
   async function submitUpload() {
-    const matches = await duplicateCheck.mutateAsync(draft);
+    const problem = validateVaultDraft(draft);
+    if (problem) {
+      setNotice({ tone: "info", text: problem });
+      return;
+    }
+    setNotice(null);
+    let matches: VaultFile[];
+    try {
+      matches = await duplicateCheck.mutateAsync(draft);
+    } catch (error) {
+      setNotice({ tone: "info", text: apiErrorMessage(error, "Couldn't check for similar files.") });
+      return;
+    }
     if (matches.length > 0) {
       setDuplicates(matches);
     } else {
@@ -205,7 +263,7 @@ export function VaultScreen({ preview = null }: { preview?: VaultPreview }) {
   }
 
   function onAction(file: VaultFile, action: FileAction) {
-    if (action === "download") downloadNotice([file]);
+    if (action === "download") downloadFiles([file]);
     else openFile(file.id, action === "history" ? "history" : "preview");
   }
 
@@ -321,7 +379,9 @@ export function VaultScreen({ preview = null }: { preview?: VaultPreview }) {
           onBack={() => setView({ kind: "home" })}
           onOpen={openFile}
           onToggleStar={(file) => star.mutate(file)}
-          onDownload={(file) => downloadNotice([file])}
+          onDownload={(file) => downloadFiles([file])}
+          onDelete={(file) => remove.mutate(file)}
+          deleting={remove.isPending}
         />
       ) : view.kind === "approvals" ? (
         <VaultApprovals
@@ -515,7 +575,8 @@ export function VaultScreen({ preview = null }: { preview?: VaultPreview }) {
                     type="button"
                     className="fb-v2-vault-btn"
                     data-variant="primary"
-                    onClick={() => downloadNotice(selectedFiles)}
+                    disabled={download.isPending}
+                    onClick={() => downloadFiles(selectedFiles)}
                   >
                     <Download size={14} aria-hidden="true" />
                     Download

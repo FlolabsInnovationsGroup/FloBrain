@@ -23,6 +23,7 @@ from .serializers import (
 from flobrain.api_support import JWTUserRateThrottle
 from users.views import get_user_from_request
 from users.models import User
+from flobrain.api_errors import bad_request, forbidden, not_found, unauthorized, validation_error
 
 
 def _accessible_teams(user):
@@ -67,10 +68,7 @@ class TeamListCreateView(APIView):
     def post(self, request):
         user = get_user_from_request(request)
         if not user:
-            return Response(
-                {"error": "Authentication required"},
-                status=status.HTTP_401_UNAUTHORIZED
-            )
+            return unauthorized()
 
         serializer = TeamCreateSerializer(
             data=request.data,
@@ -84,10 +82,7 @@ class TeamListCreateView(APIView):
                 status=status.HTTP_201_CREATED
             )
 
-        return Response(
-            {"error": "Validation failed", "details": serializer.errors},
-            status=status.HTTP_400_BAD_REQUEST
-        )
+        return validation_error(serializer.errors)
 
 
 
@@ -97,10 +92,7 @@ class TeamDetailView(APIView):
         user = get_user_from_request(request)
 
         if not user:
-            return Response(
-                {"error": "Authentication required"},
-                status=status.HTTP_401_UNAUTHORIZED
-            )
+            return unauthorized()
 
         team = Team.objects.filter(
             id=team_id,
@@ -108,10 +100,7 @@ class TeamDetailView(APIView):
         ).select_related("created_by").distinct().first()
 
         if not team:
-            return Response(
-                {"error": "Team not found"},
-                status=status.HTTP_404_NOT_FOUND
-            )
+            return not_found("Team not found")
 
         serializer = TeamDetailSerializer(team)
 
@@ -126,25 +115,16 @@ class TeamMemberView(APIView):
     def post(self, request, team_id):
         user = get_user_from_request(request)
         if not user:
-            return Response(
-                {"error": "Authentication required"},
-                status=status.HTTP_401_UNAUTHORIZED
-            )
+            return unauthorized()
 
         team = Team.objects.filter(id=team_id).first()
         if not team:
-            return Response(
-                {"error": "Team not found"},
-                status=status.HTTP_404_NOT_FOUND
-            )
+            return not_found("Team not found")
 
         if not TeamMember.objects.filter(
             team=team, user=user, role="lead"
         ).exists():
-            return Response(
-                {"error": "Only team leads can add members"},
-                status=status.HTTP_403_FORBIDDEN
-            )
+            return forbidden("Only team leads can add members")
 
         requested_user_id = request.data.get("user_id") if hasattr(request.data, "get") else None
         if requested_user_id:
@@ -160,10 +140,7 @@ class TeamMemberView(APIView):
                     user_id=parsed_user_id,
                 ).exists()
             ):
-                return Response(
-                    {"error": "User is already a member of this team"},
-                    status=status.HTTP_400_BAD_REQUEST
-                )
+                return bad_request("User is already a member of this team")
 
         serializer = TeamAddMemberSerializer(
             data=request.data,
@@ -183,51 +160,30 @@ class TeamMemberView(APIView):
             "already a member of this team" in str(error)
             for error in non_field_errors
         ):
-            return Response(
-                {"error": "User is already a member of this team"},
-                status=status.HTTP_400_BAD_REQUEST
-            )
+            return bad_request("User is already a member of this team")
 
-        return Response(
-            {"error": "Validation failed", "details": serializer.errors},
-            status=status.HTTP_400_BAD_REQUEST
-        )
+        return validation_error(serializer.errors)
 
     def delete(self, request, team_id, user_id):
         user = get_user_from_request(request)
         if not user:
-            return Response(
-                {"error": "Authentication required"},
-                status=status.HTTP_401_UNAUTHORIZED
-            )
+            return unauthorized()
 
         team = Team.objects.filter(id=team_id).first()
         if not team:
-            return Response(
-                {"error": "Team not found"},
-                status=status.HTTP_404_NOT_FOUND
-            )
+            return not_found("Team not found")
 
         if not TeamMember.objects.filter(
             team=team, user=user, role="lead"
         ).exists():
-            return Response(
-                {"error": "Only team leads can remove members"},
-                status=status.HTTP_403_FORBIDDEN
-            )
+            return forbidden("Only team leads can remove members")
 
         if user_id == user.id:
-            return Response(
-                {"error": "Team lead cannot remove themselves"},
-                status=status.HTTP_400_BAD_REQUEST
-            )
+            return bad_request("Team lead cannot remove themselves")
 
         member = TeamMember.objects.filter(team=team, user_id=user_id).first()
         if not member:
-            return Response(
-                {"error": "Member not found"},
-                status=status.HTTP_404_NOT_FOUND
-            )
+            return not_found("Member not found")
 
         member.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)

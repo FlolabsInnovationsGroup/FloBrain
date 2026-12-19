@@ -107,7 +107,7 @@ class AttachmentApiTests(_MediaMixin, TestCase):
         again = client_for(self.ana).post(
             self.messages_url(), {"content": "again", "attachment_ids": [first]}, format="json")
         self.assertEqual(again.status_code, 400)
-        self.assertIn("attachment_ids", again.json()["details"])
+        self.assertIn("attachment_ids", again.json())
 
     def test_send_validation(self):
         client = client_for(self.ana)

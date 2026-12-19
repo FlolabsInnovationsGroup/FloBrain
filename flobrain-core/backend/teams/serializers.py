@@ -8,11 +8,16 @@ from tasks.models import Task
 from projects.serializers import TeamProjectSerializer
 
 
+def person_name(user):
+    """Display name used across V2: the username (set at registration), else the email."""
+    return user.username or user.email
+
+
 def _lead_name(team):
     lead_member = team.members.filter(role="lead").select_related("user").first()
     if lead_member:
-        return getattr(lead_member.user, "full_name", None) or lead_member.user.email
-    return getattr(team.created_by, "full_name", None) or team.created_by.email
+        return person_name(lead_member.user)
+    return person_name(team.created_by)
 
 
 class TeamMemberSerializer(serializers.ModelSerializer):
@@ -20,8 +25,7 @@ class TeamMemberSerializer(serializers.ModelSerializer):
     user_name = serializers.SerializerMethodField()
 
     def get_user_name(self, obj):
-        full_name = getattr(obj.user, "full_name", None)
-        return full_name or obj.user.email
+        return person_name(obj.user)
 
     class Meta:
         model = TeamMember
@@ -69,7 +73,7 @@ class TeamCreatorSerializer(serializers.ModelSerializer):
     name = serializers.SerializerMethodField()
 
     def get_name(self, obj):
-        return getattr(obj, "full_name", None) or obj.email
+        return person_name(obj)
 
     class Meta:
         model = User

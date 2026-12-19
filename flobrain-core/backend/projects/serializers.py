@@ -110,7 +110,7 @@ def project_row(project):
     }
 
 
-def project_detail(project, *, can_edit):
+def project_detail(project, *, can_edit, can_delete=False):
     from tasks.models import Task
 
     milestones = list(project.milestones.all())
@@ -128,6 +128,9 @@ def project_detail(project, *, can_edit):
         "created_at": project.created_at,
         "updated_at": project.updated_at,
         "can_edit": can_edit,
+        # Deleting needs a lead of the project's team or an admin; the
+        # project lead alone may edit but not delete.
+        "can_delete": can_delete,
     })
     return data
 

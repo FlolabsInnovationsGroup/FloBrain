@@ -1,4 +1,5 @@
 import json
+import hmac
 import logging
 import os
 import urllib.error
@@ -7,6 +8,7 @@ import urllib.request
 import jwt
 from django.conf import settings
 from django.db import transaction
+from django.db.models import Exists, OuterRef
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.response import Response
@@ -20,8 +22,19 @@ from .serializers import (
     CredentialResolveSerializer,
     UserKeyCreateSerializer,
     UserKeyListSerializer,
+    UserKeyUpdateSerializer,
 )
 from . import token_service
+from flobrain.api_errors import (
+    conflict,
+    error_response,
+    forbidden,
+    not_found,
+    unauthorized,
+    validation_error,
+)
+
+from flobrain.outbound import credentials_allowed
 
 logger = logging.getLogger(__name__)
 
@@ -32,10 +45,20 @@ def _multimodal_authenticated(request) -> bool:
         "MULTIMODAL_SERVICE_SECRET", ""
     )
     if not secret:
-        logger.warning("MULTIMODAL_SERVICE_SECRET not configured; credential endpoint is open")
+        logger.warning("MULTIMODAL_SERVICE_SECRET not configured; internal endpoints refuse every call")
         return False
     auth = request.META.get("HTTP_AUTHORIZATION", "")
-    return auth == f"Bearer {secret}"
+    return hmac.compare_digest(auth.encode(), f"Bearer {secret}".encode())
+
+
+def _internal_error(message, status_code):
+    """Errors for the service-to-service endpoints (JWKS, credential resolve).
+
+    The multimodal service (outside this repo) was built against
+    {"error": ...}; send that key alongside the standard "detail" so the
+    contract keeps working until that service is updated.
+    """
+    return Response({"error": message, "detail": message}, status=status_code)
 
 
 class JWKSView(APIView):
@@ -50,12 +73,12 @@ class JWKSView(APIView):
 
     def get(self, request):
         if not _multimodal_authenticated(request):
-            return Response({"error": "Access denied."}, status=status.HTTP_403_FORBIDDEN)
+            return _internal_error("Access denied.", status.HTTP_403_FORBIDDEN)
         try:
             return Response(token_service.get_jwks())
         except RuntimeError as exc:
             logger.error("JWKS unavailable: %s", exc)
-            return Response({"error": "Service unavailable."}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+            return _internal_error("Service unavailable.", status.HTTP_503_SERVICE_UNAVAILABLE)
 
 
 class CredentialResolveView(APIView):
@@ -77,18 +100,18 @@ class CredentialResolveView(APIView):
 
     def post(self, request):
         if not _multimodal_authenticated(request):
-            return Response({"error": "Access denied."}, status=status.HTTP_403_FORBIDDEN)
+            return _internal_error("Access denied.", status.HTTP_403_FORBIDDEN)
 
         raw_token = request.data.get("context_token", "")
         if not raw_token:
-            return Response({"error": "Access denied."}, status=status.HTTP_403_FORBIDDEN)
+            return _internal_error("Access denied.", status.HTTP_403_FORBIDDEN)
 
         # Decode and verify the JWT
         try:
             payload = token_service.decode_token(raw_token)
         except jwt.InvalidTokenError as exc:
             logger.warning("Credential resolve: invalid token — %s", type(exc).__name__)
-            return Response({"error": "Access denied."}, status=status.HTTP_403_FORBIDDEN)
+            return _internal_error("Access denied.", status.HTTP_403_FORBIDDEN)
 
         jti = payload.get("jti", "")
         kind = payload.get("kind", "")
@@ -99,7 +122,7 @@ class CredentialResolveView(APIView):
         credential_source = binding.get("credential_source", "")
 
         if not all([jti, kind, credential_ref, credential_version is not None, credential_source]):
-            return Response({"error": "Access denied."}, status=status.HTTP_403_FORBIDDEN)
+            return _internal_error("Access denied.", status.HTTP_403_FORBIDDEN)
 
         try:
             with transaction.atomic():
@@ -111,17 +134,17 @@ class CredentialResolveView(APIView):
                 except Exception:
                     # UniqueConstraint violation — already used
                     logger.warning("Credential resolve: replayed JTI %s kind=%s", jti, kind)
-                    return Response({"error": "Access denied."}, status=status.HTTP_403_FORBIDDEN)
+                    return _internal_error("Access denied.", status.HTTP_403_FORBIDDEN)
 
                 # Load the credential record
                 try:
                     cred = ProviderCredential.objects.get(id=credential_ref)
                 except (ProviderCredential.DoesNotExist, Exception):
-                    return Response({"error": "Access denied."}, status=status.HTTP_403_FORBIDDEN)
+                    return _internal_error("Access denied.", status.HTTP_403_FORBIDDEN)
 
                 # Verify source hasn't been tampered
                 if cred.source != credential_source:
-                    return Response({"error": "Access denied."}, status=status.HTTP_403_FORBIDDEN)
+                    return _internal_error("Access denied.", status.HTTP_403_FORBIDDEN)
 
                 # Load the exact version named in the token
                 try:
@@ -129,28 +152,28 @@ class CredentialResolveView(APIView):
                         credential=cred, version=credential_version
                     )
                 except CredentialVersion.DoesNotExist:
-                    return Response({"error": "Credential unavailable."}, status=status.HTTP_409_CONFLICT)
+                    return _internal_error("Credential unavailable.", status.HTTP_409_CONFLICT)
 
                 # State rules: invoke requires active, validate allows active or pending
                 if kind == "invoke" and version_obj.state != CredentialVersion.STATE_ACTIVE:
-                    return Response({"error": "Credential unavailable."}, status=status.HTTP_409_CONFLICT)
+                    return _internal_error("Credential unavailable.", status.HTTP_409_CONFLICT)
                 if kind == "validate" and version_obj.state not in (
                     CredentialVersion.STATE_ACTIVE,
                     CredentialVersion.STATE_PENDING,
                 ):
-                    return Response({"error": "Credential unavailable."}, status=status.HTTP_409_CONFLICT)
+                    return _internal_error("Credential unavailable.", status.HTTP_409_CONFLICT)
 
                 # Confirm this is the current version for invoke
                 if kind == "invoke":
                     current = cred.active_version()
                     if current is None or current.version != version_obj.version:
-                        return Response({"error": "Credential unavailable."}, status=status.HTTP_409_CONFLICT)
+                        return _internal_error("Credential unavailable.", status.HTTP_409_CONFLICT)
 
                 decrypted_key = decrypt_key(version_obj.encrypted_key)
 
         except Exception as exc:
             logger.error("Credential resolve: storage error — %s", exc)
-            return Response({"error": "Service unavailable."}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+            return _internal_error("Service unavailable.", status.HTTP_503_SERVICE_UNAVAILABLE)
 
         # Never log the key or the response body
         logger.info("Credential resolve: jti=%s kind=%s credential=%s version=%s", jti, kind, credential_ref, credential_version)
@@ -175,16 +198,16 @@ class UserKeyListCreateView(APIView):
     def get(self, request):
         user = get_user_from_request(request)
         if not user:
-            return Response({"error": "Authentication required."}, status=status.HTTP_401_UNAUTHORIZED)
+            return unauthorized()
 
-        creds = ProviderCredential.objects.filter(user=user, source=ProviderCredential.SOURCE_CUSTOMER)
+        creds = _live_user_credentials(user).order_by("-created_at")
         serializer = UserKeyListSerializer(creds, many=True)
         return Response(serializer.data)
 
     def post(self, request):
         user = get_user_from_request(request)
         if not user:
-            return Response({"error": "Authentication required."}, status=status.HTTP_401_UNAUTHORIZED)
+            return unauthorized()
 
         serializer = UserKeyCreateSerializer(data=request.data)
         if not serializer.is_valid():
@@ -195,6 +218,17 @@ class UserKeyListCreateView(APIView):
         label = serializer.validated_data.get("label", "")
         targets = serializer.validated_data.get("permitted_targets", _default_targets(provider))
 
+        # Encrypt first: a missing/invalid CREDENTIAL_ENCRYPTION_KEY must give a
+        # clear 503, not an HTML 500, and must not leave a half-created key.
+        try:
+            encrypted = encrypt_key(raw_key)
+        except (RuntimeError, ValueError) as exc:  # missing or malformed key
+            logger.error("Cannot store provider key: %s", type(exc).__name__)
+            return Response(
+                {"detail": "Storing API keys is not configured on this server."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+
         with transaction.atomic():
             cred = ProviderCredential.objects.create(
                 user=user,
@@ -203,7 +237,6 @@ class UserKeyListCreateView(APIView):
                 source=ProviderCredential.SOURCE_CUSTOMER,
                 label=label,
             )
-            encrypted = encrypt_key(raw_key)
             version_obj = CredentialVersion.objects.create(
                 credential=cred,
                 version=1,
@@ -226,22 +259,55 @@ class UserKeyListCreateView(APIView):
         )
 
 
+def _live_user_credentials(user):
+    """The user's own keys that are not soft-deleted.
+
+    DELETE marks every version ``deleted`` (with ``disabled_at``) and keeps
+    the credential row for audit; a credential is live while at least one of
+    its versions is in any other state.
+    """
+    live_version = CredentialVersion.objects.filter(credential=OuterRef("pk")).exclude(
+        state=CredentialVersion.STATE_DELETED
+    )
+    return ProviderCredential.objects.filter(
+        Exists(live_version), user=user, source=ProviderCredential.SOURCE_CUSTOMER
+    )
+
+
 class UserKeyDetailView(APIView):
     """
+    PATCH  /api/keys/{credential_id}/  — rename a user's key (``label`` only)
     DELETE /api/keys/{credential_id}/  — disable and soft-delete a user's key
     """
+
+    def patch(self, request, credential_id):
+        user = get_user_from_request(request)
+        if not user:
+            return unauthorized()
+
+        cred = _live_user_credentials(user).filter(id=credential_id).first()
+        if cred is None:
+            return not_found()
+
+        serializer = UserKeyUpdateSerializer(data=request.data)
+        if not serializer.is_valid():
+            return validation_error(serializer.errors)
+
+        cred.label = serializer.validated_data["label"]
+        cred.save(update_fields=["label", "updated_at"])
+        return Response(UserKeyListSerializer(cred).data)
 
     def delete(self, request, credential_id):
         user = get_user_from_request(request)
         if not user:
-            return Response({"error": "Authentication required."}, status=status.HTTP_401_UNAUTHORIZED)
+            return unauthorized()
 
         try:
             cred = ProviderCredential.objects.get(
                 id=credential_id, user=user, source=ProviderCredential.SOURCE_CUSTOMER
             )
         except ProviderCredential.DoesNotExist:
-            return Response({"error": "Not found."}, status=status.HTTP_404_NOT_FOUND)
+            return not_found()
 
         now = timezone.now()
         CredentialVersion.objects.filter(credential=cred).exclude(
@@ -267,14 +333,14 @@ class UserKeyValidateView(APIView):
     def post(self, request, credential_id):
         user = get_user_from_request(request)
         if not user:
-            return Response({"error": "Authentication required."}, status=status.HTTP_401_UNAUTHORIZED)
+            return unauthorized()
 
         try:
             cred = ProviderCredential.objects.get(
                 id=credential_id, user=user, source=ProviderCredential.SOURCE_CUSTOMER
             )
         except ProviderCredential.DoesNotExist:
-            return Response({"error": "Not found."}, status=status.HTTP_404_NOT_FOUND)
+            return not_found()
 
         version_obj = (
             CredentialVersion.objects
@@ -284,12 +350,9 @@ class UserKeyValidateView(APIView):
             .first()
         )
         if not version_obj:
-            return Response({"error": "No credential version available."}, status=status.HTTP_409_CONFLICT)
+            return conflict("No credential version available.")
         if version_obj.state not in (CredentialVersion.STATE_PENDING, CredentialVersion.STATE_ACTIVE):
-            return Response(
-                {"error": "Credential is not in a validatable state."},
-                status=status.HTTP_409_CONFLICT,
-            )
+            return conflict("Credential is not in a validatable state.")
 
         try:
             token = token_service.issue_token(
@@ -303,13 +366,17 @@ class UserKeyValidateView(APIView):
             )
         except RuntimeError as exc:
             logger.error("Validate token issue failed for credential %s: %s", credential_id, exc)
-            return Response({"error": "Service configuration error."}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+            return error_response("Service configuration error.", status.HTTP_503_SERVICE_UNAVAILABLE)
 
         base_url = (
             getattr(settings, "MULTIMODAL_SERVICE_URL", "") or os.environ.get("MULTIMODAL_SERVICE_URL", "")
         ).rstrip("/")
         if not base_url:
-            return Response({"error": "Multimodal service not configured."}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+            return error_response("Multimodal service not configured.", status.HTTP_503_SERVICE_UNAVAILABLE)
+
+        if not credentials_allowed(base_url):
+            logger.error("Refusing to send a validate token over plain HTTP to the multimodal service")
+            return error_response("Multimodal service not configured.", status.HTTP_503_SERVICE_UNAVAILABLE)
 
         url = f"{base_url}/validate"
         payload_bytes = json.dumps({}).encode("utf-8")
@@ -335,9 +402,10 @@ class UserKeyValidateView(APIView):
             reason_code = f"http_{exc.code}"
         except urllib.error.URLError as exc:
             reason_code = "service_unavailable"
-            return Response(
-                {"error": "Validation service unavailable.", "reason_code": reason_code},
-                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            return error_response(
+                "Validation service unavailable.",
+                status.HTTP_503_SERVICE_UNAVAILABLE,
+                code=reason_code,
             )
 
         # Store result and conditionally activate (C-2: only if still the latest version)

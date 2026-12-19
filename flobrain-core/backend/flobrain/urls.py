@@ -16,8 +16,6 @@ Including another URLconf
 """
 
 
-from django.conf import settings
-from django.conf.urls.static import static
 from django.contrib import admin
 from django.urls import include, path
 
@@ -77,4 +75,8 @@ urlpatterns = [
     path("api/activity/", include("activity.urls")),
     path("api/vault/", include("vault.urls")),
     path("api/integrations/notion/", include("notion_sync.urls")),
-] + static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
+]
+
+# Uploaded files (MEDIA_ROOT) are deliberately NOT served by URL: every upload
+# is private and is downloaded through an authenticated endpoint
+# (docs, vault, chat and task download views).

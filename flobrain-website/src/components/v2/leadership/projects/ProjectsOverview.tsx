@@ -3,8 +3,10 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
-import { fetchProjects, v2Keys } from "@/lib/v2-api";
-import { mapProject, mockProjects } from "./mockData";
+import { NoPermissionState } from "@/components/states";
+import { apiErrorMessage, apiErrorStatus } from "@/lib/api/common";
+import { fetchProjects, projectsKeys } from "@/lib/api/projects";
+import { mapProject } from "./mappers";
 import type { ProjectStatus } from "./types";
 
 type ProjectFilter = "All" | ProjectStatus;
@@ -12,15 +14,12 @@ type ProjectFilter = "All" | ProjectStatus;
 export function ProjectsOverview() {
   const [filter, setFilter] = useState<ProjectFilter>("All");
 
-  const { data, isLoading } = useQuery({
-    queryKey: v2Keys.projects,
+  const { data, isPending, isError, error, refetch } = useQuery({
+    queryKey: projectsKeys.all,
     queryFn: fetchProjects,
-    retry: false,
   });
 
-  const apiProjects = useMemo(() => (data ?? []).map(mapProject), [data]);
-  // Fall back to sample projects when the API is unavailable or returns nothing.
-  const projects = !isLoading && apiProjects.length === 0 ? mockProjects : apiProjects;
+  const projects = useMemo(() => (data ?? []).map(mapProject), [data]);
 
   const filteredProjects = useMemo(() => {
     if (filter === "All") return projects;
@@ -31,12 +30,36 @@ export function ProjectsOverview() {
     border: "1px solid var(--fb-v2-border)",
   };
 
-  if (isLoading) {
+  if (isPending) {
     return (
       <main className="h-full w-full px-4 py-5 md:px-5 md:py-6">
-        <p className="text-sm text-center" style={{ color: "var(--fb-v2-text-muted)" }}>
+        <p role="status" className="text-sm text-center" style={{ color: "var(--fb-v2-text-muted)" }}>
           Loading projects…
         </p>
+      </main>
+    );
+  }
+
+  if (isError) {
+    return (
+      <main className="h-full w-full px-4 py-5 md:px-5 md:py-6">
+        {apiErrorStatus(error) === 403 ? (
+          <NoPermissionState description="You don't have permission to view projects." />
+        ) : (
+          <div className="flex flex-col items-center gap-3 text-center">
+            <p role="alert" className="text-sm" style={{ color: "var(--fb-v2-error)" }}>
+              {apiErrorMessage(error, "Couldn't load projects.")}
+            </p>
+            <button
+              type="button"
+              onClick={() => void refetch()}
+              className="rounded-md border px-3 py-1.5 text-xs"
+              style={{ borderColor: "var(--fb-v2-border)", color: "var(--fb-v2-text)" }}
+            >
+              Try again
+            </button>
+          </div>
+        )}
       </main>
     );
   }
@@ -186,7 +209,16 @@ export function ProjectsOverview() {
                     className="px-4 py-10 text-center text-[13px]"
                     style={{ ...cellStyle, color: "var(--fb-v2-text-muted)" }}
                   >
-                    No projects found for this filter.
+                    {projects.length === 0 ? (
+                      <>
+                        No projects yet.{" "}
+                        <Link href="/leadership/projects/new" className="underline underline-offset-2">
+                          Create a project
+                        </Link>
+                      </>
+                    ) : (
+                      "No projects found for this filter."
+                    )}
                   </td>
                 </tr>
               )}

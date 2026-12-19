@@ -1,5 +1,7 @@
 from rest_framework import serializers
 
+from flobrain.sanitize import PlainTextField
+
 from .models import CredentialVersion, ProviderCredential
 
 
@@ -32,6 +34,26 @@ class UserKeyCreateSerializer(serializers.Serializer):
         if not value.strip():
             raise serializers.ValidationError("API key cannot be blank.")
         return value.strip()
+
+
+class UserKeyUpdateSerializer(serializers.Serializer):
+    """PATCH /api/keys/{id}/ — only the label can change.
+
+    The key value, provider and targets are fixed once stored; any field
+    other than ``label`` is rejected so a client can't think it rotated a key.
+    """
+
+    label = PlainTextField(multiline=False, max_length=255, allow_blank=True)
+
+    def to_internal_value(self, data):
+        if not isinstance(data, dict):
+            raise serializers.ValidationError({"non_field_errors": ["Expected a JSON object."]})
+        unknown = sorted(set(data) - set(self.fields))
+        if unknown:
+            raise serializers.ValidationError(
+                {key: ["This field can't be changed."] for key in unknown}
+            )
+        return super().to_internal_value(data)
 
 
 class CredentialResolveSerializer(serializers.Serializer):
