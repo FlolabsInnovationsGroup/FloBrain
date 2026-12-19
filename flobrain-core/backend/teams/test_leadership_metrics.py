@@ -116,7 +116,7 @@ class LeadershipMetricsApiTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         data = response.json()
-        self.assertEqual(data["count"], 4)
+        self.assertEqual(data["count"], 5)
         self.assertEqual(len(data["results"]), 2)
         types = {event["event_type"] for event in data["results"]}
         self.assertTrue(types.intersection({
