@@ -1,8 +1,12 @@
+"use client";
+
 import { Check, Lock, Plus, UserPlus } from "lucide-react";
+import { useState } from "react";
 
 import { cn } from "@/lib/utils";
 
 import { LeaderboardTabs } from "./LeaderboardTabs";
+import { RecognitionView } from "./RecognitionView";
 import { InitialAvatar, ProgressBar, SectionHead } from "./primitives";
 
 import type {
@@ -62,6 +66,7 @@ function TrackedStatusIcon({ status }: { status: TrackedStatus }) {
 }
 
 export function LeaderboardOverview({ data }: { data: LeaderboardOverviewData }) {
+  const [showNominationForm, setShowNominationForm] = useState(false);
   const {
     intern,
     tracked,
@@ -80,11 +85,23 @@ export function LeaderboardOverview({ data }: { data: LeaderboardOverviewData })
   } = data;
 
   return (
-    <main className="fb-v2-leaderboard" aria-labelledby="lb-title">
+    <main
+      className="fb-v2-leaderboard"
+      aria-labelledby={showNominationForm ? "lb-nominate-title" : "lb-title"}
+    >
       <div className="lb-inner">
         <LeaderboardTabs />
 
-        <div className="lb-frame">
+        <div className={cn("lb-frame", showNominationForm && "lb-frame-view lb-frame-recognition")}>
+          {showNominationForm ? (
+            <RecognitionView
+              key="overview-nomination-form"
+              data={data.recognitionForm}
+              recognition={recognition}
+              view="form"
+            />
+          ) : (
+            <>
           <div className="lb-top">
             <header className="lb-page-header">
               <div className="lb-title-row">
@@ -691,7 +708,11 @@ export function LeaderboardOverview({ data }: { data: LeaderboardOverviewData })
               </h3>
               <p className="lb-nomination-description">{nomination.description}</p>
             </div>
-            <button type="button" className="lb-primary-button">
+            <button
+              type="button"
+              className="lb-primary-button"
+              onClick={() => setShowNominationForm(true)}
+            >
               <Plus size={16} strokeWidth={2.4} aria-hidden="true" />
               {nomination.ctaLabel}
             </button>
@@ -741,6 +762,8 @@ export function LeaderboardOverview({ data }: { data: LeaderboardOverviewData })
               </table>
             </div>
           </section>
+            </>
+          )}
         </div>
       </div>
     </main>

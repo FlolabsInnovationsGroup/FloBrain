@@ -209,7 +209,10 @@
 }
 
 .lb-tab {
+  display: flex;
   flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
   width: 153px;
   height: 40px;
   padding: 0 14px;
