@@ -2544,13 +2544,30 @@ body {
     flex-direction: column;
   }
 
+  /*
+   * The sidebar must always show in full (nav, TOOLS, help, settings) instead of
+   * scrolling. At 893px tall and up nothing changes. Below that, the row padding,
+   * the gap above TOOLS and the tools box give back the missing height, so it
+   * still fits down to a 720px-tall window.
+   */
+  .fb-v2-sidebar {
+    --fb-v2-sidebar-short: max(0px, 893px - 100dvh);
+  }
+
   .fb-v2-sidebar-link {
     white-space: normal;
+    padding-top: max(7px, 13px - var(--fb-v2-sidebar-short) * 0.024);
+    padding-bottom: max(7px, 13px - var(--fb-v2-sidebar-short) * 0.024);
+    min-height: max(28px, 40px - var(--fb-v2-sidebar-short) * 0.048);
   }
 
   .fb-v2-sidebar-tools {
     display: block;
-    margin-top: 32px;
+    margin-top: max(8px, 32px - var(--fb-v2-sidebar-short) * 0.15);
+  }
+
+  .fb-v2-sidebar-tool-split {
+    min-height: max(86px, 150px - var(--fb-v2-sidebar-short) * 0.32);
   }
 
   .fb-v2-sidebar-footer {
