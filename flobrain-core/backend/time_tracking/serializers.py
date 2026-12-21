@@ -10,7 +10,15 @@ from calendar_app.models import CalendarEvent, Todo
 from projects.models import Project
 from tasks.models import Task
 
-from .models import TimeEntry
+from .goals import (
+    goal_hours,
+    goal_label,
+    goal_note,
+    goal_percent,
+    goal_status,
+    goal_window,
+)
+from .models import TimeEntry, TimeGoal
 
 
 class TimeEntrySerializer(serializers.ModelSerializer):
@@ -219,33 +227,206 @@ class ManualEntrySerializer(serializers.Serializer):
         return attrs
 
 
-class TimeGoalSerializer(serializers.Serializer):
+class TimeGoalSerializer(serializers.ModelSerializer):
+    """
+    Reads and writes scope-based goals.
+
+    The original deadline/weekly/monthly fields are still accepted so existing
+    clients (and stored goals) keep working. Reading needs goals from
+    `goals.goals_with_progress()`, which adds `tracked_seconds`.
+    """
+
     title = PlainTextField(multiline=False, max_length=120)
-    project_id = serializers.IntegerField(required=False, allow_null=True)
+    project_id = serializers.IntegerField(required=False, allow_null=True, min_value=1)
+    project_name = serializers.CharField(source="project.name", read_only=True, default=None)
+    task_id = serializers.IntegerField(required=False, allow_null=True, min_value=1)
+    task_title = serializers.CharField(source="task.title", read_only=True, default=None)
     target_hours = serializers.DecimalField(
-        max_digits=6, decimal_places=2, min_value=Decimal("0.25"), max_value=Decimal("1000")
+        max_digits=7,
+        decimal_places=2,
+        min_value=Decimal("0.01"),
+        max_value=Decimal("1000"),
+        coerce_to_string=False,
     )
-    period = serializers.ChoiceField(choices=["deadline", "weekly", "monthly"], required=False)
-    deadline = serializers.DateField(required=False, allow_null=True)
+    tracked_seconds = serializers.IntegerField(read_only=True)
+    tracked_hours = serializers.SerializerMethodField()
+    percent = serializers.SerializerMethodField()
+    status = serializers.SerializerMethodField()
+    # Legacy response fields kept so the older Timer screen keeps rendering.
+    progress = serializers.SerializerMethodField()
+    date_label = serializers.SerializerMethodField()
+
+    class Meta:
+        model = TimeGoal
+        fields = [
+            "id",
+            "title",
+            "scope",
+            "project_id",
+            "project_name",
+            "task_id",
+            "task_title",
+            "target_hours",
+            "target_seconds",
+            "start_date",
+            "end_date",
+            "note",
+            "period",
+            "deadline",
+            "created_at",
+            "tracked_seconds",
+            "tracked_hours",
+            "percent",
+            "progress",
+            "status",
+            "date_label",
+        ]
+        read_only_fields = [
+            "id",
+            "created_at",
+            "target_seconds",
+            "tracked_seconds",
+            "tracked_hours",
+            "percent",
+            "progress",
+            "status",
+            "date_label",
+        ]
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        # Legacy goals have no stored note; keep showing their generated text.
+        data["note"] = goal_note(instance)
+        return data
+
+    def get_tracked_hours(self, goal):
+        return goal_hours(getattr(goal, "tracked_seconds", 0))
+
+    def get_percent(self, goal):
+        return goal_percent(getattr(goal, "tracked_seconds", 0), goal.target_hours)
+
+    def get_status(self, goal):
+        start, end = goal_window(goal)
+        return goal_status(
+            getattr(goal, "tracked_seconds", 0),
+            goal.target_hours,
+            start,
+            end,
+        )
+
+    def get_progress(self, goal):
+        return min(100, int(self.get_percent(goal)))
+
+    def get_date_label(self, goal):
+        return goal_label(goal)
 
     def validate(self, attrs):
-        unknown = set(self.initial_data) - set(self.fields)
-        if unknown:
-            raise serializers.ValidationError({key: ["Unknown field."] for key in sorted(unknown)})
         instance = self.instance
-        period = attrs.get("period", getattr(instance, "period", None) or "deadline")
-        deadline = attrs.get("deadline", getattr(instance, "deadline", None))
-        if period == "deadline" and deadline is None:
-            raise serializers.ValidationError({"deadline": ["Pick a deadline, or choose a weekly or monthly goal."]})
-        if period != "deadline":
+
+        def effective(name):
+            if name in attrs:
+                return attrs[name]
+            return getattr(instance, name, None) if instance else None
+
+        project_id = effective("project_id")
+        task_id = effective("task_id")
+
+        if "scope" in attrs:
+            scope = attrs["scope"]
+        elif instance is not None:
+            scope = instance.scope
+        elif task_id is not None:
+            scope = TimeGoal.SCOPE_TASK
+        elif project_id is not None:
+            scope = TimeGoal.SCOPE_PROJECT
+        else:
+            scope = TimeGoal.SCOPE_GENERAL
+
+        scope_changed = instance is not None and scope != instance.scope
+
+        if project_id is not None and task_id is not None and scope_changed:
+            raise serializers.ValidationError(
+                {"detail": "A goal can be linked to only one project or task."}
+            )
+
+        if scope == TimeGoal.SCOPE_PROJECT:
+            if "task_id" in attrs and attrs["task_id"] is not None:
+                raise serializers.ValidationError(
+                    {"task_id": "A project goal cannot be linked to a task."}
+                )
+            if project_id is None:
+                raise serializers.ValidationError(
+                    {"project_id": "A project goal requires a project."}
+                )
+            # Only send the link when it has to change, so a goal remains
+            # editable after its owner loses access to the project.
+            if instance is None or scope_changed or "project_id" in attrs:
+                attrs["project_id"] = project_id
+            if instance is not None and instance.task_id is not None:
+                attrs["task_id"] = None
+        elif scope == TimeGoal.SCOPE_TASK:
+            if "project_id" in attrs and attrs["project_id"] is not None:
+                raise serializers.ValidationError(
+                    {"project_id": "A task goal cannot be linked to a project."}
+                )
+            if task_id is None:
+                raise serializers.ValidationError(
+                    {"task_id": "A task goal requires a task."}
+                )
+            if instance is None or scope_changed or "task_id" in attrs:
+                attrs["task_id"] = task_id
+            if instance is not None and instance.project_id is not None:
+                attrs["project_id"] = None
+        elif scope == TimeGoal.SCOPE_GENERAL:
+            if (
+                ("project_id" in attrs and attrs["project_id"] is not None)
+                or ("task_id" in attrs and attrs["task_id"] is not None)
+            ):
+                raise serializers.ValidationError(
+                    {"detail": "A general goal cannot be linked to a project or task."}
+                )
+            if instance is not None and (instance.project_id or instance.task_id):
+                attrs["project_id"] = None
+                attrs["task_id"] = None
+
+        attrs["scope"] = scope
+
+        start_date = effective("start_date")
+        end_date = effective("end_date")
+
+        if (start_date is None) != (end_date is None):
+            raise serializers.ValidationError(
+                {"end_date": "Give both a start date and an end date."}
+            )
+
+        if start_date is not None and end_date is not None:
+            if end_date < start_date:
+                raise serializers.ValidationError(
+                    {"end_date": "End date cannot be earlier than start date."}
+                )
+            # A date range is a deadline goal; the constraint needs a deadline.
+            if "period" not in attrs and instance is None:
+                attrs["period"] = TimeGoal.PERIOD_DEADLINE
+            if attrs.get("period", effective("period")) == TimeGoal.PERIOD_DEADLINE:
+                attrs["deadline"] = end_date
+            return attrs
+
+        # Legacy deadline/weekly/monthly goals without stored dates.
+        period = attrs.get("period", effective("period") or TimeGoal.PERIOD_DEADLINE)
+        deadline = attrs.get("deadline", effective("deadline"))
+
+        if period == TimeGoal.PERIOD_DEADLINE:
+            if deadline is None:
+                raise serializers.ValidationError(
+                    {"deadline": "Pick a deadline, or choose a weekly or monthly goal."}
+                )
+            if instance is None and deadline < timezone.localdate():
+                raise serializers.ValidationError(
+                    {"deadline": "The deadline cannot be in the past."}
+                )
+        elif "period" in attrs or ("deadline" in attrs and attrs["deadline"] is not None):
             attrs["deadline"] = None
-        if (
-            period == "deadline"
-            and "deadline" in attrs
-            and instance is None
-            and deadline < timezone.localdate()
-        ):
-            raise serializers.ValidationError({"deadline": ["The deadline cannot be in the past."]})
+
         attrs["period"] = period
         return attrs
 

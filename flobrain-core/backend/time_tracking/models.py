@@ -1,6 +1,8 @@
 
 import uuid
 
+from decimal import ROUND_HALF_UP, Decimal
+
 from django.db import models
 from django.db.models import F, Q
 
@@ -301,7 +303,28 @@ class KimaiLink(models.Model):
 
 
 class TimeGoal(models.Model):
-    """A member's time goal (Timer > Goals)."""
+    """
+    A member's time goal (Timer > Goals).
+
+    A goal measures completed time entries in an inclusive date range. The
+    modern shape is scope-based:
+
+    - general: all of the user's entries;
+    - project: entries linked to `project`;
+    - task: entries linked to `task`.
+
+    Older deadline/weekly/monthly goals predate `scope` and `start_date`;
+    `goals.goal_window()` still derives their range so they keep working.
+    """
+
+    SCOPE_GENERAL = "general"
+    SCOPE_PROJECT = "project"
+    SCOPE_TASK = "task"
+    SCOPE_CHOICES = [
+        (SCOPE_GENERAL, "General"),
+        (SCOPE_PROJECT, "Project"),
+        (SCOPE_TASK, "Task"),
+    ]
 
     PERIOD_DEADLINE = "deadline"
     PERIOD_WEEKLY = "weekly"
@@ -315,6 +338,7 @@ class TimeGoal(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     user = models.ForeignKey("users.User", on_delete=models.CASCADE, related_name="time_goals")
     title = models.CharField(max_length=120)
+    scope = models.CharField(max_length=10, choices=SCOPE_CHOICES, default=SCOPE_GENERAL)
     project = models.ForeignKey(
         "projects.Project",
         on_delete=models.SET_NULL,
@@ -322,7 +346,22 @@ class TimeGoal(models.Model):
         blank=True,
         related_name="time_goals",
     )
-    target_seconds = models.PositiveIntegerField()
+    task = models.ForeignKey(
+        "tasks.Task",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="time_goals",
+    )
+    # Both fields hold the same target; target_seconds is the original
+    # deadline/weekly/monthly storage and is kept in sync in save().
+    target_seconds = models.PositiveIntegerField(null=True, blank=True)
+    target_hours = models.DecimalField(max_digits=7, decimal_places=2, null=True, blank=True)
+    # Inclusive range for scope-based goals. Legacy period goals leave these
+    # null and derive a rolling window instead.
+    start_date = models.DateField(null=True, blank=True)
+    end_date = models.DateField(null=True, blank=True)
+    note = models.TextField(blank=True, default="")
     period = models.CharField(max_length=10, choices=PERIOD_CHOICES, default=PERIOD_DEADLINE)
     # Deadline goals only. Tracking counts from created_at to the deadline.
     deadline = models.DateField(null=True, blank=True)
@@ -333,11 +372,41 @@ class TimeGoal(models.Model):
         db_table = "time_goals"
         ordering = ["-created_at"]
         constraints = [
+            # A deadline goal needs a deadline (legacy) or an explicit range.
             models.CheckConstraint(
-                condition=Q(period="deadline", deadline__isnull=False) | ~Q(period="deadline"),
+                condition=(
+                    Q(period="deadline", deadline__isnull=False)
+                    | Q(
+                        period="deadline",
+                        start_date__isnull=False,
+                        end_date__isnull=False,
+                    )
+                    | ~Q(period="deadline")
+                ),
                 name="time_goal_deadline_required",
             ),
+            models.CheckConstraint(
+                condition=(
+                    Q(end_date__isnull=True)
+                    | Q(start_date__isnull=True)
+                    | Q(end_date__gte=F("start_date"))
+                ),
+                name="time_goal_end_after_start",
+            ),
         ]
+
+    def save(self, *args, **kwargs):
+        if self.target_hours is None and self.target_seconds is not None:
+            self.target_hours = (Decimal(self.target_seconds) / 3600).quantize(
+                Decimal("0.01"), rounding=ROUND_HALF_UP
+            )
+        elif self.target_hours is not None:
+            self.target_seconds = int(
+                (Decimal(self.target_hours) * 3600).to_integral_value(
+                    rounding=ROUND_HALF_UP
+                )
+            )
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return self.title

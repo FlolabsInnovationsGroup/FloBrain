@@ -362,8 +362,70 @@ FloBrain UI -> FloBrain API (time_tracking) -> time_tracking/kimai (adapter) -> 
 | `POST /api/time/stop/` | Also works while paused. |
 | `POST /api/time/entries/` | "Log time": `date` + `start` + `end` (`HH:MM`, report time zone) or `start_time` + `end_time`, plus `task_id`/`task_label`, `project_id`, `room_id`, `description`. 409 `{"code": "overlap"}` if it overlaps logged time; no future time; max 24h. |
 | `GET/PATCH/DELETE /api/time/entries/{id}/` | Read, edit (links, description, times) or delete your own entry. Editing the times of a paused-and-resumed entry makes it one continuous block. |
-| `GET/POST /api/time/goals/`, `PATCH/DELETE /api/time/goals/{id}/` | Goals: `title`, `target_hours`, `period` (`deadline`/`weekly`/`monthly`), `deadline`, optional `project_id`. Responses add `tracked_hours`, `progress`, `status` (`on-track`/`at-risk`/`completed`), `date_label`, `note`. |
+| `GET/POST /api/time/goals/`, `PATCH/DELETE /api/time/goals/{id}/` | Personal goals: `title`, `scope` (`general`/`project`/`task`), optional `project_id` or `task_id`, `target_hours`, `start_date`, `end_date`, `note`. Responses add `tracked_hours`, `percent` and `status` (`on_track`/`at_risk`/`completed`). Legacy `period` (`deadline`/`weekly`/`monthly`) and `deadline` goals still work. |
 | `GET /api/time/kimai/status/` | Admins: Kimai on/off, reachable, version, pending/retrying/failed counts. |
+
+### Goals
+
+Goals are personal: users only list and edit their own goals.
+
+- `scope` is `general`, `project` or `task`. The linked `project_id`/`task_id`
+  must match it; a project or task the user cannot access is a `404`.
+- `tracked_hours` counts only completed entries whose start day, in
+  `REPORT_TIMEZONE`, is inside the inclusive `start_date` to `end_date` range.
+  General goals count all of the user's entries, project goals count entries
+  linked to that project, and task goals count entries linked to that task.
+- `status` is `completed` when tracked hours reach `target_hours`, `at_risk`
+  when progress is behind the share of the date range that has passed, and
+  `on_track` otherwise (including before the goal starts).
+- `end_date` cannot be earlier than `start_date`; `target_hours` must be more
+  than 0 and at most 1000.
+- `GET /api/time/goals/` returns a flat list. All goals are summed in one
+  aggregate query, so the query count does not grow with the number of goals.
+
+Legacy deadline/weekly/monthly goals keep their original fields and rolling
+windows. Their `start_date`/`end_date` stay `null`, and `date_label`/`note`
+remain available for the older screen.
+
+```json
+POST /api/time/goals/
+{
+  "title": "Ship goals API",
+  "scope": "project",
+  "project_id": 1,
+  "target_hours": 10,
+  "start_date": "2026-12-01",
+  "end_date": "2026-12-31",
+  "note": "Focus time"
+}
+```
+
+```json
+201 Created
+{
+  "id": "0f6b9f0e-5f9e-4a3a-9b5e-0f6b9f0e5f9e",
+  "title": "Ship goals API",
+  "scope": "project",
+  "project_id": 1,
+  "project_name": "Project X",
+  "task_id": null,
+  "task_title": null,
+  "target_hours": 10.0,
+  "target_seconds": 36000,
+  "start_date": "2026-12-01",
+  "end_date": "2026-12-31",
+  "note": "Focus time",
+  "period": "deadline",
+  "deadline": "2026-12-31",
+  "created_at": "2026-12-14T09:00:00Z",
+  "tracked_seconds": 12600,
+  "tracked_hours": 3.5,
+  "percent": 35.0,
+  "progress": 35,
+  "status": "at_risk",
+  "date_label": "Deadline · Dec 31"
+}
+```
 
 Every entry now also returns `title`, `task_label`, `description`, `room_id`, `room_name`, `source` (`timer`/`manual`), `state` (`running`/`paused`/`stopped`), `elapsed_seconds`, `paused_at`, `paused_seconds`, `is_paused` and `kimai_sync` (`disabled`/`pending`/`synced`/`failed`).
 
