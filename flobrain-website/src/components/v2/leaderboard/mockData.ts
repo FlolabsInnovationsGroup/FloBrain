@@ -15,6 +15,7 @@ export type AvatarTone =
 
 export type RankTone = "gold" | "silver" | "bronze";
 export type BadgeRingTone = "bronze" | "silver" | "muted";
+export type BadgeTier = "bronze" | "silver" | "gold" | "platinum";
 export type TextTone = "success" | "neutral" | "muted";
 export type TrackedStatus = "confirmed" | "open" | "flagged";
 export type MilestoneState = "complete" | "current" | "upcoming";
@@ -117,9 +118,100 @@ export interface BadgeItem {
   bonus: number;
   earned: boolean;
   ringTone: BadgeRingTone;
+  tier: BadgeTier;
+  description: string;
+  earnedDate?: string;
+  remainingLabel?: string;
   progress?: {
     current: number;
     total: number;
+  };
+}
+
+export interface LeaderboardRankingPeriod {
+  id: string;
+  label: string;
+}
+
+export interface LeaderboardRankingRow {
+  rank: number;
+  id: string;
+  name: string;
+  initials: string;
+  tone: AvatarTone;
+  team: string;
+  badgesEarned: number;
+  badgesTotal: number;
+  weekPoints: number;
+  points: number;
+  /** Positive = moved up, negative = moved down, 0 = unchanged. */
+  rankDelta: number;
+  isCurrentUser?: boolean;
+}
+
+export interface LeaderboardRankingsData {
+  title: string;
+  meta: string;
+  periods: readonly LeaderboardRankingPeriod[];
+  activePeriodId: string;
+  searchPlaceholder: string;
+  rows: readonly LeaderboardRankingRow[];
+  pageSize: number;
+  previousLabel: string;
+  nextLabel: string;
+  position: {
+    title: string;
+    rank: number;
+    totalInterns: number;
+    rankDelta: number;
+    rankDeltaLabel: string;
+    nextTarget: {
+      name: string;
+      rank: number;
+      pointsToPass: number;
+      progressPercent: number;
+    };
+    quickWaysLabel: string;
+    quickWays: readonly { id: string; label: string; points: number }[];
+  };
+  pointsByWeek: {
+    title: string;
+    meta: string;
+    weeks: readonly {
+      id: string;
+      label: string;
+      points: number;
+      isCurrent?: boolean;
+    }[];
+  };
+}
+
+export interface NominationField {
+  id: string;
+  label: string;
+  placeholder: string;
+}
+
+export interface NominationFormData {
+  title: string;
+  subtitle: string;
+  collapseLabel: string;
+  expandLabel: string;
+  nomineeLabel: string;
+  nomineePlaceholder: string;
+  teamLabel: string;
+  teamPlaceholder: string;
+  teams: readonly string[];
+  fields: readonly NominationField[];
+  rewardPrefix: string;
+  rewardAmount: string;
+  rewardSuffix: string;
+  submitLabel: string;
+  success: {
+    title: string;
+    description: string;
+    actionLabel: string;
+    rewardLabel: string;
   };
 }
 
@@ -219,6 +311,10 @@ export interface LeaderboardOverviewData {
   };
   badges: {
     meta: string;
+    viewMeta: string;
+    earnedCount: number;
+    totalCount: number;
+    pointsFromBadges: number;
     items: readonly BadgeItem[];
   };
   floCash: {
@@ -250,7 +346,520 @@ export interface LeaderboardOverviewData {
     description: string;
     rows: readonly FloLabsRow[];
   };
+  rankings: LeaderboardRankingsData;
+  recognitionForm: NominationFormData;
 }
+
+const LEADERBOARD_RANKING_ROWS: readonly LeaderboardRankingRow[] = [
+  {
+    rank: 1,
+    id: "ceren-genc",
+    name: "Ceren Genc",
+    initials: "CG",
+    tone: "teal",
+    team: "Robotics",
+    badgesEarned: 8,
+    badgesTotal: 10,
+    weekPoints: 385,
+    points: 4820,
+    rankDelta: 0,
+  },
+  {
+    rank: 2,
+    id: "dina-tarek",
+    name: "Dina Tarek",
+    initials: "DT",
+    tone: "pink",
+    team: "UX Design",
+    badgesEarned: 7,
+    badgesTotal: 10,
+    weekPoints: 340,
+    points: 4510,
+    rankDelta: 0,
+  },
+  {
+    rank: 3,
+    id: "salih-faris",
+    name: "Salih Faris",
+    initials: "SF",
+    tone: "orange",
+    team: "Robotics",
+    badgesEarned: 7,
+    badgesTotal: 10,
+    weekPoints: 295,
+    points: 4180,
+    rankDelta: 1,
+  },
+  {
+    rank: 4,
+    id: "claudia-lopez",
+    name: "Claudia Lopez",
+    initials: "CL",
+    tone: "purple",
+    team: "UX Design",
+    badgesEarned: 6,
+    badgesTotal: 10,
+    weekPoints: 320,
+    points: 3960,
+    rankDelta: 1,
+    isCurrentUser: true,
+  },
+  {
+    rank: 5,
+    id: "mohamed-abdelmohsen",
+    name: "Mohamed Abdelmohsen",
+    initials: "MA",
+    tone: "green",
+    team: "Automation",
+    badgesEarned: 6,
+    badgesTotal: 10,
+    weekPoints: 270,
+    points: 3720,
+    rankDelta: -1,
+  },
+  {
+    rank: 6,
+    id: "meryll-robles",
+    name: "Meryll Robles",
+    initials: "MR",
+    tone: "blue",
+    team: "Data Analytics",
+    badgesEarned: 5,
+    badgesTotal: 10,
+    weekPoints: 240,
+    points: 3450,
+    rankDelta: 0,
+  },
+  {
+    rank: 7,
+    id: "kendra-avery",
+    name: "Kendra Avery",
+    initials: "KA",
+    tone: "yellow",
+    team: "Moodchanger",
+    badgesEarned: 5,
+    badgesTotal: 10,
+    weekPoints: 215,
+    points: 3210,
+    rankDelta: -1,
+  },
+  {
+    rank: 8,
+    id: "paula-reyes",
+    name: "Paula Reyes",
+    initials: "PR",
+    tone: "teal",
+    team: "UX Design",
+    badgesEarned: 4,
+    badgesTotal: 10,
+    weekPoints: 190,
+    points: 2980,
+    rankDelta: 2,
+  },
+  {
+    rank: 9,
+    id: "amara-okafor",
+    name: "Amara Okafor",
+    initials: "AO",
+    tone: "orange",
+    team: "Marketing",
+    badgesEarned: 4,
+    badgesTotal: 10,
+    weekPoints: 180,
+    points: 2870,
+    rankDelta: 0,
+  },
+  {
+    rank: 10,
+    id: "liam-torres",
+    name: "Liam Torres",
+    initials: "LT",
+    tone: "purple",
+    team: "Influencer",
+    badgesEarned: 3,
+    badgesTotal: 10,
+    weekPoints: 150,
+    points: 2640,
+    rankDelta: -2,
+  },
+  {
+    rank: 11,
+    id: "priya-nair",
+    name: "Priya Nair",
+    initials: "PN",
+    tone: "green",
+    team: "Robotics",
+    badgesEarned: 3,
+    badgesTotal: 10,
+    weekPoints: 140,
+    points: 2520,
+    rankDelta: 0,
+  },
+  {
+    rank: 12,
+    id: "omar-haddad",
+    name: "Omar Haddad",
+    initials: "OH",
+    tone: "blue",
+    team: "Automation",
+    badgesEarned: 3,
+    badgesTotal: 10,
+    weekPoints: 130,
+    points: 2410,
+    rankDelta: 1,
+  },
+  {
+    rank: 13,
+    id: "sofia-rossi",
+    name: "Sofia Rossi",
+    initials: "SR",
+    tone: "pink",
+    team: "UX Design",
+    badgesEarned: 3,
+    badgesTotal: 10,
+    weekPoints: 120,
+    points: 2320,
+    rankDelta: -1,
+  },
+  {
+    rank: 14,
+    id: "daniel-kim",
+    name: "Daniel Kim",
+    initials: "DK",
+    tone: "orange",
+    team: "Data Analytics",
+    badgesEarned: 3,
+    badgesTotal: 10,
+    weekPoints: 115,
+    points: 2240,
+    rankDelta: 0,
+  },
+  {
+    rank: 15,
+    id: "aisha-bello",
+    name: "Aisha Bello",
+    initials: "AB",
+    tone: "teal",
+    team: "Marketing",
+    badgesEarned: 2,
+    badgesTotal: 10,
+    weekPoints: 110,
+    points: 2160,
+    rankDelta: 2,
+  },
+  {
+    rank: 16,
+    id: "lucas-silva",
+    name: "Lucas Silva",
+    initials: "LS",
+    tone: "purple",
+    team: "Robotics",
+    badgesEarned: 2,
+    badgesTotal: 10,
+    weekPoints: 105,
+    points: 2080,
+    rankDelta: -1,
+  },
+  {
+    rank: 17,
+    id: "emma-wilson",
+    name: "Emma Wilson",
+    initials: "EW",
+    tone: "yellow",
+    team: "Moodchanger",
+    badgesEarned: 2,
+    badgesTotal: 10,
+    weekPoints: 100,
+    points: 2010,
+    rankDelta: 0,
+  },
+  {
+    rank: 18,
+    id: "noah-johnson",
+    name: "Noah Johnson",
+    initials: "NJ",
+    tone: "blue",
+    team: "Influencer",
+    badgesEarned: 2,
+    badgesTotal: 10,
+    weekPoints: 95,
+    points: 1940,
+    rankDelta: 0,
+  },
+  {
+    rank: 19,
+    id: "fatima-zahra",
+    name: "Fatima Zahra",
+    initials: "FZ",
+    tone: "pink",
+    team: "UX Design",
+    badgesEarned: 2,
+    badgesTotal: 10,
+    weekPoints: 90,
+    points: 1880,
+    rankDelta: 1,
+  },
+  {
+    rank: 20,
+    id: "ethan-brown",
+    name: "Ethan Brown",
+    initials: "EB",
+    tone: "green",
+    team: "Automation",
+    badgesEarned: 2,
+    badgesTotal: 10,
+    weekPoints: 85,
+    points: 1820,
+    rankDelta: -2,
+  },
+  {
+    rank: 21,
+    id: "zara-ahmed",
+    name: "Zara Ahmed",
+    initials: "ZA",
+    tone: "orange",
+    team: "Data Analytics",
+    badgesEarned: 2,
+    badgesTotal: 10,
+    weekPoints: 80,
+    points: 1760,
+    rankDelta: 0,
+  },
+  {
+    rank: 22,
+    id: "leo-martin",
+    name: "Leo Martin",
+    initials: "LM",
+    tone: "teal",
+    team: "Robotics",
+    badgesEarned: 2,
+    badgesTotal: 10,
+    weekPoints: 75,
+    points: 1710,
+    rankDelta: 1,
+  },
+  {
+    rank: 23,
+    id: "grace-lee",
+    name: "Grace Lee",
+    initials: "GL",
+    tone: "lilac",
+    team: "Marketing",
+    badgesEarned: 1,
+    badgesTotal: 10,
+    weekPoints: 70,
+    points: 1660,
+    rankDelta: -1,
+  },
+  {
+    rank: 24,
+    id: "omar-farouk",
+    name: "Omar Farouk",
+    initials: "OF",
+    tone: "yellow",
+    team: "Moodchanger",
+    badgesEarned: 1,
+    badgesTotal: 10,
+    weekPoints: 65,
+    points: 1610,
+    rankDelta: 0,
+  },
+  {
+    rank: 25,
+    id: "isabella-costa",
+    name: "Isabella Costa",
+    initials: "IC",
+    tone: "blue",
+    team: "UX Design",
+    badgesEarned: 1,
+    badgesTotal: 10,
+    weekPoints: 60,
+    points: 1560,
+    rankDelta: 0,
+  },
+  {
+    rank: 26,
+    id: "kwame-mensah",
+    name: "Kwame Mensah",
+    initials: "KM",
+    tone: "green",
+    team: "Automation",
+    badgesEarned: 1,
+    badgesTotal: 10,
+    weekPoints: 55,
+    points: 1520,
+    rankDelta: 2,
+  },
+  {
+    rank: 27,
+    id: "hana-sato",
+    name: "Hana Sato",
+    initials: "HS",
+    tone: "pink",
+    team: "Data Analytics",
+    badgesEarned: 1,
+    badgesTotal: 10,
+    weekPoints: 50,
+    points: 1480,
+    rankDelta: -1,
+  },
+  {
+    rank: 28,
+    id: "marco-rossi",
+    name: "Marco Rossi",
+    initials: "MR",
+    tone: "purple",
+    team: "Robotics",
+    badgesEarned: 1,
+    badgesTotal: 10,
+    weekPoints: 45,
+    points: 1440,
+    rankDelta: 0,
+  },
+  {
+    rank: 29,
+    id: "layla-hassan",
+    name: "Layla Hassan",
+    initials: "LH",
+    tone: "orange",
+    team: "Marketing",
+    badgesEarned: 1,
+    badgesTotal: 10,
+    weekPoints: 40,
+    points: 1400,
+    rankDelta: -1,
+  },
+  {
+    rank: 30,
+    id: "ryan-park",
+    name: "Ryan Park",
+    initials: "RP",
+    tone: "teal",
+    team: "Influencer",
+    badgesEarned: 1,
+    badgesTotal: 10,
+    weekPoints: 35,
+    points: 1360,
+    rankDelta: 0,
+  },
+  {
+    rank: 31,
+    id: "nia-thompson",
+    name: "Nia Thompson",
+    initials: "NT",
+    tone: "yellow",
+    team: "Moodchanger",
+    badgesEarned: 1,
+    badgesTotal: 10,
+    weekPoints: 30,
+    points: 1320,
+    rankDelta: 1,
+  },
+  {
+    rank: 32,
+    id: "ahmed-khalil",
+    name: "Ahmed Khalil",
+    initials: "AK",
+    tone: "blue",
+    team: "UX Design",
+    badgesEarned: 1,
+    badgesTotal: 10,
+    weekPoints: 25,
+    points: 1280,
+    rankDelta: -1,
+  },
+  {
+    rank: 33,
+    id: "sofia-novak",
+    name: "Sofia Novak",
+    initials: "SN",
+    tone: "lilac",
+    team: "Automation",
+    badgesEarned: 1,
+    badgesTotal: 10,
+    weekPoints: 20,
+    points: 1240,
+    rankDelta: 0,
+  },
+  {
+    rank: 34,
+    id: "james-okoro",
+    name: "James Okoro",
+    initials: "JO",
+    tone: "green",
+    team: "Robotics",
+    badgesEarned: 1,
+    badgesTotal: 10,
+    weekPoints: 15,
+    points: 1200,
+    rankDelta: 0,
+  },
+  {
+    rank: 35,
+    id: "mei-lin",
+    name: "Mei Lin",
+    initials: "ML",
+    tone: "pink",
+    team: "Data Analytics",
+    badgesEarned: 0,
+    badgesTotal: 10,
+    weekPoints: 10,
+    points: 1160,
+    rankDelta: 0,
+  },
+  {
+    rank: 36,
+    id: "carlos-diaz",
+    name: "Carlos Diaz",
+    initials: "CD",
+    tone: "orange",
+    team: "Marketing",
+    badgesEarned: 0,
+    badgesTotal: 10,
+    weekPoints: 8,
+    points: 1120,
+    rankDelta: -2,
+  },
+  {
+    rank: 37,
+    id: "aya-nakamura",
+    name: "Aya Nakamura",
+    initials: "AN",
+    tone: "teal",
+    team: "Influencer",
+    badgesEarned: 0,
+    badgesTotal: 10,
+    weekPoints: 6,
+    points: 1080,
+    rankDelta: 1,
+  },
+  {
+    rank: 38,
+    id: "tom-becker",
+    name: "Tom Becker",
+    initials: "TB",
+    tone: "yellow",
+    team: "Moodchanger",
+    badgesEarned: 0,
+    badgesTotal: 10,
+    weekPoints: 4,
+    points: 1040,
+    rankDelta: 0,
+  },
+  {
+    rank: 39,
+    id: "rina-patel",
+    name: "Rina Patel",
+    initials: "RP",
+    tone: "blue",
+    team: "UX Design",
+    badgesEarned: 0,
+    badgesTotal: 10,
+    weekPoints: 2,
+    points: 1000,
+    rankDelta: 0,
+  },
+];
 
 export const LEADERBOARD_OVERVIEW_DATA: LeaderboardOverviewData = {
   intern: {
@@ -708,6 +1317,10 @@ export const LEADERBOARD_OVERVIEW_DATA: LeaderboardOverviewData = {
   },
   badges: {
     meta: "6 of 10 earned · milestone badges, earned once",
+    viewMeta: "milestone badges · earned once · points added when unlocked",
+    earnedCount: 6,
+    totalCount: 10,
+    pointsFromBadges: 575,
     items: [
       {
         id: "welcome-aboard",
@@ -715,6 +1328,9 @@ export const LEADERBOARD_OVERVIEW_DATA: LeaderboardOverviewData = {
         bonus: 100,
         earned: true,
         ringTone: "bronze",
+        tier: "bronze",
+        description: "Onboarding complete",
+        earnedDate: "Earned Sep. 12",
       },
       {
         id: "masterclass-rookie",
@@ -722,6 +1338,9 @@ export const LEADERBOARD_OVERVIEW_DATA: LeaderboardOverviewData = {
         bonus: 75,
         earned: true,
         ringTone: "bronze",
+        tier: "bronze",
+        description: "First masterclass done",
+        earnedDate: "Earned Sep. 30",
       },
       {
         id: "masterclass-expert",
@@ -729,7 +1348,10 @@ export const LEADERBOARD_OVERVIEW_DATA: LeaderboardOverviewData = {
         bonus: 250,
         earned: false,
         ringTone: "muted",
+        tier: "gold",
+        description: "5 masterclasses done",
         progress: { current: 3, total: 5 },
+        remainingLabel: "2 more masterclasses",
       },
       {
         id: "first-research",
@@ -737,6 +1359,9 @@ export const LEADERBOARD_OVERVIEW_DATA: LeaderboardOverviewData = {
         bonus: 50,
         earned: true,
         ringTone: "bronze",
+        tier: "bronze",
+        description: "First research submitted",
+        earnedDate: "Earned Oct. 4",
       },
       {
         id: "10-meetings",
@@ -744,6 +1369,9 @@ export const LEADERBOARD_OVERVIEW_DATA: LeaderboardOverviewData = {
         bonus: 50,
         earned: true,
         ringTone: "bronze",
+        tier: "bronze",
+        description: "10 meetings attended",
+        earnedDate: "Earned Oct. 9",
       },
       {
         id: "100-hours",
@@ -751,6 +1379,9 @@ export const LEADERBOARD_OVERVIEW_DATA: LeaderboardOverviewData = {
         bonus: 100,
         earned: true,
         ringTone: "silver",
+        tier: "silver",
+        description: "100 hours logged",
+        earnedDate: "Earned Nov. 6",
       },
       {
         id: "early-bird",
@@ -758,6 +1389,9 @@ export const LEADERBOARD_OVERVIEW_DATA: LeaderboardOverviewData = {
         bonus: 75,
         earned: true,
         ringTone: "silver",
+        tier: "silver",
+        description: "5 tasks before deadline",
+        earnedDate: "Earned Nov. 20",
       },
       {
         id: "250-hours",
@@ -765,7 +1399,10 @@ export const LEADERBOARD_OVERVIEW_DATA: LeaderboardOverviewData = {
         bonus: 250,
         earned: false,
         ringTone: "muted",
+        tier: "gold",
+        description: "250 hours logged",
         progress: { current: 128, total: 250 },
+        remainingLabel: "122 hours to go",
       },
       {
         id: "century-club",
@@ -773,7 +1410,10 @@ export const LEADERBOARD_OVERVIEW_DATA: LeaderboardOverviewData = {
         bonus: 200,
         earned: false,
         ringTone: "muted",
+        tier: "gold",
+        description: "100 tasks completed",
         progress: { current: 64, total: 100 },
+        remainingLabel: "36 tasks to go",
       },
       {
         id: "full-term",
@@ -781,7 +1421,10 @@ export const LEADERBOARD_OVERVIEW_DATA: LeaderboardOverviewData = {
         bonus: 500,
         earned: false,
         ringTone: "muted",
+        tier: "platinum",
+        description: "500 hours completed",
         progress: { current: 128, total: 500 },
+        remainingLabel: "372 hours to go",
       },
     ],
   },
@@ -903,5 +1546,108 @@ export const LEADERBOARD_OVERVIEW_DATA: LeaderboardOverviewData = {
         tone: "green",
       },
     ],
+  },
+  rankings: {
+    title: "All Interns",
+    meta: "engagement points only · hours are never ranked",
+    periods: [
+      { id: "week", label: "This week" },
+      { id: "month", label: "This month" },
+      { id: "term", label: "Whole term" },
+    ],
+    activePeriodId: "term",
+    searchPlaceholder: "Search interns",
+    rows: LEADERBOARD_RANKING_ROWS,
+    pageSize: 10,
+    previousLabel: "Previous",
+    nextLabel: "Next",
+    position: {
+      title: "Your Position",
+      rank: 4,
+      totalInterns: 39,
+      rankDelta: 1,
+      rankDeltaLabel: "1 place since last week",
+      nextTarget: {
+        name: "Salih",
+        rank: 3,
+        pointsToPass: 220,
+        progressPercent: 76,
+      },
+      quickWaysLabel: "Quickest ways to earn them",
+      quickWays: [
+        { id: "masterclass", label: "Finish a masterclass", points: 100 },
+        { id: "deliverable", label: "Upload a deliverable", points: 30 },
+      ],
+    },
+    pointsByWeek: {
+      title: "Points by Week",
+      meta: "last 8 weeks",
+      weeks: [
+        { id: "w7", label: "W7", points: 210 },
+        { id: "w8", label: "W8", points: 260 },
+        { id: "w9", label: "W9", points: 180 },
+        { id: "w10", label: "W10", points: 300 },
+        { id: "w11", label: "W11", points: 275 },
+        { id: "w12", label: "W12", points: 340 },
+        { id: "w13", label: "W13", points: 290 },
+        { id: "w14", label: "W14", points: 320, isCurrent: true },
+      ],
+    },
+  },
+  recognitionForm: {
+    title: "Nominate a Teammate",
+    subtitle: "Recognise someone who went above and beyond",
+    collapseLabel: "Collapse nomination form",
+    expandLabel: "Expand nomination form",
+    nomineeLabel: "Nominee name",
+    nomineePlaceholder: "Who deserves a shout-out?",
+    teamLabel: "Team",
+    teamPlaceholder: "Select a team...",
+    teams: [
+      "Robotics",
+      "UX Design",
+      "Automation",
+      "Data Analytics",
+      "Moodchanger",
+      "Marketing",
+      "Influencer",
+    ],
+    fields: [
+      {
+        id: "team-impact",
+        label: "Team impact",
+        placeholder: "How did they move the team forward?",
+      },
+      {
+        id: "guidance",
+        label: "Guidance & support provided",
+        placeholder: "Did they mentor or unblock others?",
+      },
+      {
+        id: "motivation",
+        label: "Motivation & inspiration",
+        placeholder: "How did they lift the crew's energy?",
+      },
+      {
+        id: "availability",
+        label: "Availability & helpfulness",
+        placeholder: "Were they there when it counted?",
+      },
+      {
+        id: "additional",
+        label: "Additional comments",
+        placeholder: "Anything else worth recognising...",
+      },
+    ],
+    rewardPrefix: "Submitting earns",
+    rewardAmount: "ƒ50",
+    rewardSuffix: "+ counts toward your weekly challenge",
+    submitLabel: "Submit Nomination",
+    success: {
+      title: "Nomination sent",
+      description: "Your teammate will feel the love on the Peer Recognition Wall.",
+      actionLabel: "Nominate someone else",
+      rewardLabel: "+ƒ50 added to your FloCash",
+    },
   },
 };
