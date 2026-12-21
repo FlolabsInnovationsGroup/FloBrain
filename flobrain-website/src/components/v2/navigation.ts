@@ -19,7 +19,7 @@ export const SIDEBAR_NAV_ITEMS: readonly V2NavItem[] = [
   { label: "FLO-MEETINGS", href: "/meetings" },
   { label: "FLO-VAULT", href: "/vault" },
   { label: "CHAT AI", href: "/ai-buddies", emphasis: true },
-  { label: "LEADERBOARD", href: "/leadership" },
+  { label: "LEADERBOARD", href: "/leaderboard" },
   { label: "MASTER-CLASSES", href: "/masterclass" },
 ];
 
@@ -44,12 +44,8 @@ export function isPathActive(href: string, pathname: string): boolean {
 }
 
 export function isSidebarNavActive(href: string, pathname: string): boolean {
-  // The leaderboard is the leadership default at /leadership, so it only selects on that exact route.
-  if (href === "/leadership") return pathname === "/leadership";
   // Lead Controls enters at /leadership/dashboard, but the rest of the section stays selected.
-  if (href === "/leadership/dashboard") {
-    return pathname !== "/leadership" && isLeadershipSection(pathname);
-  }
+  if (href === "/leadership/dashboard") return isLeadershipSection(pathname);
   return isPathActive(href, pathname);
 }
 
