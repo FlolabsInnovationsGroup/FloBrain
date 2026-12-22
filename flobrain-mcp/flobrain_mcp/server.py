@@ -9,45 +9,63 @@ from collections.abc import Callable
 from typing import Annotated, Any, TypeVar
 from urllib.parse import quote
 
-from mcp.server.auth.middleware.auth_context import get_access_token
+from mcp.server.auth.provider import TokenVerifier
 from mcp.server.auth.settings import AuthSettings
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.shared.exceptions import MCPError
-from mcp_types import INVALID_PARAMS, ToolAnnotations
+from mcp_types import INVALID_PARAMS, CallToolResult, TextContent, ToolAnnotations
 from pydantic import BaseModel, Field, WithJsonSchema
 from starlette.applications import Starlette
+from starlette.requests import Request
+from starlette.responses import JSONResponse
+from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from . import __version__
 from .auth import (
     READ_SCOPE,
     WRITE_SCOPE,
     AnonymousAccessMiddleware,
+    BackendTokenVerifier,
     Caller,
-    ForwardingTokenVerifier,
+    CredentialCheckMiddleware,
     StaticTokenVerifier,
+    current_backend_token,
     current_caller,
     new_anonymous_token,
 )
 from .config import Settings
+from .limits import RateLimiter, TurnTaker
+from .oauth import AddressLimitMiddleware, OAuth, build_oauth
 from .prompts import PASTE_IN_PROMPTS
-from .store import ApiStore, LocalStore, Memory, MemoryStore, NewMemory, StoreError
+from .store import READ_ONLY, ApiStore, LocalStore, Memory, MemoryStore, NewMemory, StoreError
+from .store.backend import BackendClient
 
 logger = logging.getLogger("flobrain_mcp")
 
 MCP_PATH = "/mcp"
+HEALTH_PATH = "/healthz"
+MAX_BODY_BYTES = 1024 * 1024
 MAX_SEARCH_RESULTS = 20
 MAX_BATCH = 25
+# Each running call holds one of 40 worker threads, and an import may hold it for minutes.
+MAX_CALLS_AT_ONCE = 4
 MAX_CONTENT_CHARS = 10_000
 MAX_TITLE_CHARS = 255
 DERIVED_TITLE_CHARS = 80
 MEMORY_TYPES = ("chunk", "summary", "interaction", "workflow")
 NOT_FOUND = "No memory with this id."
-READ_ONLY = "This access token is read-only. Nothing was saved."
 
 _SOURCE = re.compile(r"[a-z0-9][a-z0-9_-]{0,31}")
 _LOCAL_HOSTS = ("127.0.0.1", "localhost", "[::1]")
+# With TRUST_PROXY, X-Forwarded-* is read only from a proxy in one of these private or loopback networks, and the
+# client is the last address in X-Forwarded-For that is not in them. Trusting every sender instead would take
+# the first address, which the client can make up.
+_PROXY_NETWORKS = [
+    "127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "169.254.0.0/16",
+    "::1/128", "fc00::/7", "fe80::/10",
+]
 
 INSTRUCTIONS = (
     "FloBrain is the user's own memory store. Use search and fetch to look up what the user saved, "
@@ -196,12 +214,10 @@ def create_store(settings: Settings) -> MemoryStore:
     if settings.store == "local":
         return LocalStore(settings.data_dir)
 
-    def caller_token() -> str | None:
-        access = get_access_token()
-        # Without an HTTP request this is stdio, where the token comes from the environment.
-        return access.token if access else settings.token
-
-    return ApiStore(settings.api_url, caller_token)
+    # Without an HTTP request this is stdio, where the token comes from the environment.
+    return ApiStore(
+        BackendClient(settings.api_url, settings.api_timeout), lambda: current_backend_token(settings.token)
+    )
 
 
 _T = TypeVar("_T")
@@ -212,16 +228,19 @@ def build_server(
     store: MemoryStore | None = None,
     *,
     local_caller: Caller | None = None,
-    token_verifier: StaticTokenVerifier | ForwardingTokenVerifier | None = None,
+    token_verifier: TokenVerifier | None = None,
+    auth: AuthSettings | None = None,
 ) -> MCPServer:
     """Build the server.
 
     `local_caller` is who calls when there is no HTTP request: stdio, or `Client(server)` in a test.
     `token_verifier` turns on bearer authentication for the HTTP app; use `build_app` for that.
+    `auth` describes OAuth sign-in, if there is any.
     """
     memories = store or create_store(settings)
-    # Without `resource_server_url` the SDK publishes no OAuth metadata, so the required issuer is never shown.
-    auth = AuthSettings(issuer_url=settings.app_url, resource_server_url=None) if token_verifier else None
+    if auth is None and token_verifier is not None:
+        # Without `resource_server_url` the SDK publishes no OAuth metadata, so the required issuer is never shown.
+        auth = AuthSettings(issuer_url=settings.app_url, resource_server_url=None)
     server = MCPServer(
         "flobrain-memory",
         title="FloBrain memory gateway",
@@ -257,7 +276,7 @@ def build_server(
 
     @server.tool(
         title="Search memories",
-        description="Search the user's saved FloBrain memories by keyword. Returns at most "
+        description="Search the user's saved FloBrain memories. Returns at most "
         f"{MAX_SEARCH_RESULTS} matches with id, title and url; call fetch with an id for the text.",
         annotations=ToolAnnotations(title="Search memories", **_READ),
     )
@@ -365,6 +384,8 @@ def build_server(
         return text
 
     tool_names = {"search", "fetch", "list_memories", "import_memories"}
+    limiter = RateLimiter(settings.rate_limit)
+    turns = TurnTaker(MAX_CALLS_AT_ONCE)
 
     async def log_tool_calls(ctx: Any, call_next: Any) -> Any:
         """One line per tool call, including calls the SDK refuses before the tool runs."""
@@ -379,7 +400,12 @@ def build_server(
         started = time.perf_counter()
         outcome = "error"
         try:
-            result = await call_next(ctx)
+            if caller and (wait := limiter.check(caller.owner)):
+                counts["rate_limited"] = 1
+                text = f"Too many calls: at most {limiter.limit} per minute. Try again in {wait} seconds."
+                return CallToolResult(content=[TextContent(type="text", text=text)], is_error=True)
+            async with turns.turn(caller.owner if caller else ""):
+                result = await call_next(ctx)
             failed = result.get("isError") if isinstance(result, dict) else getattr(result, "is_error", False)
             outcome = "error" if failed else "ok"
             return result
@@ -408,26 +434,72 @@ def _details(memory: Memory) -> dict[str, Any]:
     }
 
 
-def build_app(settings: Settings, store: MemoryStore | None = None) -> Starlette:
-    """The HTTP app: bearer auth, then Host and Origin checks, then stateless MCP with JSON answers at /mcp."""
+def build_app(
+    settings: Settings, store: MemoryStore | None = None, *, backend: BackendClient | None = None
+) -> Starlette:
+    """The HTTP app: bearer auth, then the body limit, Host and Origin checks, then stateless MCP with JSON answers.
+
+    `backend` replaces the client that the api store and the credential check share; tests pass a fake one.
+    """
     settings.check_http()
     anonymous_token = new_anonymous_token() if settings.allow_anonymous else None
+    verifier: TokenVerifier
+    oauth: OAuth | None = None
     if settings.store == "api":
-        verifier = ForwardingTokenVerifier()
+        backend = backend or BackendClient(settings.api_url, settings.api_timeout)
+        verifier = backend_verifier = BackendTokenVerifier(backend)
+        if settings.sends_secrets_unencrypted:
+            logger.warning(
+                "FLOBRAIN_MCP_API_URL is plain http to another host: passwords, tokens and memories are sent unencrypted"
+            )
+        store = store or ApiStore(backend, current_backend_token, on_refused=backend_verifier.forget)
+        if settings.oauth:
+            oauth = build_oauth(settings, backend, backend_verifier, MCP_PATH)
+            verifier = oauth.verifier
+            if settings.is_public and not settings.trust_proxy:
+                logger.warning(
+                    "FLOBRAIN_MCP_OAUTH is on for a public address but FLOBRAIN_MCP_TRUST_PROXY is off: "
+                    "behind a proxy, all users would share one sign-in limit"
+                )
     else:
         verifier = StaticTokenVerifier(settings.tokens, anonymous_token)
-    server = build_server(settings, store, token_verifier=verifier)
+        if settings.is_public:
+            logger.warning(
+                "FLOBRAIN_MCP_PUBLIC_URL is a public address but FLOBRAIN_MCP_STORE is local: "
+                "the local store is for testing only, not for real memories"
+            )
+    server = build_server(settings, store, token_verifier=verifier, auth=oauth.settings if oauth else None)
+
+    @server.custom_route(HEALTH_PATH, methods=["GET"])
+    async def healthz(request: Request) -> JSONResponse:
+        return JSONResponse({"status": "ok"})
+
+    public_hosts = [settings.public_url.partition("://")[2]] if settings.public_url else []
+    public_origins = [settings.public_url] if settings.public_url else []
     app = server.streamable_http_app(
         streamable_http_path=MCP_PATH,
         json_response=True,
         stateless_http=True,
         host=settings.host,
+        max_request_body_size=MAX_BODY_BYTES,
         transport_security=TransportSecuritySettings(
-            allowed_hosts=[h for host in _LOCAL_HOSTS for h in (host, f"{host}:*")] + list(settings.allowed_hosts),
+            allowed_hosts=[h for host in _LOCAL_HOSTS for h in (host, f"{host}:*")]
+            + public_hosts
+            + list(settings.allowed_hosts),
             allowed_origins=[o for host in _LOCAL_HOSTS for o in (f"http://{host}", f"http://{host}:*")]
+            + public_origins
             + list(settings.allowed_origins),
         ),
     )
+    # The middleware added last sees a request first.
+    if oauth:
+        app.router.routes.extend(oauth.routes)
+        app.add_middleware(
+            AddressLimitMiddleware, register_limit=settings.register_limit, token_limit=settings.token_limit
+        )
+    app.add_middleware(CredentialCheckMiddleware)
     if anonymous_token is not None:
         app.add_middleware(AnonymousAccessMiddleware, anonymous_token=anonymous_token)
+    if settings.trust_proxy:
+        app.add_middleware(ProxyHeadersMiddleware, trusted_hosts=_PROXY_NETWORKS)
     return app

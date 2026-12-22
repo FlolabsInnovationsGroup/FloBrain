@@ -31,6 +31,7 @@ urlpatterns = [
     # Existing app routes
     path("", include("users.urls")),
     path("", include("memory.urls")),
+    path("api/memory/", include("memory_gateway.urls")),
     path("", include("dashboard.urls")),
     path("", include("brain.urls")),
     path("", include("model_registry.urls")),

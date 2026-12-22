@@ -223,4 +223,6 @@ def test_api_mode_refuses_a_malformed_token_with_401(tmp_path):
     with run_server(tmp_path, STORE="api", API_URL="http://127.0.0.1:9") as api:
         for value in (b"Bearer \xe9", b"Bearer a b"):
             assert post(api.url, headers={"Authorization": value}).status_code == 401
-        assert post(api.url, "well-formed").status_code == 200
+        # The backend is down, so nobody can say whether this one is good: not a 401.
+        assert post(api.url, "well-formed").status_code == 503
+        assert "well-formed" not in api.log()

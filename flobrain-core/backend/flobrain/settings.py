@@ -72,6 +72,7 @@ INSTALLED_APPS = [
 
     "users",
     "memory",
+    "memory_gateway",
     "dashboard",
     "brain",
     "model_registry",
@@ -519,6 +520,8 @@ TASK_UPDATE_MAX_FILES = int(os.environ.get("TASK_UPDATE_MAX_FILES", "5"))
 CHAT_ATTACHMENT_MAX_BYTES = int(os.environ.get("CHAT_ATTACHMENT_MAX_BYTES", str(25 * 1024 * 1024)))
 # Docs library: maximum size of one uploaded attachment.
 DOCS_ATTACHMENT_MAX_BYTES = int(os.environ.get("DOCS_ATTACHMENT_MAX_BYTES", str(25 * 1024 * 1024)))
+# Memory gateway: maximum size of one uploaded memory import (.txt, .md, .json, .zip).
+MEMORY_IMPORT_MAX_BYTES = int(os.environ.get("MEMORY_IMPORT_MAX_BYTES", str(10 * 1024 * 1024)))
 
 # Kimai (open-source time tracking engine behind the Flo-Timer).
 # Leave KIMAI_URL or KIMAI_API_TOKEN empty to run the timer without Kimai.

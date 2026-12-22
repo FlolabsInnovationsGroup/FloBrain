@@ -1,57 +1,32 @@
 """The server in api mode, over HTTP in process, with the backend replaced by a fake httpx transport."""
 
 import contextlib
-import functools
 import json
 
 import httpx
 import httpx2
 import pytest
 from conftest import error_text, make_settings, payload
+from fake_backend import FakeBackend
 from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
 
-import flobrain_mcp.server
 from flobrain_mcp.server import build_app
-from flobrain_mcp.store import ApiStore
 
-NODE = {
-    "id": "n1",
-    "name": "Synthetic tea habit",
-    "memory_type": "summary",
-    "relevance": 0.7,
-    "created_at": "2026-01-01T00:00:00+00:00",
-    "content": "The fictional user drinks tea.",
-    "is_excluded": False,
-}
-
-
-class Backend:
-    def __init__(self):
-        self.requests: list[httpx.Request] = []
-        self.status: int | None = None
-
-    def __call__(self, request):
-        self.requests.append(request)
-        if self.status:
-            return httpx.Response(self.status, text="BACKEND-INTERNAL-DETAIL Traceback")
-        path = request.url.path
-        if path == "/api/memory/graph/":
-            return httpx.Response(200, json={"nodes": [NODE], "links": []})
-        if path == "/api/memory/save/":
-            return httpx.Response(200, json={"status": "saved", "deduplicated": False, "node_id": "n2"})
-        if path == "/api/memory/nodes/n1/":
-            return httpx.Response(200, json=NODE)
-        return httpx.Response(404, json={"detail": "Node not found"})
+URL = "http://127.0.0.1:8765/mcp"
+TOOLS = [
+    ("search", {"query": "tea"}),
+    ("fetch", {"id": "n1"}),
+    ("list_memories", {}),
+    ("import_memories", {"source": "claude", "memories": [{"content": "fact"}]}),
+]
 
 
 @pytest.fixture
-def backend(monkeypatch):
-    """The server builds its own ApiStore, including its token provider; only the transport is replaced."""
-    fake = Backend()
-    monkeypatch.setattr(
-        flobrain_mcp.server, "ApiStore", functools.partial(ApiStore, transport=httpx.MockTransport(fake))
-    )
+def backend():
+    fake = FakeBackend()
+    fake.add("user-1", "n1", "Synthetic tea habit", "The fictional user drinks tea.", "claude", type="summary")
+    fake.add("user-2", "n2", "Other tea", "Belongs to the second fictional user.")
     return fake
 
 
@@ -60,98 +35,82 @@ def connect(tmp_path, backend):
     settings = make_settings(tmp_path, STORE="api", API_URL="http://backend.test")
 
     @contextlib.asynccontextmanager
-    async def _connect(token="caller-jwt-one", mode="auto"):
-        app = build_app(settings)
+    async def _connect(token, mode="auto"):
+        app = build_app(settings, backend=backend.client())
         async with app.router.lifespan_context(app):
             async with httpx2.AsyncClient(
                 transport=httpx2.ASGITransport(app=app), headers={"Authorization": f"Bearer {token}"}
             ) as http:
-                transport = streamable_http_client("http://127.0.0.1:8765/mcp", http_client=http)
-                async with Client(transport, mode=mode) as client:
+                async with Client(streamable_http_client(URL, http_client=http), mode=mode) as client:
                     yield client
 
     return _connect
 
 
 @pytest.mark.parametrize("mode", ["auto", "legacy"])
-async def test_each_callers_token_is_forwarded(connect, backend, mode):
-    for token in ("caller-jwt-one", "caller-jwt-two"):
+async def test_each_callers_token_is_forwarded_and_checked_once(connect, backend, mode):
+    for user, id in (("user-1", "n1"), ("user-2", "n2")):
+        token = backend.add_credential(user)
         backend.requests.clear()
         async with connect(token, mode) as client:
-            payload(await client.call_tool("fetch", {"id": "n1"}))
-        assert [r.headers["authorization"] for r in backend.requests] == [f"Bearer {token}"]
+            assert payload(await client.call_tool("fetch", {"id": id}))["id"] == id
+        assert {r.headers["authorization"] for r in backend.requests} == {f"Bearer {token}"}
+        assert backend.paths() == ["GET whoami/", f"GET memories/{id}/"]
 
 
-async def test_read_tools_map_backend_fields(connect):
-    async with connect() as client:
-        found = payload(await client.call_tool("search", {"query": "tea"}))
+async def test_read_tools_map_backend_fields(connect, backend):
+    async with connect(backend.add_credential("user-1")) as client:
+        found = payload(await client.call_tool("search", {"query": "drinks"}))
         memory = payload(await client.call_tool("fetch", {"id": "n1"}))
-        page = payload(await client.call_tool("list_memories", {}))
+        page = payload(await client.call_tool("list_memories", {"source": "Claude"}))
+        other = payload(await client.call_tool("list_memories", {"source": "chatgpt"}))
+        foreign = await client.call_tool("fetch", {"id": "n2"})
         missing = await client.call_tool("fetch", {"id": "zzz"})
-    assert found["results"][0]["id"] == "n1"
-    assert (memory["title"], memory["text"]) == (NODE["name"], NODE["content"])
-    assert memory["metadata"] == {
-        "type": "summary", "importance": 0.7, "source": None, "created_at": NODE["created_at"],
-    }
-    assert (page["total"], page["next_offset"], page["memories"][0]["id"]) == (1, None, "n1")
-    assert "No memory with this id" in error_text(missing)
+    assert [r["id"] for r in found["results"]] == ["n1"]
+    assert set(found["results"][0]) == {"id", "title", "url"}
+    assert (memory["title"], memory["text"]) == ("Synthetic tea habit", "The fictional user drinks tea.")
+    assert (memory["metadata"]["type"], memory["metadata"]["source"]) == ("summary", "claude")
+    assert (page["total"], page["next_offset"], page["memories"][0]["source"]) == (1, None, "claude")
+    assert (other["total"], other["memories"]) == (0, [])
+    assert error_text(foreign) == error_text(missing)
+    assert "No memory with this id." in error_text(missing)
 
 
-async def test_paging_goes_on_past_a_page_of_excluded_memories(connect, backend, monkeypatch):
-    nodes = [NODE | {"id": f"n{i}", "name": f"Name {i}", "is_excluded": i < 2} for i in range(4)]
-
-    def answer(self, request):
-        if request.url.path == "/api/memory/graph/":
-            return httpx.Response(200, json={"nodes": [{**n, "created_at": str(9 - i)} for i, n in enumerate(nodes)]})
-        return httpx.Response(200, json=nodes[int(request.url.path.rstrip("/")[-1])])
-
-    monkeypatch.setattr(Backend, "__call__", answer)
-    async with connect() as client:
-        first = payload(await client.call_tool("list_memories", {"limit": 2}))
-        rest = payload(await client.call_tool("list_memories", {"limit": 2, "offset": first["next_offset"]}))
-    assert (first["memories"], first["next_offset"]) == ([], 2)
-    assert ([m["id"] for m in rest["memories"]], rest["next_offset"]) == (["n2", "n3"], None)
-
-
-async def test_import_sends_the_save_payload(connect, backend):
-    async with connect() as client:
-        report = payload(
-            await client.call_tool(
-                "import_memories",
-                {"source": "Claude", "memories": [{"content": "\u4e2d" * 10_000, "importance": 0.8}]},
-            )
-        )
-    assert (report["created"], report["rejected"]) == (1, [])
-    (request,) = backend.requests
-    assert (request.method, request.url.path) == ("POST", "/api/memory/save/")
-    body = json.loads(request.content)
-    assert set(body) == {"content", "name", "memory_type", "importance", "metadata"}
-    assert (body["memory_type"], body["importance"]) == ("chunk", 0.8)
-    assert 0 < len(body["name"]) <= 255
-    assert body["metadata"] == {"source": "claude", "import_batch_id": report["batch_id"], "imported_via": "mcp"}
-    assert len(json.dumps(body["metadata"]).encode()) < 4096
+async def test_import_is_one_request_with_gateway_and_backend_rejections(connect, backend):
+    memories = [
+        {"content": ""},
+        {"content": "\u4e2d" * 10_000, "importance": 0.8},
+        {"content": "refuse me SECRET"},
+        {"content": "The fictional user  DRINKS tea."},
+    ]
+    async with connect(backend.add_credential("user-1")) as client:
+        backend.requests.clear()
+        report = payload(await client.call_tool("import_memories", {"source": "Claude", "memories": memories}))
+    assert (report["batch_id"], report["received"], report["created"], report["duplicates"]) == ("batch-1", 4, 1, 1)
+    # Positions are those of the caller's list, not of the shorter one the backend got.
+    assert [r["index"] for r in report["rejected"]] == [0, 2]
+    assert "SECRET" not in json.dumps(report)
+    assert backend.paths() == ["POST import/"]
+    body = json.loads(backend.requests[0].content)
+    assert (body["source"], body["via"], len(body["memories"])) == ("claude", "mcp", 3)
 
 
-@pytest.mark.parametrize("status", [401, 500])
-@pytest.mark.parametrize(
-    ("tool", "arguments"),
-    [
-        ("search", {"query": "tea"}),
-        ("fetch", {"id": "n1"}),
-        ("list_memories", {}),
-        ("import_memories", {"source": "claude", "memories": [{"content": "fact"}]}),
-    ],
-)
-async def test_backend_failures_are_clean_tool_errors(connect, backend, caplog, status, tool, arguments):
-    backend.status = status
-    async with connect() as client:
+async def test_read_only_credential_reads_but_does_not_write(connect, backend):
+    async with connect(backend.add_credential("user-1", can_write=False)) as client:
+        assert payload(await client.call_tool("search", {"query": "tea"}))["results"]
+        backend.requests.clear()
+        assert "read-only" in error_text(await client.call_tool(*TOOLS[3]))
+    assert backend.requests == []
+
+
+@pytest.mark.parametrize(("status", "message"), [(401, "sign in again"), (429, "Try again later"), (500, "Try again later")])
+@pytest.mark.parametrize(("tool", "arguments"), TOOLS)
+async def test_backend_failures_are_clean_tool_errors(connect, backend, caplog, status, message, tool, arguments):
+    token = backend.add_credential("user-1")
+    async with connect(token) as client:
+        backend.answer = httpx.Response(status, text="BACKEND-INTERNAL-DETAIL Traceback")
         text = error_text(await client.call_tool(tool, arguments))
-    assert ("access token" if status == 401 else "not available") in text
-    for leak in ("BACKEND-INTERNAL-DETAIL", "Traceback", "caller-jwt", "backend.test"):
+    assert message in text
+    for leak in ("BACKEND-INTERNAL-DETAIL", "Traceback", token, "backend.test", "internal error"):
         assert leak not in text
-    assert "caller-jwt" not in caplog.text and "internal error" not in text
-
-
-async def test_source_filter_is_a_clear_error_in_api_mode(connect):
-    async with connect() as client:
-        assert "source" in error_text(await client.call_tool("list_memories", {"source": "claude"}))
+    assert token not in caplog.text

@@ -10,6 +10,9 @@ _STOP_WORDS = frozenset(
 )
 
 
+READ_ONLY = "This access token is read-only. Nothing was saved."
+
+
 class StoreError(Exception):
     """A failure the caller may read. The message never contains memory text or a token."""
 
@@ -23,6 +26,8 @@ class Memory:
     importance: float
     source: str | None
     created_at: str
+    score: float | None = None
+    """How well it matches the search, 0 to 1, if the store says so."""
 
 
 @dataclass(frozen=True)

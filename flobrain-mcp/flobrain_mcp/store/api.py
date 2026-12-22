@@ -1,162 +1,160 @@
-"""Store backed by the FloBrain REST API.
+"""Store backed by the FloBrain backend's memory gateway endpoints (docs/backend-contract.md).
 
-The caller's own access token is sent on, so the backend decides who the owner is; `owner` is not used here.
-
-What the backend does not offer today:
-- the graph endpoint matches titles only, so search does not look inside memory text;
-- no endpoint returns metadata, so `source` is unknown on read and cannot be used as a filter;
-- the graph endpoint does not say which memories the user excluded, and a title can be the start of the
-  text. So every search hit and list row is looked up on its own before it is returned, and excluded ones
-  are dropped. That costs one more request per row until the endpoint returns or filters `is_excluded`.
+The caller's own credential is sent on, so the backend decides who the owner is; `owner` is not used here.
 """
 
-import re
 import uuid
 from collections.abc import Callable
-from http.cookiejar import CookieJar, DefaultCookiePolicy
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 
-from .base import ImportResult, Memory, NewMemory, StoreError, overlap_score, query_terms
+from .backend import (
+    GATEWAY,
+    BackendBusy,
+    BackendClient,
+    BackendUnavailable,
+    CredentialRefused,
+    json_object,
+    unexpected_answer,
+)
+from .base import ImportResult, Memory, NewMemory, StoreError
 
-_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
-_MAX_TERM_REQUESTS = 5
-_UNAVAILABLE = "The FloBrain API is not available. Try again later."
-_UNEXPECTED = "The FloBrain API sent an unexpected answer."
+_MAX_ID_CHARS = 200
+# The backend indexes each memory before it answers: 25 of the longest ones take about 20 seconds, more under load.
+IMPORT_SECONDS = 120.0
 
 
 class ApiStore:
     def __init__(
         self,
-        base_url: str,
+        backend: BackendClient,
         token_provider: Callable[[], str | None],
-        transport: httpx.BaseTransport | None = None,
-        timeout: float = 15.0,
+        on_refused: Callable[[str], None] | None = None,
     ) -> None:
-        """`token_provider` returns the current caller's token. Tests pass an `httpx.MockTransport`."""
+        """`token_provider` returns the current caller's backend credential.
+
+        `on_refused` is told which credential the backend answered 401 for.
+        """
+        self._backend = backend
         self._token = token_provider
-        # All callers share this client, so it must keep no cookies: one caller's session cookie would
-        # otherwise be sent with the next caller's request.
-        no_cookies = CookieJar(DefaultCookiePolicy(allowed_domains=[]))
-        self._http = httpx.Client(base_url=base_url, transport=transport, timeout=timeout, cookies=no_cookies)
+        self._on_refused = on_refused
 
     def _request(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
         token = self._token()
         if not token:
             raise StoreError("A FloBrain access token is required.")
         try:
-            response = self._http.request(method, path, headers={"Authorization": f"Bearer {token}"}, **kwargs)
-        except httpx.HTTPError:
-            # `from None`: the original can carry the URL, which holds the search text.
-            raise StoreError(_UNAVAILABLE) from None
-        if response.status_code in (401, 403):
-            raise StoreError("FloBrain did not accept the access token. Reconnect with a new one.")
-        if response.status_code >= 500 or response.status_code == 429:
-            raise StoreError(_UNAVAILABLE)
-        return response
-
-    def _json(self, response: httpx.Response) -> dict[str, Any]:
-        try:
-            data = response.json() if response.status_code == 200 else None
-        except ValueError:
-            data = None
-        if not isinstance(data, dict):
-            raise StoreError(_UNEXPECTED)
-        return data
-
-    def _graph(self, search: str | None = None) -> list[Memory]:
-        params = {"search": search} if search else {}
-        data = self._json(self._request("GET", "/api/memory/graph/", params=params))
-        nodes = data.get("nodes")
-        if not isinstance(nodes, list):
-            raise StoreError(_UNEXPECTED)
-        return [_memory(node) for node in nodes]
+            return self._backend.request(method, f"{GATEWAY}/{path}", token, **kwargs)
+        except CredentialRefused:
+            if self._on_refused:
+                self._on_refused(token)
+            raise
 
     def search(self, owner: str, query: str, limit: int) -> list[Memory]:
-        terms = query_terms(query)
-        if not terms:
+        # Characters that JSON or the backend refuses would otherwise fail the whole search.
+        query = query.replace("\x00", " ").encode("utf-8", "replace").decode("utf-8").strip()
+        if not query:
             return []
-        found = {memory.id: memory for memory in self._graph(query.strip())}
-        exact = set(found)
-        # The backend looks for the whole phrase, so also ask for its longest words one by one.
-        if len(found) < limit:
-            for term in sorted(terms, key=len, reverse=True)[:_MAX_TERM_REQUESTS]:
-                if term != query.strip().lower():
-                    found |= {memory.id: memory for memory in self._graph(term)}
-        ranked = sorted(found.values(), key=lambda m: m.created_at, reverse=True)
-        ranked.sort(key=lambda m: (m.id in exact, overlap_score(terms, m.title, "")), reverse=True)
-        shared: list[Memory] = []
-        for candidate in ranked[: 2 * limit]:  # Bounded, in case most matches are excluded.
-            if len(shared) == limit:
-                break
-            if memory := self.get(owner, candidate.id):
-                shared.append(memory)
-        return shared
+        data = json_object(self._request("POST", "search/", json={"q": query, "limit": limit}))
+        return [_memory(row, score=_number(row.get("score"))) for row in _rows(data)]
 
     def get(self, owner: str, id: str) -> Memory | None:
-        # Checked first, so an id can never change the path of the request.
-        if not _ID.fullmatch(id):
+        # "." and ".." would survive the encoding and change the path.
+        if not id.strip(".") or len(id) > _MAX_ID_CHARS:
             return None
-        response = self._request("GET", f"/api/memory/nodes/{id}/")
+        response = self._request("GET", f"memories/{quote(id, safe='', errors='replace')}/")
         if response.status_code == 404:
             return None
-        node = self._json(response)
-        return None if node.get("is_excluded") else _memory(node)
+        node = json_object(response)
+        if not isinstance(node.get("content"), str):
+            raise unexpected_answer()
+        return _memory(node)
 
     def list(self, owner: str, limit: int, offset: int, source: str | None = None) -> tuple["list[Memory]", int]:
+        params: dict[str, Any] = {"limit": limit, "offset": offset}
         if source is not None:
-            raise StoreError("The FloBrain API cannot filter by source yet. Call list_memories without source.")
-        memories = sorted(self._graph(), key=lambda m: (m.created_at, m.id), reverse=True)
-        page = [self.get(owner, memory.id) for memory in memories[offset : offset + limit]]
-        # `total` and offsets count excluded memories too, so a page can be shorter than `limit`.
-        return [memory for memory in page if memory], len(memories)
+            params["source"] = source
+        data = json_object(self._request("GET", "memories/", params=params))
+        return [_memory(row) for row in _rows(data)], _count(data, "total")
 
     def import_batch(self, owner: str, source: str, items: "list[NewMemory]") -> ImportResult:
-        result = ImportResult(batch_id=uuid.uuid4().hex)
-        metadata = {"source": source, "import_batch_id": result.batch_id, "imported_via": "mcp"}
-        for position, item in enumerate(items):
-            body = {
-                "content": item.content,
-                "name": item.title,
-                "memory_type": item.memory_type,
-                "importance": item.importance,
-                "metadata": metadata,
-            }
-            try:
-                response = self._request("POST", "/api/memory/save/", json=body)
-                if response.status_code == 400:
-                    result.failed[position] = "FloBrain did not accept this memory"
-                    continue
-                saved = self._json(response)
-            except StoreError as error:
-                if not result.created and not result.duplicates:
-                    raise
-                # Some are saved already: report them, and do not wait for a timeout on each of the rest.
-                # The item that failed may have been saved before its answer was lost.
-                result.failed[position] = f"Not confirmed as saved: {error}"
-                result.failed |= {rest: f"Not sent: {error}" for rest in range(position + 1, len(items))}
-                break
-            if saved.get("deduplicated"):
-                result.duplicates += 1
-            else:
-                result.created += 1
-        return result
+        if not items:  # Every item was already rejected here, and the backend refuses an empty list.
+            return ImportResult(batch_id=uuid.uuid4().hex)
+        body = {
+            "source": source,
+            "via": "mcp",
+            "memories": [
+                {"content": i.content, "title": i.title, "type": i.memory_type, "importance": i.importance}
+                for i in items
+            ],
+        }
+        try:
+            timeout = max(self._backend.timeout, IMPORT_SECONDS)
+            response = self._request("POST", "import/", json=body, timeout=timeout)
+            if response.status_code == 400:
+                raise StoreError("FloBrain did not accept this import. Nothing was saved.")
+            return _import_result(json_object(response), len(items))
+        except BackendBusy:
+            raise
+        except BackendUnavailable:
+            raise StoreError(
+                "FloBrain did not confirm the import, so some memories may not be saved. "
+                "Try again later; sending the same memories again is safe."
+            ) from None
 
     def close(self) -> None:
-        self._http.close()
+        self._backend.close()
 
 
-def _memory(node: dict[str, Any]) -> Memory:
-    try:
-        return Memory(
-            id=str(node["id"]),
-            title=str(node.get("name") or "untitled"),
-            content=str(node.get("content") or ""),
-            memory_type=str(node["memory_type"]),
-            importance=float(node["relevance"]),
-            source=None,
-            created_at=str(node.get("created_at") or ""),
-        )
-    except (KeyError, TypeError, ValueError):
-        raise StoreError(_UNEXPECTED) from None
+def _import_result(data: dict[str, Any], sent: int) -> ImportResult:
+    batch_id, rejected = data.get("batch_id"), data.get("rejected")
+    if not isinstance(batch_id, str) or not 0 < len(batch_id) <= 100 or not isinstance(rejected, list):
+        raise unexpected_answer()
+    result = ImportResult(batch_id, _count(data, "created"), _count(data, "duplicates"))
+    for item in rejected:
+        index = _count(item, "index") if isinstance(item, dict) else sent
+        if index >= sent:
+            raise unexpected_answer()
+        # A fixed reason: the backend's own wording is not passed on, in case it repeats the text.
+        result.failed[index] = "FloBrain did not accept this memory"
+    return result
+
+
+def _rows(data: dict[str, Any]) -> list[dict[str, Any]]:
+    rows = data.get("results")
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+        raise unexpected_answer()
+    return rows
+
+
+def _count(data: dict[str, Any], name: str) -> int:
+    value = data.get(name)
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise unexpected_answer()
+    return value
+
+
+def _number(value: object) -> float:
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        raise unexpected_answer()
+    return float(value)
+
+
+def _memory(node: dict[str, Any], score: float | None = None) -> Memory:
+    texts = [node.get(name) for name in ("id", "title", "type", "created_at")]
+    source = node.get("source")
+    if not all(isinstance(text, str) for text in texts) or not (source is None or isinstance(source, str)):
+        raise unexpected_answer()
+    id, title, memory_type, created_at = texts
+    return Memory(
+        id=id,
+        title=title or "untitled",
+        content=node.get("content") or "",
+        memory_type=memory_type,
+        importance=_number(node.get("importance")),
+        source=source,
+        created_at=created_at,
+        score=score,
+    )

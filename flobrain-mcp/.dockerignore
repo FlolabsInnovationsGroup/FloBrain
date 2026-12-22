@@ -1,0 +1,6 @@
+# Only what the image needs is sent to the build.
+*
+!requirements.txt
+!flobrain_mcp
+**/__pycache__
+**/*.pyc

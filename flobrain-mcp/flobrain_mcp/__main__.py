@@ -20,7 +20,7 @@ def main() -> int:
 
     # stdout belongs to the protocol in stdio mode, so all logs go to stderr.
     logging.basicConfig(stream=sys.stderr, level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
-    # At INFO these add a second line per call, and httpx logs URLs, which hold the search text.
+    # At INFO these add a second line per call.
     for noisy in ("mcp", "httpx", "httpcore"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
 
@@ -39,7 +39,10 @@ def main() -> int:
         logger.warning("The configured tokens are not used with the api store: the backend checks each caller's token")
     logger.info("serving http://%s:%d%s store=%s", settings.host, settings.port, MCP_PATH, settings.store)
     # No access log: a client that wrongly puts a token in the URL must not get it logged.
-    uvicorn.run(app, host=settings.host, port=settings.port, log_config=None, access_log=False)
+    # No proxy headers: uvicorn trusts them from loopback by default, and build_app adds them if configured.
+    uvicorn.run(
+        app, host=settings.host, port=settings.port, log_config=None, access_log=False, proxy_headers=False
+    )
     return 0
 
 

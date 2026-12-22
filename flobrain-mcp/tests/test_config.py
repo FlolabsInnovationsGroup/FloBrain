@@ -81,3 +81,60 @@ def test_api_store_refuses_anonymous_and_stdio_without_a_token(tmp_path):
 def test_secrets_are_not_in_the_settings_repr(tmp_path):
     settings = make_settings(tmp_path, TOKENS="SECRETONE=alice", TOKEN="SECRETTWO")
     assert "SECRET" not in repr(settings)
+
+
+def test_production_defaults():
+    settings = Settings.from_env({})
+    assert (settings.public_url, settings.trust_proxy, settings.rate_limit, settings.api_timeout) == (
+        None, False, 120, 15.0,
+    )
+
+
+@pytest.mark.parametrize(
+    ("value", "expected", "public"),
+    [
+        ("https://Memory.Example.com/", "https://memory.example.com", True),
+        ("https://memory.example.com:443", "https://memory.example.com", True),
+        ("https://memory.example.com:8443", "https://memory.example.com:8443", True),
+        ("http://localhost:8765", "http://localhost:8765", False),
+        ("http://127.0.0.1", "http://127.0.0.1", False),
+    ],
+)
+def test_public_url_is_normalised(tmp_path, value, expected, public):
+    settings = make_settings(tmp_path, PUBLIC_URL=value)
+    assert (settings.public_url, settings.is_public) == (expected, public)
+
+
+@pytest.mark.parametrize(
+    "variables",
+    [
+        *({"PUBLIC_URL": value} for value in (
+            "memory.example.com", "http://memory.example.com", "http://localhost.example.com", "ftp://localhost",
+            "https://memory.example.com/mcp", "https://memory.example.com?x=1", "https://memory.example.com/#",
+            "https://user:pw@memory.example.com", "https://*", "https://*.example.com", "https://", "https://a:0",
+            "https://a:port", "https://a b", "http://[::1]:8765",
+        )),
+        *({name: value} for name in ("RATE_LIMIT", "REGISTER_LIMIT", "TOKEN_LIMIT") for value in ("0", "-1", "1.5", "many")),
+        *({"API_TIMEOUT": value} for value in ("0", "-1", "nan", "inf", "601", "soon")),
+        {"TRUST_PROXY": "maybe"},
+    ],
+)
+def test_bad_production_values_are_refused(tmp_path, variables):
+    with pytest.raises(ConfigError, match=next(iter(variables))):
+        make_settings(tmp_path, **variables)
+
+
+@pytest.mark.parametrize(
+    ("url", "warned"),
+    [("http://api.example.com", True), ("http://8.8.8.8", True),
+     ("https://api.example.com", False), ("http://backend:8000", False), ("http://127.0.0.1:8000", False),
+     ("http://10.1.2.3", False), ("http://api.svc.internal", False)],
+)
+def test_warns_when_passwords_would_cross_the_internet_unencrypted(tmp_path, caplog, url, warned):
+    build_app(make_settings(tmp_path, STORE="api", API_URL=url))
+    assert ("unencrypted" in caplog.text) is warned
+
+
+def test_production_values_are_read(tmp_path):
+    settings = make_settings(tmp_path, TRUST_PROXY="true", RATE_LIMIT="7", API_TIMEOUT="2.5")
+    assert (settings.trust_proxy, settings.rate_limit, settings.api_timeout) == (True, 7, 2.5)
