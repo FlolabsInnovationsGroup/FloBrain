@@ -1,7 +1,9 @@
 // Shared V2 task types. Create Task, View Tasks and Task Details all build on these.
 // Nothing here is persisted yet: there is no backend task model, so shapes are the agreed contract.
 
-export type TaskPriority = "high" | "medium" | "low";
+export type TaskPriority = "urgent" | "high" | "medium" | "low";
+/** Projects have no "urgent" level (projects.Project.PRIORITY_CHOICES). */
+export type ProjectPriority = Exclude<TaskPriority, "urgent">;
 
 export type TaskStatus = "active" | "pending" | "overdue" | "inactive" | "completed";
 

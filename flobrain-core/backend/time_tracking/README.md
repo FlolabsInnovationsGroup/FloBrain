@@ -342,3 +342,115 @@ The report tests use small fixtures with hand-computed hours (the arithmetic is 
 - `TimeEntry.task` uses `CASCADE`, like the other foreign keys in this repo. **Deleting a task deletes its logged hours.** If history must survive, this needs a different design.
 - Per-project hours are only as complete as the tagging: the UI needs a project picker for the numbers to fill in.
 - One report time zone applies to the whole team, even when members are in different time zones.
+
+## Flo-Timer V2 and Kimai
+
+The team chose Kimai as the open-source time-tracking engine (Notion: "Research open source time tracking tools"). Following the research recommendation, FloBrain keeps the UI, the rules and the source of truth; Kimai runs as a separate service behind an adapter:
+
+```
+FloBrain UI -> FloBrain API (time_tracking) -> time_tracking/kimai (adapter) -> Kimai REST API -> Kimai
+```
+
+### New endpoints
+
+| Endpoint | What it does |
+|---|---|
+| `POST /api/time/start/` | Now also takes `task_label` (typed task), `description`, `room_id` (a Flo-Chat room you belong to). `task_id` is optional when `task_label` or `description` is given. |
+| `GET /api/time/current/` | `{entry, server_time}`: the active session (running or paused) or `null`. |
+| `PATCH /api/time/current/` | Edit `description`, `task_id`, `task_label`, `room_id`, `project_id` while tracking. |
+| `POST /api/time/pause/` / `POST /api/time/resume/` | Pause and resume. Paused time is not counted. A paused session still blocks a new one (409). |
+| `POST /api/time/stop/` | Also works while paused. |
+| `POST /api/time/entries/` | "Log time": `date` + `start` + `end` (`HH:MM`, report time zone) or `start_time` + `end_time`, plus `task_id`/`task_label`, `project_id`, `room_id`, `description`. 409 `{"code": "overlap"}` if it overlaps logged time; no future time; max 24h. |
+| `GET/PATCH/DELETE /api/time/entries/{id}/` | Read, edit (links, description, times) or delete your own entry. Editing the times of a paused-and-resumed entry makes it one continuous block. |
+| `GET/POST /api/time/goals/`, `PATCH/DELETE /api/time/goals/{id}/` | Personal goals: `title`, `scope` (`general`/`project`/`task`), optional `project_id` or `task_id`, `target_hours`, `start_date`, `end_date`, `note`. Responses add `tracked_hours`, `percent` and `status` (`on_track`/`at_risk`/`completed`). Legacy `period` (`deadline`/`weekly`/`monthly`) and `deadline` goals still work. |
+| `GET /api/time/kimai/status/` | Admins: Kimai on/off, reachable, version, pending/retrying/failed counts. |
+
+### Goals
+
+Goals are personal: users only list and edit their own goals.
+
+- `scope` is `general`, `project` or `task`. The linked `project_id`/`task_id`
+  must match it; a project or task the user cannot access is a `404`.
+- `tracked_hours` counts only completed entries whose start day, in
+  `REPORT_TIMEZONE`, is inside the inclusive `start_date` to `end_date` range.
+  General goals count all of the user's entries, project goals count entries
+  linked to that project, and task goals count entries linked to that task.
+- `status` is `completed` when tracked hours reach `target_hours`, `at_risk`
+  when progress is behind the share of the date range that has passed, and
+  `on_track` otherwise (including before the goal starts).
+- `end_date` cannot be earlier than `start_date`; `target_hours` must be more
+  than 0 and at most 1000.
+- `GET /api/time/goals/` returns a flat list. All goals are summed in one
+  aggregate query, so the query count does not grow with the number of goals.
+
+Legacy deadline/weekly/monthly goals keep their original fields and rolling
+windows. Their `start_date`/`end_date` stay `null`, and `date_label`/`note`
+remain available for the older screen.
+
+```json
+POST /api/time/goals/
+{
+  "title": "Ship goals API",
+  "scope": "project",
+  "project_id": 1,
+  "target_hours": 10,
+  "start_date": "2026-12-01",
+  "end_date": "2026-12-31",
+  "note": "Focus time"
+}
+```
+
+```json
+201 Created
+{
+  "id": "0f6b9f0e-5f9e-4a3a-9b5e-0f6b9f0e5f9e",
+  "title": "Ship goals API",
+  "scope": "project",
+  "project_id": 1,
+  "project_name": "Project X",
+  "task_id": null,
+  "task_title": null,
+  "target_hours": 10.0,
+  "target_seconds": 36000,
+  "start_date": "2026-12-01",
+  "end_date": "2026-12-31",
+  "note": "Focus time",
+  "period": "deadline",
+  "deadline": "2026-12-31",
+  "created_at": "2026-12-14T09:00:00Z",
+  "tracked_seconds": 12600,
+  "tracked_hours": 3.5,
+  "percent": 35.0,
+  "progress": 35,
+  "status": "at_risk",
+  "date_label": "Deadline · Dec 31"
+}
+```
+
+Every entry now also returns `title`, `task_label`, `description`, `room_id`, `room_name`, `source` (`timer`/`manual`), `state` (`running`/`paused`/`stopped`), `elapsed_seconds`, `paused_at`, `paused_seconds`, `is_paused` and `kimai_sync` (`disabled`/`pending`/`synced`/`failed`).
+
+### How the Kimai sync works
+
+- Each uninterrupted stretch of work is a `TimeSegment` and becomes one Kimai timesheet, so pause/resume (not native in Kimai) gives correct totals in Kimai too.
+- Every change marks the entry `kimai_pending` and queues `time_tracking.tasks.sync_time_entry` after the transaction commits. If Kimai is down, the timer keeps working; the sync retries with back-off (1, 2, 4 ... 128 minutes), and `kimai-sync-sweep` in Celery beat picks up anything left over. 4xx errors are not retried automatically (see `kimai/status/`).
+- The sync is state-based and idempotent. Each Kimai description ends with `[FloBrain #<segment id>]`, which lets a retry find a timesheet created by an interrupted run instead of making a duplicate.
+- Mapping: FloBrain member -> Kimai user (`flobrain_<id>`, time zone UTC, random password never stored), team -> customer, project -> project (or "<team> - General"), one global activity "FloBrain work" (or `KIMAI_ACTIVITY_ID`). Tags: `flobrain`, `task-<id>`, `room-<id>`, `manual`.
+- Deleting an entry deletes its Kimai timesheets (`KimaiTombstone` queue).
+
+### Setting it up
+
+1. Start Kimai: `docker compose --profile kimai up -d` (MySQL + `kimai/kimai2`). Set `KIMAI_DB_PASSWORD`, `KIMAI_DB_ROOT_PASSWORD`, `KIMAI_APP_SECRET`, `KIMAI_ADMINPASS` in `.env` first.
+2. Open http://127.0.0.1:8001, log in as `admin`, and create an API token (profile > API access). The admin is a super admin, which is needed to create users and timesheets for members.
+3. Put the token in `.env` as `KIMAI_API_TOKEN` and restart `web`, `celery` and `celery-beat`.
+4. Check: `python manage.py kimai_sync --check`. Copy existing entries: `python manage.py kimai_sync --backfill`.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `KIMAI_URL` | empty (off) | Kimai base URL. Must be https unless `KIMAI_ALLOW_HTTP=true` (Docker network only). |
+| `KIMAI_API_TOKEN` | empty (off) | Token of the Kimai service account. Never commit it. |
+| `KIMAI_ACTIVITY_ID` | empty | Use an existing Kimai activity instead of creating "FloBrain work". |
+| `KIMAI_SYNC_INTERVAL_SECONDS` | `120` | How often the retry sweep runs. |
+| `KIMAI_TIMEOUT_SECONDS`, `KIMAI_VERIFY_TLS` | `10`, `true` | HTTP options. |
+| `KIMAI_CUSTOMER_COUNTRY`, `KIMAI_CUSTOMER_CURRENCY` | `US`, `USD` | Used when the adapter creates Kimai customers. |
+
+Licence note from the research: Kimai is AGPL-3.0. Running it unmodified as a separate service behind this API boundary is the recommended setup; get the legal review the research asks for before production.

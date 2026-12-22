@@ -4,7 +4,7 @@ import { apiClient } from "./axios";
 
 function unauthorized(
   config: InternalAxiosRequestConfig,
-  data: { error: string; details?: unknown }
+  data: { detail: string }
 ) {
   return Promise.reject(
     new AxiosError(
@@ -38,8 +38,7 @@ describe("apiClient 401 interceptor", () => {
   it("keeps the original sign-in 401 instead of treating it as a refresh failure", async () => {
     apiClient.defaults.adapter = async (config) =>
       unauthorized(config, {
-        error: "Invalid credentials",
-        details: { non_field_errors: ["Invalid credentials"] },
+        detail: "Invalid email or password.",
       });
 
     const err = await apiClient
@@ -55,7 +54,7 @@ describe("apiClient 401 interceptor", () => {
     expect(err).toMatchObject({
       response: {
         status: 401,
-        data: { error: "Invalid credentials" },
+        data: { detail: "Invalid email or password." },
       },
     });
     expect(err).not.toMatchObject({ message: "No refresh token" });
@@ -64,8 +63,7 @@ describe("apiClient 401 interceptor", () => {
   it("does not swallow a protected-route 401 when no refresh token exists", async () => {
     apiClient.defaults.adapter = async (config) =>
       unauthorized(config, {
-        error: "Authentication required",
-        details: "Valid Bearer token required",
+        detail: "Authentication required. Valid Bearer token required.",
       });
 
     const err = await apiClient.get("/api/profile/").then(
@@ -78,7 +76,7 @@ describe("apiClient 401 interceptor", () => {
     expect(err).toMatchObject({
       response: {
         status: 401,
-        data: { error: "Authentication required" },
+        data: { detail: "Authentication required. Valid Bearer token required." },
       },
     });
   });
@@ -96,19 +94,18 @@ describe("api.signIn through the interceptor", () => {
     localStorage.clear();
   });
 
-  it("surfaces Invalid credentials instead of Couldn't connect to FloBrain", async () => {
+  it("surfaces the backend detail instead of Couldn't connect to FloBrain", async () => {
     const { api } = await import("./api");
 
     apiClient.defaults.adapter = async (config) =>
       unauthorized(config, {
-        error: "Invalid credentials",
-        details: { non_field_errors: ["Invalid credentials"] },
+        detail: "Invalid email or password.",
       });
 
     const result = await api.signIn("env-probe@example.com", "WrongPassword123!");
 
     expect(result.status).toBe(401);
-    expect(result.error).toMatch(/Invalid credentials/);
+    expect(result.error).toBe("Invalid email or password.");
     expect(result.error).not.toBe("Couldn't connect to FloBrain");
   });
 });

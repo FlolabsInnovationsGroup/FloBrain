@@ -281,3 +281,90 @@ class TaskUpdateAttachment(models.Model):
 
     def __str__(self):
         return self.original_name
+
+
+def _task_submission_upload_to(instance, filename):
+    """Random storage name; the original name is kept in original_name."""
+    ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else "bin"
+    return f"task_submissions/{instance.submission.task_id}/{uuid.uuid4().hex}.{ext}"
+
+
+class TaskSubmission(models.Model):
+    """
+    One version of an assignee's deliverable for review (intern task
+    details page). The newest non-draft version drives the workflow:
+
+      none / draft only      -> in_progress
+      submitted              -> in_review
+      changes_requested      -> changes_requested
+      approved               -> approved
+    """
+
+    STATUS_DRAFT = "draft"
+    STATUS_SUBMITTED = "submitted"
+    STATUS_CHANGES_REQUESTED = "changes_requested"
+    STATUS_APPROVED = "approved"
+    STATUS_CHOICES = [
+        (STATUS_DRAFT, "Draft"),
+        (STATUS_SUBMITTED, "Submitted"),
+        (STATUS_CHANGES_REQUESTED, "Changes requested"),
+        (STATUS_APPROVED, "Approved"),
+    ]
+
+    task = models.ForeignKey(Task, on_delete=models.CASCADE, related_name="submissions")
+    submitted_by = models.ForeignKey(
+        "users.User", on_delete=models.CASCADE, related_name="task_submissions"
+    )
+    # 0 for a draft that was never submitted; versions count from 1.
+    version = models.PositiveIntegerField(default=0)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_DRAFT)
+    deliverable_url = models.URLField(max_length=2000, blank=True, default="")
+    deliverable_title = models.CharField(max_length=255, blank=True, default="")
+    deliverable_kind = models.CharField(max_length=100, blank=True, default="")
+    note = models.TextField(blank=True, default="")
+    submitted_at = models.DateTimeField(null=True, blank=True)
+    reviewed_by = models.ForeignKey(
+        "users.User", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    review_message = models.TextField(blank=True, default="")
+    requested_changes = models.JSONField(default=list, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "task_submissions"
+        ordering = ["-version", "-id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["task", "submitted_by"],
+                condition=models.Q(status="draft"),
+                name="one_draft_per_task_and_user",
+            ),
+        ]
+
+
+class TaskSubmissionFile(models.Model):
+    submission = models.ForeignKey(TaskSubmission, on_delete=models.CASCADE, related_name="files")
+    file = models.FileField(upload_to=_task_submission_upload_to, max_length=255)
+    original_name = models.CharField(max_length=255)
+    content_type = models.CharField(max_length=100)
+    size = models.PositiveIntegerField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "task_submission_files"
+        ordering = ["id"]
+
+
+class TaskIdea(models.Model):
+    """Brainwriting panel on the task detail page."""
+
+    task = models.ForeignKey(Task, on_delete=models.CASCADE, related_name="ideas")
+    author = models.ForeignKey("users.User", on_delete=models.CASCADE, related_name="task_ideas")
+    body = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "task_ideas"
+        ordering = ["created_at", "id"]

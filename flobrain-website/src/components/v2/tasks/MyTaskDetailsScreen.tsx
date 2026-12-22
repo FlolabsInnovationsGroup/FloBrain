@@ -1,21 +1,38 @@
 "use client";
 
-import { ArrowUpRight, Check, ChevronLeft } from "lucide-react";
+import { ArrowUpRight, Check, ChevronLeft, Download } from "lucide-react";
 import Link from "next/link";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 
+import { apiErrorMessage } from "@/lib/api/common";
+import {
+  TASK_FILE_ACCEPT,
+  TASK_MAX_FILES,
+  TASK_SUBMISSION_NOTE_MAX,
+  TASK_SUBMISSION_TITLE_MAX,
+  TASK_SUBMISSION_URL_MAX,
+  downloadSubmissionFile,
+  normalizeDeliverableUrl,
+  safeHref,
+  saveTaskSubmissionDraft,
+  submitTaskSubmission,
+  tasksKeys,
+  validateTaskFiles,
+  type SubmissionInput,
+  type SubmissionReviewApi,
+  type SubmissionStateApi,
+  type SubmissionVersionApi,
+} from "@/lib/api/tasks";
 import { formatAssigneeSummary } from "@/lib/taskDisplay";
-import type {
-  Task,
-  TaskReview,
-  TaskSubmission,
-  TaskSubmissionSnapshot,
-  TaskWorkflowStatus,
-} from "@/types/task";
+import type { Task, TaskWorkflowStatus } from "@/types/task";
 
 import { DesignScrollbar } from "./DesignScrollbar";
+import { TaskCollaborationPanels } from "./TaskCollaborationPanels";
+import { formatTaskMoment, useInvalidateTasks } from "./useTaskHelpers";
 
 import "./MyTaskDetails.css";
+import "./TaskViews.css";
 
 type WorkflowTone = "progress" | "review" | "changes" | "approved";
 
@@ -27,12 +44,6 @@ type WorkflowCopy = {
 };
 
 const STEP_LABELS = ["In progress", "In review", "Done"] as const;
-
-const CHECKLIST = [
-  "Product structure and navigation documented",
-  "Desktop and mobile layouts included",
-  "Handoff notes and interaction states included",
-] as const;
 
 function workflowCopy(status: TaskWorkflowStatus, reviewerName: string): WorkflowCopy {
   if (status === "in_review") {
@@ -68,27 +79,11 @@ function workflowCopy(status: TaskWorkflowStatus, reviewerName: string): Workflo
     label: "In progress",
     tone: "progress",
     bannerTitle: "Ready to share your work?",
-    bannerBody: `Submit your deliverables to the ${reviewerName}. The task stays open until approval.`,
+    bannerBody: `Submit your deliverables to ${reviewerName}. The task stays open until approval.`,
   };
 }
 
-function formatMoment(value?: string): string {
-  if (!value) return "—";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  const datePart = date.toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
-  const timePart = date.toLocaleTimeString("en-US", {
-    hour: "numeric",
-    minute: "2-digit",
-  });
-  return `${datePart} · ${timePart}`;
-}
-
-function formatSubmittedAt(value?: string): string {
+function formatSubmittedAt(value?: string | null): string {
   if (!value) return "—";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
@@ -102,28 +97,6 @@ function formatSubmittedAt(value?: string): string {
     minute: "2-digit",
   });
   return `${datePart} at ${timePart}`;
-}
-
-function normalizeUrl(value: string): string {
-  return /^https?:\/\//i.test(value) ? value : `https://${value}`;
-}
-
-/** Turn "Product structure & web experience · Figma" into a title and source label. */
-function parseDeliverable(value: string, fallback?: TaskSubmission) {
-  const [rawTitle, ...sourceParts] = value.split("·").map((part) => part.trim());
-  const source = sourceParts.join(" · ");
-  const title = rawTitle || value.trim() || fallback?.deliverableTitle || "Deliverable";
-  const kind = source
-    ? source.toLowerCase() === "figma"
-      ? "Figma design link"
-      : `${source} link`
-    : fallback?.deliverableKind;
-
-  return {
-    deliverableTitle: title,
-    deliverableKind: kind,
-    deliverableUrl: /^https?:\/\//i.test(value) ? value : fallback?.deliverableUrl,
-  };
 }
 
 function StepProgress({ status }: { status: TaskWorkflowStatus }) {
@@ -170,13 +143,18 @@ function Card({
   );
 }
 
-function DeliverableRow({ title, kind, url }: { title?: string; kind?: string; url?: string }) {
-  const meta = [kind, "Version 1"].filter(Boolean).join(" · ");
+function DeliverableRow({ version }: { version?: SubmissionVersionApi | null }) {
+  const meta = [version?.deliverable_kind, version ? `Version ${version.version}` : ""]
+    .filter(Boolean)
+    .join(" · ");
+  const href = safeHref(version?.deliverable_url);
 
   const content = (
     <>
       <span className="fb-mytask-deliverable-copy">
-        <span className="fb-mytask-deliverable-title">{title || "Deliverable"}</span>
+        <span className="fb-mytask-deliverable-title">
+          {version?.deliverable_title || "Deliverable"}
+        </span>
         {meta ? <span className="fb-mytask-deliverable-meta">{meta}</span> : null}
       </span>
       <span className="fb-mytask-deliverable-open">
@@ -186,43 +164,80 @@ function DeliverableRow({ title, kind, url }: { title?: string; kind?: string; u
     </>
   );
 
-  if (!url) {
+  if (!href) {
     return <div className="fb-mytask-deliverable">{content}</div>;
   }
 
   return (
-    <a className="fb-mytask-deliverable" href={normalizeUrl(url)} target="_blank" rel="noreferrer">
+    <a className="fb-mytask-deliverable" href={href} target="_blank" rel="noopener noreferrer">
       {content}
     </a>
   );
 }
 
+function SubmissionFiles({
+  taskId,
+  version,
+  onError,
+}: {
+  taskId: number;
+  version?: SubmissionVersionApi | null;
+  onError: (message: string) => void;
+}) {
+  if (!version || version.files.length === 0) return null;
+  return (
+    <ul className="fb-v2-collab-files">
+      {version.files.map((file) => (
+        <li key={file.id}>
+          <button
+            type="button"
+            className="fb-v2-collab-file"
+            onClick={() =>
+              downloadSubmissionFile(taskId, file).catch((err: unknown) =>
+                onError(apiErrorMessage(err, "The file could not be downloaded."))
+              )
+            }
+          >
+            <Download size={12} aria-hidden="true" />
+            {file.name} ({file.size})
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+type FormValues = { link: string; title: string; note: string };
+
 function SubmissionForm({
   formId,
   title,
-  link,
-  note,
-  onLinkChange,
-  onNoteChange,
+  values,
+  checklist,
+  error,
+  fileInputRef,
+  onChange,
+  onFilesChange,
   onSubmit,
 }: {
   formId: string;
   title: string;
-  link: string;
-  note: string;
-  onLinkChange: (value: string) => void;
-  onNoteChange: (value: string) => void;
+  values: FormValues;
+  checklist: readonly string[];
+  error: string;
+  fileInputRef: RefObject<HTMLInputElement | null>;
+  onChange: (values: FormValues) => void;
+  onFilesChange: (files: File[]) => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 }) {
   const linkId = `${formId}-link`;
+  const titleId = `${formId}-title`;
   const noteId = `${formId}-note`;
+  const filesId = `${formId}-files`;
 
   return (
-    <Card
-      title={title}
-      note="* Required fields are complete. Your lead will review these deliverables."
-    >
-      <form id={formId} className="fb-mytask-form" onSubmit={onSubmit}>
+    <Card title={title} note="* Required fields. Your lead will review these deliverables.">
+      <form id={formId} className="fb-mytask-form" onSubmit={onSubmit} noValidate>
         <div className="fb-mytask-field">
           <label className="fb-mytask-label" htmlFor={linkId}>
             Deliverable link
@@ -235,8 +250,11 @@ function SubmissionForm({
               id={linkId}
               className="fb-mytask-input"
               type="text"
-              value={link}
-              onChange={(event) => onLinkChange(event.target.value)}
+              inputMode="url"
+              placeholder="https://"
+              maxLength={TASK_SUBMISSION_URL_MAX}
+              value={values.link}
+              onChange={(event) => onChange({ ...values, link: event.target.value })}
               required
             />
             <ArrowUpRight
@@ -246,6 +264,21 @@ function SubmissionForm({
               aria-hidden="true"
             />
           </div>
+        </div>
+
+        <div className="fb-mytask-field">
+          <label className="fb-mytask-label" htmlFor={titleId}>
+            Deliverable name
+          </label>
+          <input
+            id={titleId}
+            className="fb-mytask-input"
+            type="text"
+            maxLength={TASK_SUBMISSION_TITLE_MAX}
+            placeholder="e.g. Onboarding flow · Figma"
+            value={values.title}
+            onChange={(event) => onChange({ ...values, title: event.target.value })}
+          />
         </div>
 
         <div className="fb-mytask-field">
@@ -259,43 +292,76 @@ function SubmissionForm({
             id={noteId}
             className="fb-mytask-textarea"
             rows={3}
-            value={note}
-            onChange={(event) => onNoteChange(event.target.value)}
+            maxLength={TASK_SUBMISSION_NOTE_MAX}
+            value={values.note}
+            onChange={(event) => onChange({ ...values, note: event.target.value })}
             required
           />
         </div>
 
-        <div className="fb-mytask-checklist">
-          <p className="fb-mytask-checklist-title">Before you submit</p>
-          <ul className="fb-mytask-checklist-items">
-            {CHECKLIST.map((item) => (
-              <li key={item} className="fb-mytask-checklist-item">
-                <Check size={16} strokeWidth={3} aria-hidden="true" />
-                <span>{item}</span>
-              </li>
-            ))}
-          </ul>
+        <div className="fb-mytask-field">
+          <label className="fb-mytask-label" htmlFor={filesId}>
+            Files (optional, up to {TASK_MAX_FILES}, 10 MB each)
+          </label>
+          <input
+            id={filesId}
+            ref={fileInputRef}
+            className="fb-mytask-input"
+            type="file"
+            multiple
+            accept={TASK_FILE_ACCEPT}
+            onChange={(event) => onFilesChange(Array.from(event.target.files ?? []))}
+          />
         </div>
+
+        {checklist.length > 0 ? (
+          <div className="fb-mytask-checklist">
+            <p className="fb-mytask-checklist-title">Before you submit</p>
+            <ul className="fb-mytask-checklist-items">
+              {checklist.map((item, index) => (
+                <li key={`${index}-${item}`} className="fb-mytask-checklist-item">
+                  <Check size={16} strokeWidth={3} aria-hidden="true" />
+                  <span>{item}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+
+        {error ? (
+          <p className="fb-v2-collab-error" role="alert">
+            {error}
+          </p>
+        ) : null}
       </form>
     </Card>
   );
 }
 
-function InReviewCard({ submission, reviewer }: { submission: TaskSubmission; reviewer: string }) {
+function InReviewCard({
+  taskId,
+  version,
+  reviewer,
+  canEdit,
+  onError,
+}: {
+  taskId: number;
+  version: SubmissionVersionApi;
+  reviewer: string;
+  canEdit: boolean;
+  onError: (message: string) => void;
+}) {
   return (
     <Card title="Your submission">
       <p className="fb-mytask-meta">
-        Version 1 · Submitted {formatSubmittedAt(submission.submittedAt)}
+        Version {version.version} · Submitted {formatSubmittedAt(version.submitted_at)}
       </p>
 
-      <DeliverableRow
-        title={submission.deliverableTitle}
-        kind={submission.deliverableKind}
-        url={submission.deliverableUrl}
-      />
+      <DeliverableRow version={version} />
+      <SubmissionFiles taskId={taskId} version={version} onError={onError} />
 
       <p className="fb-mytask-subheading">Submission summary</p>
-      <p className="fb-mytask-body-text">{submission.note}</p>
+      <p className="fb-mytask-body-text">{version.note}</p>
 
       <p className="fb-mytask-subheading">What happens next</p>
       <div className="fb-mytask-inset fb-mytask-next-box">
@@ -303,31 +369,39 @@ function InReviewCard({ submission, reviewer }: { submission: TaskSubmission; re
         <p className="fb-mytask-body-text">
           Your lead can approve the work or request specific changes.
         </p>
-        <p className="fb-mytask-body-text">
-          Need to correct something? Edit and resubmit before the review.
-        </p>
+        {canEdit ? (
+          <p className="fb-mytask-body-text">
+            Need to correct something? Edit and resubmit before the review.
+          </p>
+        ) : null}
       </div>
     </Card>
   );
 }
 
 function FeedbackCard({
+  taskId,
   review,
-  previous,
+  version,
+  onError,
 }: {
-  review: TaskReview;
-  previous?: TaskSubmissionSnapshot;
+  taskId: number;
+  review: SubmissionReviewApi | null;
+  version: SubmissionVersionApi;
+  onError: (message: string) => void;
 }) {
   return (
     <Card title="Feedback from your lead">
-      <p className="fb-mytask-meta">{formatMoment(review.reviewedAt)} · On submission version 1</p>
+      <p className="fb-mytask-meta">
+        {formatTaskMoment(review?.reviewed_at)} · On submission version {version.version}
+      </p>
 
       <div className="fb-mytask-feedback-box">
-        <p className="fb-mytask-feedback-lead">{review.message}</p>
-        {review.requestedChanges.length > 0 ? (
+        {review?.message ? <p className="fb-mytask-feedback-lead">{review.message}</p> : null}
+        {review && review.requested_changes.length > 0 ? (
           <ol className="fb-mytask-feedback-list">
-            {review.requestedChanges.map((item, index) => (
-              <li key={item} className="fb-mytask-feedback-item">
+            {review.requested_changes.map((item, index) => (
+              <li key={`${index}-${item}`} className="fb-mytask-feedback-item">
                 <span className="fb-mytask-feedback-number" aria-hidden="true">
                   {index + 1}.
                 </span>
@@ -339,41 +413,45 @@ function FeedbackCard({
       </div>
 
       <p className="fb-mytask-subheading">Your previous submission</p>
-      <DeliverableRow
-        title={previous?.deliverableTitle}
-        kind={previous?.deliverableKind}
-        url={previous?.deliverableUrl}
-      />
+      <DeliverableRow version={version} />
+      <SubmissionFiles taskId={taskId} version={version} onError={onError} />
 
       <p className="fb-mytask-subheading">Next step</p>
       <p className="fb-mytask-body-text">
-        Update the design, add a short note about what changed, and resubmit. Your previous
+        Update your work, add a short note about what changed, and resubmit. Your previous
         submission and feedback stay in the activity history.
       </p>
     </Card>
   );
 }
 
-function ApprovedCard({ submission, review }: { submission: TaskSubmission; review?: TaskReview }) {
+function ApprovedCard({
+  taskId,
+  version,
+  onError,
+}: {
+  taskId: number;
+  version: SubmissionVersionApi;
+  onError: (message: string) => void;
+}) {
   return (
     <Card title="Accepted deliverables">
       <p className="fb-mytask-meta">
-        Version 1 · Submitted {formatSubmittedAt(submission.submittedAt)}
+        Version {version.version} · Submitted {formatSubmittedAt(version.submitted_at)}
       </p>
 
-      <DeliverableRow
-        title={submission.deliverableTitle}
-        kind={submission.deliverableKind}
-        url={submission.deliverableUrl}
-      />
+      <DeliverableRow version={version} />
+      <SubmissionFiles taskId={taskId} version={version} onError={onError} />
 
       <p className="fb-mytask-subheading">Submission summary</p>
-      <p className="fb-mytask-body-text">{submission.note}</p>
+      <p className="fb-mytask-body-text">{version.note}</p>
 
       <p className="fb-mytask-subheading">Review outcome</p>
       <div className="fb-mytask-inset fb-mytask-outcome-box">
         <p className="fb-mytask-outcome-title">All acceptance criteria met</p>
-        <p className="fb-mytask-outcome-quote">&ldquo;{review?.message}&rdquo;</p>
+        {version.review?.message ? (
+          <p className="fb-mytask-outcome-quote">&ldquo;{version.review.message}&rdquo;</p>
+        ) : null}
         <p className="fb-mytask-outcome-note">No further action is needed.</p>
       </div>
     </Card>
@@ -382,11 +460,11 @@ function ApprovedCard({ submission, review }: { submission: TaskSubmission; revi
 
 function TaskSummaryCard({
   task,
-  submission,
+  reviewer,
   copy,
 }: {
   task: Task;
-  submission: TaskSubmission;
+  reviewer: string;
   copy: WorkflowCopy;
 }) {
   const rows = [
@@ -394,7 +472,7 @@ function TaskSummaryCard({
     { label: "Assignees", value: formatAssigneeSummary(task.assignedTo) },
     { label: "Team", value: task.team.name },
     { label: "Project", value: task.project.name },
-    { label: "Reviewer", value: submission.reviewer.name },
+    { label: "Reviewer", value: reviewer },
   ];
 
   return (
@@ -414,125 +492,199 @@ function TaskSummaryCard({
   );
 }
 
-function ActivityCard({ task, submission }: { task: Task; submission: TaskSubmission }) {
-  let title = "";
-  let meta = "";
-  let footnote = "";
-
-  if (submission.workflowStatus === "in_progress") {
-    title = "You are preparing a submission";
-    footnote = "Only submitted work is visible to your lead.";
-  } else if (submission.workflowStatus === "in_review") {
-    title = `Submitted by ${task.createdBy.name}`;
-    meta = formatMoment(submission.submittedAt);
-    footnote = "Only submitted work is visible to your lead.";
-  } else if (submission.workflowStatus === "changes_requested") {
-    title = "Changes requested by your lead";
-    meta = formatMoment(submission.review?.reviewedAt);
-    footnote = "Submission history is kept when you resubmit.";
-  } else {
-    title = `Approved by ${submission.review?.reviewer.name ?? submission.reviewer.name}`;
-    meta = formatMoment(submission.review?.reviewedAt);
-    footnote = "Final submission · Version 1";
+/** Newest first: one entry per submission, plus the review on it. */
+function activityEntries(history: readonly SubmissionVersionApi[]) {
+  const entries: { key: string; title: string; meta: string }[] = [];
+  for (const version of history) {
+    if (version.review) {
+      entries.push({
+        key: `review-${version.id}`,
+        title: `${version.review.decision === "approved" ? "Approved" : "Changes requested"} by ${
+          version.review.reviewer?.name ?? "reviewer"
+        }`,
+        meta: formatTaskMoment(version.review.reviewed_at),
+      });
+    }
+    entries.push({
+      key: `submit-${version.id}`,
+      title: `Version ${version.version} submitted by ${version.submitted_by.name}`,
+      meta: formatTaskMoment(version.submitted_at),
+    });
   }
+  return entries.slice(0, 6);
+}
 
+function ActivityCard({ submission }: { submission: SubmissionStateApi }) {
+  const entries = activityEntries(submission.history);
   return (
     <section className="fb-mytask-card fb-mytask-side-card" aria-labelledby="fb-mytask-activity">
       <h3 id="fb-mytask-activity" className="fb-mytask-side-title">
         Activity
       </h3>
-      <div className="fb-mytask-activity">
-        <p className="fb-mytask-activity-title">{title}</p>
-        {submission.workflowStatus === "in_progress" ? (
-          <p className="fb-mytask-activity-meta">Your work has not been sent yet.</p>
-        ) : meta ? (
-          <p className="fb-mytask-activity-meta">{meta}</p>
-        ) : null}
-        <p className="fb-mytask-activity-note">{footnote}</p>
-      </div>
+      {entries.length === 0 ? (
+        <div className="fb-mytask-activity">
+          <p className="fb-mytask-activity-title">No submissions yet</p>
+          <p className="fb-mytask-activity-meta">
+            {submission.draft ? "A draft is saved." : "Your work has not been sent yet."}
+          </p>
+          <p className="fb-mytask-activity-note">Only submitted work is visible to your lead.</p>
+        </div>
+      ) : (
+        entries.map((entry) => (
+          <div key={entry.key} className="fb-mytask-activity">
+            <p className="fb-mytask-activity-title">{entry.title}</p>
+            <p className="fb-mytask-activity-meta">{entry.meta}</p>
+          </div>
+        ))
+      )}
     </section>
   );
 }
 
-function footerNote(submission: TaskSubmission): string {
-  if (submission.workflowStatus === "in_progress") {
-    return "Ready to submit · 3 of 3 checks complete";
+function footerNote(submission: SubmissionStateApi): string {
+  const status = submission.workflow_status;
+  if (status === "in_progress") {
+    return submission.can_submit ? "Add a link and a summary to submit" : "Waiting for the assignee";
   }
-  if (submission.workflowStatus === "in_review") {
-    return "Submitted successfully · Your lead has been notified";
-  }
-  if (submission.workflowStatus === "changes_requested") {
+  if (status === "in_review") return "Submitted · Your lead has been notified";
+  if (status === "changes_requested") {
     return "Task stays open until your lead approves the updated work.";
   }
-  return `Completed ${formatMoment(submission.review?.reviewedAt)}`;
+  return `Completed ${formatTaskMoment(submission.current?.review?.reviewed_at)}`;
 }
 
-export function MyTaskDetailsScreen({ task }: { task: Task }) {
-  const [submission, setSubmission] = useState<TaskSubmission>(() =>
-    task.submission
-      ? task.submission
-      : {
-          workflowStatus: "in_progress",
-          reviewer: { id: `${task.team.id}-lead`, name: `${task.team.name} lead` },
-          files: [],
-        }
-  );
-  const [link, setLink] = useState(submission.deliverableTitle ?? submission.deliverableUrl ?? "");
-  const [note, setNote] = useState(submission.note ?? "");
+function initialValues(submission: SubmissionStateApi): FormValues {
+  const source = submission.draft ?? submission.current;
+  return {
+    link: source?.deliverable_url ?? "",
+    title: source?.deliverable_title ?? "",
+    note: source?.note ?? "",
+  };
+}
+
+type MyTaskDetailsScreenProps = {
+  task: Task;
+  taskId: number;
+  submission: SubmissionStateApi;
+  currentUserId?: string;
+  /** Viewer leads the task's team (may remove others' updates, resources, ideas). */
+  isTeamLead?: boolean;
+};
+
+export function MyTaskDetailsScreen({
+  task,
+  taskId,
+  submission,
+  currentUserId,
+  isTeamLead,
+}: MyTaskDetailsScreenProps) {
+  const queryClient = useQueryClient();
+  const invalidateTasks = useInvalidateTasks();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [values, setValues] = useState<FormValues>(() => initialValues(submission));
+  const [files, setFiles] = useState<File[]>([]);
   const [editing, setEditing] = useState(false);
   const [draftSaved, setDraftSaved] = useState(false);
+  const [error, setError] = useState("");
 
-  const status = submission.workflowStatus;
-  const copy = workflowCopy(status, submission.reviewer.name);
+  const status = submission.workflow_status;
+  const reviewerName = submission.reviewer?.name ?? `${task.team.name} lead`;
+  const copy = workflowCopy(status, reviewerName);
   const formId = "fb-mytask-submission-form";
+  const current = submission.current;
+  const canEditPending =
+    submission.can_submit && Boolean(current) && current?.submitted_by.id === currentUserId;
+
+  function resetFiles() {
+    setFiles([]);
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  }
+
+  const submit = useMutation({
+    mutationFn: (input: SubmissionInput) => submitTaskSubmission(taskId, input),
+    onSuccess: (state) => {
+      queryClient.setQueryData(tasksKeys.submission(taskId), state);
+      setEditing(false);
+      setDraftSaved(false);
+      setError("");
+      resetFiles();
+      invalidateTasks();
+    },
+    onError: (err) => setError(apiErrorMessage(err, "Your work could not be submitted.")),
+  });
+
+  const saveDraft = useMutation({
+    mutationFn: (input: Partial<SubmissionInput>) => saveTaskSubmissionDraft(taskId, input),
+    onSuccess: () => {
+      setDraftSaved(true);
+      setError("");
+      resetFiles();
+      void queryClient.invalidateQueries({ queryKey: tasksKeys.submission(taskId) });
+    },
+    onError: (err) => setError(apiErrorMessage(err, "The draft could not be saved.")),
+  });
+
+  /** Validates the form; returns the payload or null after showing an error. */
+  function collect(requireAll: boolean): SubmissionInput | null {
+    const link = values.link.trim();
+    const url = normalizeDeliverableUrl(link);
+    const note = values.note.trim();
+    const title = values.title.trim();
+    if ((requireAll || link) && !url) {
+      setError("Enter a valid http(s) link to your deliverable.");
+      return null;
+    }
+    if (url.length > TASK_SUBMISSION_URL_MAX) {
+      setError(`The link can be at most ${TASK_SUBMISSION_URL_MAX} characters.`);
+      return null;
+    }
+    if (requireAll && !note) {
+      setError("Add a short summary of your work.");
+      return null;
+    }
+    if (note.length > TASK_SUBMISSION_NOTE_MAX) {
+      setError(`The summary can be at most ${TASK_SUBMISSION_NOTE_MAX} characters.`);
+      return null;
+    }
+    if (title.length > TASK_SUBMISSION_TITLE_MAX) {
+      setError(`The deliverable name can be at most ${TASK_SUBMISSION_TITLE_MAX} characters.`);
+      return null;
+    }
+    const fileError = validateTaskFiles(files);
+    if (fileError) {
+      setError(fileError);
+      return null;
+    }
+    setError("");
+    return { deliverable_url: url, note, deliverable_title: title, files };
+  }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const deliverable = parseDeliverable(link, submission);
-    const previousSnapshot: TaskSubmissionSnapshot | undefined =
-      status === "changes_requested"
-        ? {
-            submittedAt: submission.submittedAt ?? new Date().toISOString(),
-            deliverableTitle: submission.deliverableTitle,
-            deliverableKind: submission.deliverableKind,
-            deliverableUrl: submission.deliverableUrl ?? "",
-            note: submission.note ?? "",
-            files: submission.files,
-          }
-        : submission.previous;
+    const input = collect(true);
+    if (input) submit.mutate(input);
+  }
 
-    setSubmission((current) => ({
-      ...current,
-      workflowStatus: "in_review",
-      submittedAt: new Date().toISOString(),
-      deliverableTitle: deliverable.deliverableTitle,
-      deliverableKind: deliverable.deliverableKind,
-      deliverableUrl: deliverable.deliverableUrl,
-      note: note.trim(),
-      review: undefined,
-      previous: previousSnapshot,
-    }));
-    setEditing(false);
-    setDraftSaved(false);
+  function handleSaveDraft() {
+    const input = collect(false);
+    if (input) saveDraft.mutate(input);
   }
 
   function startEditing() {
-    const source = submission.previous ?? submission;
-    setLink(source.deliverableTitle ?? source.deliverableUrl ?? "");
-    setNote(source.note ?? "");
+    setValues(initialValues(submission));
+    resetFiles();
+    setError("");
     setEditing(true);
   }
 
-  function cancelEditing() {
-    setEditing(false);
-  }
-
+  const busy = submit.isPending || saveDraft.isPending;
   let mainContent: ReactNode;
   let actions: ReactNode;
 
   const showForm =
-    status === "in_progress" ||
-    (editing && (status === "in_review" || status === "changes_requested"));
+    submission.can_submit &&
+    (status === "in_progress" ||
+      (editing && (status === "in_review" || status === "changes_requested")));
 
   if (showForm) {
     const formTitle =
@@ -546,85 +698,100 @@ export function MyTaskDetailsScreen({ task }: { task: Task }) {
       <SubmissionForm
         formId={formId}
         title={formTitle}
-        link={link}
-        note={note}
-        onLinkChange={setLink}
-        onNoteChange={setNote}
+        values={values}
+        checklist={task.sections.acceptanceCriteria}
+        error={error}
+        fileInputRef={fileInputRef}
+        onChange={setValues}
+        onFilesChange={setFiles}
         onSubmit={handleSubmit}
       />
     );
 
-    if (status === "in_progress") {
-      actions = (
-        <>
-          <button
-            type="button"
-            className="fb-mytask-btn fb-mytask-btn-secondary"
-            onClick={() => setDraftSaved(true)}
-          >
-            Save draft
-          </button>
-          <button type="submit" form={formId} className="fb-mytask-btn fb-mytask-btn-primary">
-            Submit for review
-          </button>
-        </>
-      );
-    } else if (status === "changes_requested") {
-      actions = (
-        <>
-          <button
-            type="button"
-            className="fb-mytask-btn fb-mytask-btn-secondary"
-            onClick={cancelEditing}
-          >
-            Cancel
-          </button>
-          <button type="submit" form={formId} className="fb-mytask-btn fb-mytask-btn-primary">
-            Resubmit for review
-          </button>
-        </>
-      );
-    } else {
-      actions = (
-        <>
-          <button
-            type="button"
-            className="fb-mytask-btn fb-mytask-btn-secondary"
-            onClick={cancelEditing}
-          >
-            Cancel
-          </button>
-          <button type="submit" form={formId} className="fb-mytask-btn fb-mytask-btn-primary">
-            Submit for review
-          </button>
-        </>
-      );
-    }
-  } else if (status === "in_review") {
-    mainContent = <InReviewCard submission={submission} reviewer={submission.reviewer.name} />;
     actions = (
       <>
+        {status === "in_progress" ? (
+          <button
+            type="button"
+            className="fb-mytask-btn fb-mytask-btn-secondary"
+            disabled={busy}
+            onClick={handleSaveDraft}
+          >
+            {saveDraft.isPending ? "Saving…" : "Save draft"}
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="fb-mytask-btn fb-mytask-btn-secondary"
+            onClick={() => setEditing(false)}
+          >
+            Cancel
+          </button>
+        )}
         <button
-          type="button"
-          className="fb-mytask-btn fb-mytask-btn-secondary"
-          onClick={startEditing}
+          type="submit"
+          form={formId}
+          className="fb-mytask-btn fb-mytask-btn-primary"
+          disabled={busy}
         >
-          Edit submission
+          {submit.isPending
+            ? "Submitting…"
+            : status === "changes_requested"
+              ? "Resubmit for review"
+              : "Submit for review"}
         </button>
+      </>
+    );
+  } else if (status === "in_review" && current) {
+    mainContent = (
+      <InReviewCard
+        taskId={taskId}
+        version={current}
+        reviewer={reviewerName}
+        canEdit={canEditPending}
+        onError={setError}
+      />
+    );
+    actions = (
+      <>
+        {canEditPending ? (
+          <button
+            type="button"
+            className="fb-mytask-btn fb-mytask-btn-secondary"
+            onClick={startEditing}
+          >
+            Edit submission
+          </button>
+        ) : null}
         <Link href="/tasks" className="fb-mytask-btn fb-mytask-btn-primary">
           Back to My Tasks
         </Link>
       </>
     );
-  } else if (status === "changes_requested") {
-    mainContent = <FeedbackCard review={submission.review!} previous={submission.previous} />;
-    actions = (
+  } else if (status === "changes_requested" && current) {
+    mainContent = (
+      <FeedbackCard taskId={taskId} review={current.review} version={current} onError={setError} />
+    );
+    actions = submission.can_submit ? (
       <button type="button" className="fb-mytask-btn fb-mytask-btn-primary" onClick={startEditing}>
         Edit &amp; resubmit
       </button>
+    ) : null;
+  } else if (status === "approved" && current) {
+    mainContent = <ApprovedCard taskId={taskId} version={current} onError={setError} />;
+    actions = (
+      <Link href="/tasks" className="fb-mytask-btn fb-mytask-btn-primary">
+        Back to My Tasks
+      </Link>
     );
   } else {
-    mainContent = <ApprovedCard submission={submission} review={submission.review} />;
+    mainContent = (
+      <Card title="No submission yet">
+        <p className="fb-mytask-body-text">
+          Only people assigned to this task can submit work for review.
+        </p>
+      </Card>
+    );
     actions = (
       <Link href="/tasks" className="fb-mytask-btn fb-mytask-btn-primary">
         Back to My Tasks
@@ -632,8 +799,8 @@ export function MyTaskDetailsScreen({ task }: { task: Task }) {
     );
   }
 
-  const noteText = footerNote(submission);
-  const showDraftSaved = draftSaved && status === "in_progress" && !editing;
+  const showDraftSaved = draftSaved && status === "in_progress";
+  const isTaskCreator = Boolean(currentUserId) && task.createdBy.id === currentUserId;
 
   return (
     <div className="fb-mytask-detail">
@@ -673,21 +840,36 @@ export function MyTaskDetailsScreen({ task }: { task: Task }) {
             <p className="fb-mytask-banner-body">{copy.bannerBody}</p>
           </section>
 
+          {!showForm && error ? (
+            <p className="fb-v2-collab-error" role="alert">
+              {error}
+            </p>
+          ) : null}
+
           <div className="fb-mytask-grid">
             <div className="fb-mytask-main">{mainContent}</div>
             <aside className="fb-mytask-side" aria-label="Task details sidebar">
-              <TaskSummaryCard task={task} submission={submission} copy={copy} />
-              <ActivityCard task={task} submission={submission} />
+              <TaskSummaryCard task={task} reviewer={reviewerName} copy={copy} />
+              <ActivityCard submission={submission} />
             </aside>
           </div>
 
           <footer className="fb-mytask-footer">
             <p className="fb-mytask-footer-note">
-              {noteText}
+              {footerNote(submission)}
               {showDraftSaved ? " · Draft saved" : ""}
             </p>
             <div className="fb-mytask-footer-actions">{actions}</div>
           </footer>
+
+          <div className="fb-mytask-collab">
+            <TaskCollaborationPanels
+              taskId={taskId}
+              currentUserId={currentUserId}
+              isTaskCreator={isTaskCreator}
+              isTeamLead={isTeamLead}
+            />
+          </div>
         </div>
       </DesignScrollbar>
     </div>

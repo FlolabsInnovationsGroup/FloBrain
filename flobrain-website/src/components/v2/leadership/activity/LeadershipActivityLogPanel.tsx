@@ -1,13 +1,25 @@
 "use client";
 
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight, ChevronDown } from "lucide-react";
 import { useMemo, useState } from "react";
-import { ACTIVITY_LOGS, type ActivityLog } from "./activityMockData";
+import { ErrorBlock } from "@/components/v2/leadership/dashboard/QueryStates";
+import {
+  ACTIVITY_TYPE_LABELS,
+  fetchActivity,
+  fetchInternRows,
+  leadershipKeys,
+  type ActivityLogApi,
+  type ActivityQuery,
+  type ActivityTypeApi,
+} from "@/lib/api/leadership";
+import { fetchProjects, fetchTeams, v2Keys } from "@/lib/v2-api";
 
 const PAGE_SIZE = 7;
 
 type FilterKey = "user" | "activityType" | "project" | "team";
-type Filters = Record<FilterKey, string>;
+type Filters = Record<FilterKey, string> & { from: string; to: string };
+type Option = { value: string; label: string };
 
 const FILTERS: readonly { key: FilterKey; allLabel: string; ariaLabel: string }[] = [
   { key: "user", allLabel: "All Interns", ariaLabel: "Filter by intern" },
@@ -16,7 +28,15 @@ const FILTERS: readonly { key: FilterKey; allLabel: string; ariaLabel: string }[
   { key: "team", allLabel: "All Teams", ariaLabel: "Filter by team" },
 ];
 
-const EMPTY_FILTERS: Filters = { user: "", activityType: "", project: "", team: "" };
+const EMPTY_FILTERS: Filters = { user: "", activityType: "", project: "", team: "", from: "", to: "" };
+
+const TYPE_OPTIONS: Option[] = Object.entries(ACTIVITY_TYPE_LABELS).map(([value, label]) => ({
+  value,
+  label,
+}));
+
+const DATE_INPUT_CLASS =
+  "rounded-[0.25rem] border-0 bg-transparent p-1 text-xs text-[var(--fb-v2-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--fb-v2-focus-ring)]";
 
 const dateFormatter = new Intl.DateTimeFormat("en-US", {
   month: "short",
@@ -29,8 +49,26 @@ function formatDate(isoDate: string) {
   return dateFormatter.format(new Date(`${isoDate}T00:00:00Z`));
 }
 
-function uniqueValues(logs: readonly ActivityLog[], key: FilterKey) {
-  return [...new Set(logs.map((log) => log[key]))].sort((a, b) => a.localeCompare(b));
+function sortOptions(options: Option[]): Option[] {
+  return options.sort((a, b) => a.label.localeCompare(b.label));
+}
+
+function toQuery(filters: Filters, page: number): ActivityQuery {
+  return {
+    from: filters.from || undefined,
+    to: filters.to || undefined,
+    user_id: filters.user || undefined,
+    type: (filters.activityType || undefined) as ActivityTypeApi | undefined,
+    project_id: filters.project ? Number(filters.project) : undefined,
+    team_id: filters.team ? Number(filters.team) : undefined,
+    page,
+    page_size: PAGE_SIZE,
+  };
+}
+
+function timeLogged(log: ActivityLogApi): string {
+  if (!log.start_clock) return "—";
+  return log.end_clock ? `${log.start_clock} - ${log.end_clock}` : log.start_clock;
 }
 
 /** Page numbers with "…" gaps, e.g. 1 2 3 4 … 8. */
@@ -66,51 +104,45 @@ function ActivityMetric({
   );
 }
 
-type LeadershipActivityLogPanelProps = {
-  logs?: readonly ActivityLog[];
-};
-
-export default function LeadershipActivityLogPanel({
-  logs = ACTIVITY_LOGS,
-}: LeadershipActivityLogPanelProps) {
+/** /leadership/activity: GET /api/activity/ with server-side filters and paging. */
+export default function LeadershipActivityLogPanel() {
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
   const [page, setPage] = useState(1);
 
-  const options = useMemo(
-    () =>
-      Object.fromEntries(FILTERS.map(({ key }) => [key, uniqueValues(logs, key)])) as Record<
-        FilterKey,
-        string[]
-      >,
-    [logs],
-  );
+  const query = toQuery(filters, page);
+  const activity = useQuery({
+    queryKey: leadershipKeys.activity(query),
+    queryFn: () => fetchActivity(query),
+    placeholderData: keepPreviousData,
+  });
+  const interns = useQuery({ queryKey: leadershipKeys.interns, queryFn: fetchInternRows });
+  const teams = useQuery({ queryKey: v2Keys.teams, queryFn: fetchTeams });
+  const projects = useQuery({ queryKey: v2Keys.projects, queryFn: fetchProjects });
 
-  const metrics = useMemo(() => {
-    const latestDate = logs.reduce((latest, log) => (log.date > latest ? log.date : latest), "");
-    const today = logs.filter((log) => log.date === latestDate);
+  const options = useMemo<Record<FilterKey, Option[]>>(() => {
+    const people = new Map<string, string>();
+    for (const row of interns.data ?? []) people.set(row.id, row.name);
     return {
-      total: logs.length,
-      today: String(today.length).padStart(2, "0"),
-      activeUsers: new Set(today.map((log) => log.user)).size,
-    };
-  }, [logs]);
-
-  const filtered = useMemo(
-    () =>
-      logs.filter((log) =>
-        FILTERS.every(({ key }) => !filters[key] || log[key] === filters[key]),
+      user: sortOptions([...people].map(([value, label]) => ({ value, label }))),
+      activityType: TYPE_OPTIONS,
+      project: sortOptions(
+        (projects.data ?? []).map((p) => ({ value: String(p.id), label: p.name }))
       ),
-    [logs, filters],
-  );
+      team: sortOptions((teams.data ?? []).map((t) => ({ value: String(t.id), label: t.name }))),
+    };
+  }, [interns.data, teams.data, projects.data]);
 
-  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const data = activity.data;
+  const pageRows = data?.results ?? [];
+  const total = data?.pagination.count ?? 0;
+  const pageCount = Math.max(1, data?.pagination.total_pages ?? 1);
   const currentPage = Math.min(page, pageCount);
   const firstIndex = (currentPage - 1) * PAGE_SIZE;
-  const pageRows = filtered.slice(firstIndex, firstIndex + PAGE_SIZE);
   // Short pages keep the table the same height as a full page.
   const fillerRows = PAGE_SIZE - Math.max(pageRows.length, 1);
+  const filtered = Object.values(filters).some(Boolean);
 
-  function updateFilter(key: FilterKey, value: string) {
+  function updateFilter(key: keyof Filters, value: string) {
     setFilters((prev) => ({ ...prev, [key]: value }));
     setPage(1);
   }
@@ -118,9 +150,21 @@ export default function LeadershipActivityLogPanel({
   return (
     <div className="fb-v2-dashboard fb-v2-activity">
       <div className="fb-v2-activity-metrics">
-        <ActivityMetric label="Total Activities" value={metrics.total} description="All time activities" />
-        <ActivityMetric label="Today's Activities" value={metrics.today} description="Activities today" />
-        <ActivityMetric label="Users Active" value={metrics.activeUsers} description="Active users today" />
+        <ActivityMetric
+          label="Total Activities"
+          value={data ? data.summary.total : "—"}
+          description={filtered ? "Matching these filters" : "All time activities"}
+        />
+        <ActivityMetric
+          label="Today's Activities"
+          value={data ? String(data.summary.today).padStart(2, "0") : "—"}
+          description="Activities today"
+        />
+        <ActivityMetric
+          label="Users Active"
+          value={data ? data.summary.active_users : "—"}
+          description="Active users today"
+        />
       </div>
 
       <section className="fb-v2-activity-log" aria-label="Activity log">
@@ -134,16 +178,49 @@ export default function LeadershipActivityLogPanel({
                 onChange={(event) => updateFilter(key, event.target.value)}
               >
                 <option value="">{allLabel}</option>
-                {options[key].map((value) => (
-                  <option key={value} value={value}>
-                    {value}
+                {options[key].map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
                   </option>
                 ))}
               </select>
               <ChevronDown size={14} aria-hidden="true" />
             </label>
           ))}
+          <label className="fb-v2-activity-filter gap-1 text-xs">
+            <span className="text-[var(--fb-v2-text-muted)]">From</span>
+            <input
+              type="date"
+              aria-label="From date"
+              className={DATE_INPUT_CLASS}
+              value={filters.from}
+              max={filters.to || undefined}
+              onChange={(event) => updateFilter("from", event.target.value)}
+            />
+          </label>
+          <label className="fb-v2-activity-filter gap-1 text-xs">
+            <span className="text-[var(--fb-v2-text-muted)]">To</span>
+            <input
+              type="date"
+              aria-label="To date"
+              className={DATE_INPUT_CLASS}
+              value={filters.to}
+              min={filters.from || undefined}
+              onChange={(event) => updateFilter("to", event.target.value)}
+            />
+          </label>
         </div>
+
+        {activity.isError && (
+          <ErrorBlock
+            error={activity.error}
+            onRetry={() => void activity.refetch()}
+            noPermission={{
+              title: "No access to activity",
+              description: "You can see your own activity and the activity of teams you lead.",
+            }}
+          />
+        )}
 
         <div className="fb-v2-activity-table-wrap">
           <table className="fb-v2-activity-table">
@@ -162,21 +239,25 @@ export default function LeadershipActivityLogPanel({
               {pageRows.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="fb-v2-activity-empty">
-                    No activities match these filters.
+                    {activity.isPending
+                      ? "Loading activities…"
+                      : filtered
+                        ? "No activities match these filters."
+                        : "No activity yet."}
                   </td>
                 </tr>
               ) : (
                 pageRows.map((log) => (
                   <tr key={log.id}>
                     <td>{formatDate(log.date)}</td>
-                    <td className="fb-v2-activity-user">{log.user}</td>
-                    <td>({log.role})</td>
-                    <td>&quot;{log.project}&quot;</td>
-                    <td className="fb-v2-activity-details">{log.details}</td>
-                    <td>
-                      {log.startTime} - {log.endTime}
+                    <td className="fb-v2-activity-user">{log.user.name || "—"}</td>
+                    <td>{log.role ? `(${log.role})` : "—"}</td>
+                    <td>{log.project ? `"${log.project.name}"` : "—"}</td>
+                    <td className="fb-v2-activity-details">
+                      {log.details || log.activity_label}
                     </td>
-                    <td>{log.minutes} Mins</td>
+                    <td>{timeLogged(log)}</td>
+                    <td>{log.minutes !== null ? `${log.minutes} Mins` : "—"}</td>
                   </tr>
                 ))
               )}
@@ -193,9 +274,9 @@ export default function LeadershipActivityLogPanel({
 
         <nav className="fb-v2-activity-pagination" aria-label="Activity pages">
           <p>
-            {filtered.length === 0
+            {pageRows.length === 0
               ? "Showing 0 activities"
-              : `Showing ${firstIndex + 1} to ${firstIndex + pageRows.length} of ${filtered.length} activities`}
+              : `Showing ${firstIndex + 1} to ${firstIndex + pageRows.length} of ${total} activities`}
           </p>
           <div className="fb-v2-activity-pages">
             <button

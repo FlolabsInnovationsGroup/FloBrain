@@ -5,9 +5,8 @@ import { ChevronDown } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import type { Task, TaskStatus } from "@/types/task";
-import { CREATABLE_TASK_STATUSES } from "@/lib/tasks";
+import { TASK_STATUS_LABELS } from "@/lib/tasks";
 import { formatAssigneeList, formatTaskListDate, taskListStatusLabel } from "@/lib/taskDisplay";
-import { getMockTasks } from "./mockTasks";
 import { DesignScrollbar } from "./DesignScrollbar";
 
 import "./TaskViews.css";
@@ -15,19 +14,26 @@ import "./TaskViews.css";
 type StatusFilter = "all" | TaskStatus;
 
 type ViewTasksScreenProps = {
-  /** When omitted, the prototype mock list is used. */
   tasks?: readonly Task[];
   /** Shown in the table's accessible caption. */
   projectLabel?: string;
+  /** When set, the status chip becomes a select that changes the task's status. */
+  onStatusChange?: (task: Task, status: WritableStatus) => void;
 };
+
+type WritableStatus = Exclude<TaskStatus, "overdue">;
+
+const ALL_STATUSES = Object.keys(TASK_STATUS_LABELS) as TaskStatus[];
+const WRITABLE_STATUSES: readonly WritableStatus[] = ["pending", "active", "inactive", "completed"];
 
 /**
  * View Tasks content from Lead Controls Figma (node 45:16 area).
  * Does not render shared Leadership nav or Create Team/Project/Task buttons.
  */
 export function ViewTasksScreen({
-  tasks = getMockTasks(),
-  projectLabel = "FLOHEALTH",
+  tasks = [],
+  projectLabel = "ALL BOARDS",
+  onStatusChange,
 }: ViewTasksScreenProps) {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
 
@@ -55,7 +61,7 @@ export function ViewTasksScreen({
               onChange={(event) => setStatusFilter(event.target.value as StatusFilter)}
             >
               <option value="all">All</option>
-              {CREATABLE_TASK_STATUSES.map((status) => (
+              {ALL_STATUSES.map((status) => (
                 <option key={status} value={status}>
                   {taskListStatusLabel(status)}
                 </option>
@@ -90,7 +96,7 @@ export function ViewTasksScreen({
               {visible.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="fb-v2-tasks-empty">
-                    No tasks match this filter.
+                    {tasks.length === 0 ? "No tasks yet." : "No tasks match this filter."}
                   </td>
                 </tr>
               ) : (
@@ -105,7 +111,29 @@ export function ViewTasksScreen({
                     <td data-label="Assigned to:">{formatAssigneeList(task.assignedTo)}</td>
                     <td data-label="STATUS">
                       <span className="fb-v2-tasks-status" data-tone={task.status}>
-                        <span>{taskListStatusLabel(task.status)}</span>
+                        {onStatusChange ? (
+                          <select
+                            className="fb-v2-tasks-status-select"
+                            aria-label={`Status of ${task.title}`}
+                            value={task.status}
+                            onChange={(event) =>
+                              onStatusChange(task, event.target.value as WritableStatus)
+                            }
+                          >
+                            {task.status === "overdue" ? (
+                              <option value="overdue" disabled>
+                                {taskListStatusLabel("overdue")}
+                              </option>
+                            ) : null}
+                            {WRITABLE_STATUSES.map((status) => (
+                              <option key={status} value={status}>
+                                {taskListStatusLabel(status)}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <span>{taskListStatusLabel(task.status)}</span>
+                        )}
                         <ChevronDown size={9} strokeWidth={2.5} aria-hidden="true" />
                       </span>
                     </td>

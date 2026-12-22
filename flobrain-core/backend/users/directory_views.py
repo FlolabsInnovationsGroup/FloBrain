@@ -10,8 +10,10 @@ Interns: admins see all interns; others see interns of teams they belong to.
 """
 import uuid
 from collections import defaultdict
+from datetime import timedelta
 
 from django.db.models import Q, Sum
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -98,12 +100,19 @@ def _directory_rows(users):
         teams[m.user_id].append({"id": m.team_id, "name": m.team.name, "role": m.role})
     profiles = {p.user_id: p for p in UserProfile.objects.filter(user_id__in=ids)}
     notion_roles = _notion_roles(ids)
+    from chat.presence import online_ids
+    from chat.serializers import handle, initials
+
+    online = online_ids(ids)
     rows = []
     for u in users:
         profile = profiles.get(u.id)
         rows.append({
             "id": str(u.id),
             "name": _display_name(u),
+            "handle": handle(u),
+            "initials": initials(_display_name(u)),
+            "online": u.id in online,
             "email": u.email,
             "designation": profile.designation if profile else "",
             "specialization": profile.specialization if profile else "",
@@ -150,31 +159,45 @@ class InternListView(APIView):
             memberships = memberships.filter(team_id__in=my_teams)
         memberships = list(memberships.order_by("team__name", "user__username", "user__email"))
 
-        user_ids = {m.user_id for m in memberships}
-        context = _intern_context(user_ids, {m.team_id for m in memberships})
+        return Response(build_intern_rows(memberships))
 
-        data = []
-        for m in memberships:
-            u = m.user
-            profile = context["profiles"].get(u.id)
-            project = context["task_project"].get(u.id) or context["team_project"].get(m.team_id)
-            notion_member = context["notion_members"].get(u.id)
-            data.append({
-                "id": str(u.id),
-                "name": _display_name(u),
-                "designation": (profile.designation if profile and profile.designation
-                                else context["roles"].get(u.id, "Intern")),
-                "team": m.team.name,
-                "team_id": m.team_id,
-                "project": project.name if project else "",
-                "project_id": project.id if project else None,
-                "hours": context["hours"].get(u.id, 0.0),
-                "specialization": profile.specialization if profile else "",
-                "open_tasks": context["open_tasks"].get(u.id, 0)
-                + context["notion_open_tasks"].get(u.id, 0),
-                "notion_hours_total": _notion_hours(notion_member),
-            })
-        return Response(data)
+
+def build_intern_rows(memberships):
+    """One row per intern team membership (see InternListView)."""
+    from django.conf import settings
+
+    weekly_target = getattr(settings, "INTERN_WEEKLY_TARGET_HOURS", 40)
+    user_ids = {m.user_id for m in memberships}
+    context = _intern_context(user_ids, {m.team_id for m in memberships})
+
+    data = []
+    for m in memberships:
+        u = m.user
+        profile = context["profiles"].get(u.id)
+        project = context["task_project"].get(u.id) or context["team_project"].get(m.team_id)
+        notion_member = context["notion_members"].get(u.id)
+        data.append({
+            "id": str(u.id),
+            "name": _display_name(u),
+            "designation": (profile.designation if profile and profile.designation
+                            else context["roles"].get(u.id, "Intern")),
+            "team": m.team.name,
+            "team_id": m.team_id,
+            "project": project.name if project else "",
+            "project_id": project.id if project else None,
+            "hours": context["hours"].get(u.id, 0.0),
+            "specialization": profile.specialization if profile else "",
+            "open_tasks": context["open_tasks"].get(u.id, 0)
+            + context["notion_open_tasks"].get(u.id, 0),
+            "notion_hours_total": _notion_hours(notion_member),
+            # Unique per row: an intern in two teams has two rows with the same id.
+            "row_key": f"{u.id}:{m.team_id}",
+            "weekly_target_hours": weekly_target,
+            "progress": min(100, round(context["hours"].get(u.id, 0.0) * 100 / weekly_target))
+            if weekly_target else 0,
+            "status": "Active" if u.id in context["recently_active"] else "Away",
+        })
+    return data
 
 
 def _intern_context(user_ids, team_ids):
@@ -227,7 +250,16 @@ def _intern_context(user_ids, team_ids):
     except ImportError:  # pragma: no cover
         pass
 
+    # "Active": logged time in the last 7 days or has a timer running now.
+    recent = timezone.now() - timedelta(days=7)
+    recently_active = set(
+        TimeEntry.objects.filter(user_id__in=user_ids)
+        .filter(Q(status=TimeEntry.Status.RUNNING) | Q(start_time__gte=recent))
+        .values_list("user_id", flat=True)
+    )
+
     return {
+        "recently_active": recently_active,
         "hours": hours,
         "open_tasks": {uid: len(ids) for uid, ids in open_tasks.items()},
         "notion_open_tasks": notion_open,

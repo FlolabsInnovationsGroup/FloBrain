@@ -241,3 +241,37 @@ class CalendarAPITestCase(TestCase):
             response.status_code,
             status.HTTP_401_UNAUTHORIZED,
         )
+
+class CalendarEventTeamTests(TestCase):
+    """team_id follows the GET /api/teams/ rule: members and the team's creator."""
+
+    def setUp(self):
+        from teams.models import Team
+
+        self.client = APIClient()
+        self.user = User.objects.create(email="cal_team_owner@example.com", password_hash="x")
+        self.stranger = User.objects.create(email="cal_team_stranger@example.com", password_hash="x")
+        self.team = Team.objects.create(name="Creators only", created_by=self.user)
+        self.payload = {
+            "title": "Team sync",
+            "event_type": "work",
+            "date": "2026-12-10",
+            "start_time": "10:00:00",
+            "end_time": "11:00:00",
+            "team_id": self.team.id,
+        }
+
+    def _as(self, user):
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {make_access_token(str(user.id))}")
+
+    def test_team_creator_who_is_not_a_member_can_attach_team(self):
+        self._as(self.user)
+        response = self.client.post("/api/calendar/events/", self.payload, format="json")
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.content)
+        self.assertEqual(response.json()["team_id"], self.team.id)
+
+    def test_outsider_cannot_attach_team(self):
+        self._as(self.stranger)
+        response = self.client.post("/api/calendar/events/", self.payload, format="json")
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("team_id", response.json())

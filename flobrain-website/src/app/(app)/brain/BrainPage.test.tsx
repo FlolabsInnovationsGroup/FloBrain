@@ -1,7 +1,6 @@
-import { render as rtlRender, screen, fireEvent, waitFor } from "@testing-library/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import type { ReactElement } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import BrainPage from "./page";
 import * as florouter from "./lib/florouter";
 
@@ -12,9 +11,15 @@ vi.mock("./lib/florouter", async (importOriginal) => ({
   suggestModels: vi.fn(),
 }));
 
-function render(ui: ReactElement) {
+// The page renders SettingsDialog, which uses TanStack Query (the app's
+// root layout provides the client; tests must too).
+function renderBrainPage() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return rtlRender(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
+  return render(
+    <QueryClientProvider client={client}>
+      <BrainPage />
+    </QueryClientProvider>
+  );
 }
 
 vi.mock("@/contexts/AuthContext", () => ({
@@ -67,7 +72,7 @@ beforeEach(() => {
 
 describe("BrainPage", () => {
   it("renders welcome content and left panel", () => {
-    render(<BrainPage />);
+    renderBrainPage();
     expect(screen.getByTestId("left-panel")).toBeInTheDocument();
     expect(screen.getByText("Welcome to FLOBRAIN")).toBeInTheDocument();
     expect(screen.getByText(/Start a new conversation/)).toBeInTheDocument();
@@ -75,7 +80,7 @@ describe("BrainPage", () => {
   });
 
   it("starts new chat when Start New Chat is clicked", () => {
-    render(<BrainPage />);
+    renderBrainPage();
     fireEvent.click(screen.getByRole("button", { name: /Start New Chat/i }));
     expect(screen.getByTestId("chat-area")).toBeInTheDocument();
     expect(screen.getByTestId("message-input")).toBeInTheDocument();
@@ -87,7 +92,7 @@ describe("BrainPage", () => {
       text: "routed answer",
       routing: { model: "groq/x", auto: true, mode: "normal", taskType: "qa", difficulty: "easy" },
     });
-    render(<BrainPage />);
+    renderBrainPage();
     fireEvent.click(screen.getByRole("button", { name: /Start New Chat/i }));
     await screen.findByRole("switch", { name: "Auto-pilot" });
     fireEvent.click(screen.getByRole("button", { name: "Mock send" }));
@@ -114,7 +119,7 @@ describe("BrainPage", () => {
       text: "answer",
       routing: { model: "groq/b", auto: false, mode: "max" },
     });
-    render(<BrainPage />);
+    renderBrainPage();
     fireEvent.click(screen.getByRole("button", { name: /Start New Chat/i }));
     fireEvent.click(await screen.findByRole("switch", { name: "Auto-pilot" }));
     fireEvent.click(screen.getByRole("radio", { name: "Max" }));
@@ -127,7 +132,7 @@ describe("BrainPage", () => {
   });
 
   it("shows a quiet notice and keeps the demo flow when FloRouter is offline", async () => {
-    render(<BrainPage />);
+    renderBrainPage();
     fireEvent.click(screen.getByRole("button", { name: /Start New Chat/i }));
     expect(await screen.findByText(/FloRouter is offline/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Mock send" }));

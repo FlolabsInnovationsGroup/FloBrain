@@ -64,7 +64,7 @@ class TeamCreateV2Tests(TestCase):
             "member_ids": [str(self.member.id), "00000000-0000-0000-0000-000000000009"],
         }, format="json")
         self.assertEqual(response.status_code, 400)
-        self.assertIn("member_ids", response.json()["details"])
+        self.assertIn("member_ids", response.json())
         self.assertFalse(Team.objects.exists())
 
     def test_validation_errors(self):

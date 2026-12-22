@@ -53,7 +53,7 @@ class ModelRegistryAPITestCase(TestCase):
         self.client.credentials()
         response = self.client.get(self.list_url)
         self.assertEqual(response.status_code, 401)
-        self.assertEqual(response.data["error"], "Authentication required")
+        self.assertEqual(response.data, {"detail": "Authentication required. Valid Bearer token required."})
 
     def test_create_and_read_registered_model(self):
         create_response = self.client.post(self.list_url, self.payload, format="json")
@@ -87,7 +87,7 @@ class ModelRegistryAPITestCase(TestCase):
                     self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
                 response = self.client.get(self.names_url)
                 self.assertEqual(response.status_code, 401)
-                self.assertEqual(response.data["error"], "Authentication required")
+                self.assertEqual(response.data, {"detail": "Authentication required. Valid Bearer token required."})
 
     def test_model_names_returns_empty_list(self):
         response = self.client.get(self.names_url)
@@ -177,9 +177,9 @@ class ModelRegistryAPITestCase(TestCase):
         response = self.client.post(self.list_url, payload, format="json")
 
         self.assertEqual(response.status_code, 400)
-        self.assertEqual(response.data["error"], "Validation failed")
-        self.assertIn("provider_type", response.data["details"])
-        self.assertIn("supported_input_types", response.data["details"])
+        self.assertNotIn("error", response.data)
+        self.assertIn("provider_type", response.data)
+        self.assertIn("supported_input_types", response.data)
 
     def test_rejects_multimodal_as_an_input_type(self):
         payload = {
@@ -190,8 +190,8 @@ class ModelRegistryAPITestCase(TestCase):
         response = self.client.post(self.list_url, payload, format="json")
 
         self.assertEqual(response.status_code, 400)
-        self.assertEqual(response.data["error"], "Validation failed")
-        self.assertIn("supported_input_types", response.data["details"])
+        self.assertNotIn("error", response.data)
+        self.assertIn("supported_input_types", response.data)
 
     def test_rejects_empty_input_types_and_capabilities(self):
         payload = {
@@ -202,8 +202,8 @@ class ModelRegistryAPITestCase(TestCase):
         response = self.client.post(self.list_url, payload, format="json")
 
         self.assertEqual(response.status_code, 400)
-        self.assertIn("supported_input_types", response.data["details"])
-        self.assertIn("capabilities", response.data["details"])
+        self.assertIn("supported_input_types", response.data)
+        self.assertIn("capabilities", response.data)
 
     def test_rejects_duplicate_provider_and_model_case_insensitively(self):
         AIModel.objects.create(
@@ -217,12 +217,12 @@ class ModelRegistryAPITestCase(TestCase):
         response = self.client.post(self.list_url, self.payload, format="json")
 
         self.assertEqual(response.status_code, 400)
-        self.assertIn("name", response.data["details"])
+        self.assertIn("name", response.data)
 
     def test_missing_model_returns_not_found(self):
         response = self.client.get(f"{self.list_url}99999/")
         self.assertEqual(response.status_code, 404)
-        self.assertEqual(response.data["error"], "Not found")
+        self.assertEqual(response.data, {"detail": "Registered model not found"})
 
 
 class ModelRegistryPermissionsTestCase(TestCase):

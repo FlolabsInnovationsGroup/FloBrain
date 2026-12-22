@@ -30,6 +30,13 @@ export default function TeamOverview({ teams, showViewAll }: TeamOverviewProps) 
       viewAllHref={showViewAll ? "/leadership/teams" : undefined}
       viewAllLabel="View all teams"
     >
+      {teams.length === 0 && (
+        <tr>
+          <td colSpan={5} className="text-[var(--fb-v2-text-muted)]">
+            No teams to show yet.
+          </td>
+        </tr>
+      )}
       {teams.map((team) => (
         <tr key={team.id}>
           <td>{team.name}</td>

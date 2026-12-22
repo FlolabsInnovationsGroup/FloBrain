@@ -9,6 +9,7 @@ import type { Team } from "./TeamOverview";
 import type { Intern } from "./InternOverview";
 import type { Milestone } from "./DeadlinesMilestones";
 import {
+  demoMetrics,
   initialInterns,
   initialMilestones,
   initialTeams,
@@ -210,7 +211,7 @@ export default function LeadershipDashboard() {
           interns={interns}
           milestones={milestones}
           tasks={tasks}
-          createdProjects={createdProjects}
+          metrics={demoMetrics(createdProjects, tasks.length)}
           search={search}
         />
       </div>

@@ -90,9 +90,13 @@ INSTALLED_APPS = [
     "masterclasses",
     "activity",
     "leadership",
+    "scorecards",
+    "vault",
 ]
 
 MIDDLEWARE = [
+    # First: ALB health probes skip host validation and the HTTPS redirect.
+    "flobrain.health.HealthCheckMiddleware",
     "corsheaders.middleware.CorsMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
@@ -205,6 +209,11 @@ STATIC_URL = "static/"
 MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "media"
 
+# Uploads: local disk unless MEDIA_S3_BUCKET is set (required on ECS).
+from flobrain.storage_config import storages_from_env  # noqa: E402
+
+STORAGES = storages_from_env(os.environ)
+
 # CORS: allow only the confirmed frontend origin(s) to call this API.
 # Team-confirmed (see backend security report): the only approved origin right
 # now is https://flobrain.ai. Do NOT add www/staging/other origins without a
@@ -232,6 +241,20 @@ if DEBUG:
             _cors_env_origins + ["http://localhost:3000", "http://127.0.0.1:3000"]
         )
     )
+
+# Browser origins allowed to open the Flo-Chat WebSocket (ws/chat/...).
+# Channels' default only checks ALLOWED_HOSTS, which is the *backend* host, so a
+# frontend on another domain (https://flobrain.ai -> api.flobrain.ai) would be
+# refused. Defaults to the CORS origins + CSRF-trusted origins + ALLOWED_HOSTS;
+# set WEBSOCKET_ALLOWED_ORIGINS (comma-separated, scheme included) to override.
+_ws_env_origins = [
+    o.strip()
+    for o in os.environ.get("WEBSOCKET_ALLOWED_ORIGINS", "").split(",")
+    if o.strip()
+]
+WEBSOCKET_ALLOWED_ORIGINS = _ws_env_origins or list(
+    dict.fromkeys(CORS_ALLOWED_ORIGINS + CSRF_TRUSTED_ORIGINS + ALLOWED_HOSTS)
+)
 
 # --- AWS Application Load Balancer / HTTPS ---
 # Confirmed architecture: clients -> ALB (TLS terminated on the ALB's HTTPS
@@ -323,6 +346,10 @@ MULTIMODAL_SERVICE_URL = os.environ.get(
     "MULTIMODAL_SERVICE_URL", "http://35.153.90.219:8000"
 ).rstrip("/")
 MULTIMODAL_API_KEY = os.environ.get("MULTIMODAL_API_KEY", "")
+# Credentials (API key, request tokens) go to the multimodal service only over
+# https, or loopback. True only when the URL is on a private network (VPC
+# address, Docker network); never for a public IP.
+MULTIMODAL_ALLOW_HTTP = os.environ.get("MULTIMODAL_ALLOW_HTTP", "False") == "True"
 MULTIMODAL_SERVICE_TIMEOUT = int(os.environ.get("MULTIMODAL_SERVICE_TIMEOUT", "60"))
 
 # M2 credentialed LLM path (B-7). Set USE_CREDENTIALED_LLM=true to route
@@ -372,6 +399,19 @@ MEMORY_COLD_STORAGE_ENABLED = os.environ.get("MEMORY_COLD_STORAGE_ENABLED", "Fal
 MEMORY_COLD_STORAGE_BUCKET = os.environ.get("S3_VAULT_BUCKET", "flobrain-cold-vault")
 MEMORY_COLD_STORAGE_KEY = os.environ.get("AES_MASTER_KEY", "")
 
+
+# Shared cache (Flo-Chat presence, the Notion sync lock). Set CACHE_URL to a
+# Redis URL in production so every server process sees the same values;
+# without it each process has its own in-memory cache.
+CACHE_URL = os.environ.get("CACHE_URL", "")
+if CACHE_URL:
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.redis.RedisCache",
+            "LOCATION": CACHE_URL,
+            "KEY_PREFIX": "flobrain",
+        }
+    }
 
 # Django Channels - Redis Configuration
 # CHANNEL_LAYER=inmemory is for local development and tests on a machine
@@ -440,8 +480,21 @@ NOTION_MASTERCLASSES_DATA_SOURCE_ID = os.getenv(
     "",
 )
 
+CELERY_BEAT_SCHEDULE = {
+    # Retries Kimai syncs that failed and deletes removed timesheets.
+    "kimai-sync-sweep": {
+        "task": "time_tracking.tasks.sync_pending_time_entries",
+        "schedule": int(os.environ.get("KIMAI_SYNC_INTERVAL_SECONDS", "120")),
+    },
+    # Removes chat attachments uploaded but never sent (older than 24h).
+    "chat-attachment-cleanup": {
+        "task": "chat.tasks.cleanup_orphan_chat_attachments",
+        "schedule": 60 * 60,
+    },
+}
+
 if NOTION_API_TOKEN:
-    CELERY_BEAT_SCHEDULE = {
+    CELERY_BEAT_SCHEDULE |= {
         "notion-sync": {
             "task": "notion_sync.tasks.sync_notion",
             "schedule": NOTION_SYNC_INTERVAL_MINUTES * 60,
@@ -455,5 +508,38 @@ if NOTION_API_TOKEN:
     }
 
 # V2 uploads (task progress-update files).
+# Weekly hours an intern is expected to log (interns list progress bar).
+INTERN_WEEKLY_TARGET_HOURS = int(os.environ.get("INTERN_WEEKLY_TARGET_HOURS", "40"))
 TASK_UPDATE_FILE_MAX_BYTES = int(os.environ.get("TASK_UPDATE_FILE_MAX_BYTES", str(10 * 1024 * 1024)))
+# FloVault: maximum size of one uploaded file.
+VAULT_FILE_MAX_BYTES = int(os.environ.get("VAULT_FILE_MAX_BYTES", str(50 * 1024 * 1024)))
 TASK_UPDATE_MAX_FILES = int(os.environ.get("TASK_UPDATE_MAX_FILES", "5"))
+
+# Flo-Chat: maximum size of one attachment.
+CHAT_ATTACHMENT_MAX_BYTES = int(os.environ.get("CHAT_ATTACHMENT_MAX_BYTES", str(25 * 1024 * 1024)))
+# Docs library: maximum size of one uploaded attachment.
+DOCS_ATTACHMENT_MAX_BYTES = int(os.environ.get("DOCS_ATTACHMENT_MAX_BYTES", str(25 * 1024 * 1024)))
+
+# Kimai (open-source time tracking engine behind the Flo-Timer).
+# Leave KIMAI_URL or KIMAI_API_TOKEN empty to run the timer without Kimai.
+# The token belongs to a Kimai service account with the
+# ROLE_SUPER_ADMIN role (it creates users and timesheets for members).
+KIMAI_URL = os.environ.get("KIMAI_URL", "")
+KIMAI_API_TOKEN = os.environ.get("KIMAI_API_TOKEN", "")
+# Plain http is refused unless allowed (only for a private Docker network).
+KIMAI_ALLOW_HTTP = os.environ.get("KIMAI_ALLOW_HTTP", "false").lower() == "true"
+KIMAI_VERIFY_TLS = os.environ.get("KIMAI_VERIFY_TLS", "true").lower() == "true"
+KIMAI_TIMEOUT_SECONDS = float(os.environ.get("KIMAI_TIMEOUT_SECONDS", "10"))
+# Optional: an existing Kimai activity id; otherwise "FloBrain work" is created.
+KIMAI_ACTIVITY_ID = os.environ.get("KIMAI_ACTIVITY_ID") or None
+KIMAI_CUSTOMER_COUNTRY = os.environ.get("KIMAI_CUSTOMER_COUNTRY", "US")
+KIMAI_CUSTOMER_CURRENCY = os.environ.get("KIMAI_CUSTOMER_CURRENCY", "USD")
+
+# Calendar meetings: Zoom Server-to-Server OAuth app. When all three are
+# set, FloBrain creates the Zoom meeting itself; otherwise organizers paste
+# a Zoom / Google Meet / Teams link.
+ZOOM_ACCOUNT_ID = os.environ.get("ZOOM_ACCOUNT_ID", "")
+ZOOM_CLIENT_ID = os.environ.get("ZOOM_CLIENT_ID", "")
+ZOOM_CLIENT_SECRET = os.environ.get("ZOOM_CLIENT_SECRET", "")
+# Domain used in iCalendar UIDs (calendar invites / .ics files).
+CALENDAR_UID_DOMAIN = os.environ.get("CALENDAR_UID_DOMAIN", "flobrain.app")

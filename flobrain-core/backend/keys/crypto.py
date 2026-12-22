@@ -15,9 +15,8 @@ from django.conf import settings
 
 
 def _get_encryption_key() -> bytes:
-    raw = getattr(settings, "CREDENTIAL_ENCRYPTION_KEY", "") or os.environ.get(
-        "CREDENTIAL_ENCRYPTION_KEY", ""
-    )
+    # settings.py reads the environment (and .env); settings is the single source.
+    raw = getattr(settings, "CREDENTIAL_ENCRYPTION_KEY", "")
     if not raw:
         raise RuntimeError("CREDENTIAL_ENCRYPTION_KEY is not configured")
     # Accept with or without padding

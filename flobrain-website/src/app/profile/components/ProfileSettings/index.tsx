@@ -86,12 +86,9 @@ export default function ProfileSettings() {
     };
   }, [isAuthenticated]);
 
-  function parseFieldErrors(details: unknown): Record<string, string> {
-    if (!details || typeof details !== "object" || Array.isArray(details)) return {};
+  function profileFieldErrors(fieldErrors: Record<string, string> | undefined): Record<string, string> {
     const out: Record<string, string> = {};
-    const obj = details as Record<string, unknown>;
-    for (const [key, val] of Object.entries(obj)) {
-      const msg = Array.isArray(val) ? val.join(" ") : String(val);
+    for (const [key, msg] of Object.entries(fieldErrors ?? {})) {
       if (key === "username") out.fullName = msg;
       else if (key === "email" || key === "fullName") out[key] = msg;
     }
@@ -140,7 +137,7 @@ export default function ProfileSettings() {
     if (res.error || !res.data) {
       setSaveStatus("error");
       setSaveError(res.error ?? "Failed to save profile");
-      setFieldErrors(parseFieldErrors(res.details));
+      setFieldErrors(profileFieldErrors(res.fieldErrors));
       return;
     }
     setSaveStatus("saved");
@@ -173,11 +170,7 @@ export default function ProfileSettings() {
     setDeleteError(null);
     const res = await api.deleteAccount(deletePassword);
     if (res.error) {
-      const msg =
-        res.details && typeof res.details === "object" && "password" in res.details
-          ? (res.details.password as string[])?.[0] ?? res.error
-          : res.error;
-      setDeleteError(msg);
+      setDeleteError(res.fieldErrors?.password ?? res.error);
       setDeleteStatus("error");
       return;
     }
@@ -245,6 +238,7 @@ export default function ProfileSettings() {
               id="modal-fullName"
               type="text"
               name="fullName"
+              maxLength={150}
               value={formData.fullName}
               onChange={handleModalChange}
               placeholder="John Doe"
@@ -267,6 +261,7 @@ export default function ProfileSettings() {
               id="modal-email"
               type="email"
               name="email"
+              maxLength={254}
               value={formData.email}
               onChange={handleModalChange}
               placeholder="john.doe@example.com"

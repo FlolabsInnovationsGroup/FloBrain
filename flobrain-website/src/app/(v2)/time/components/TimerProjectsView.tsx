@@ -37,15 +37,15 @@ export function TimerProjectsView() {
 
   const secondsFor = (id: number) => secondsByProject.get(id) ?? 0;
   const total = sumSeconds(entries.data ?? []);
-  const completedTasks = (tasks.data ?? []).filter((t) => t.status === "completed").length;
+  // `ui_status` is the V2 vocabulary; `status` holds stored values (todo, done, ...).
+  const completedTasks = (tasks.data ?? []).filter((t) => t.ui_status === "completed").length;
+  // Projects are on_track | at_risk | completed: "active" means not completed.
+  const isCompleted = (status: string) => status.toLowerCase() === "completed";
 
   const cards = [
     ["TOTAL TRACKED HOURS", hoursLabel(total)],
-    ["ACTIVE PROJECTS", String(list.filter((p) => p.status.toLowerCase() === "active").length)],
-    [
-      "COMPLETED PROJECTS",
-      String(list.filter((p) => p.status.toLowerCase() === "completed").length),
-    ],
+    ["ACTIVE PROJECTS", String(list.filter((p) => !isCompleted(p.status)).length)],
+    ["COMPLETED PROJECTS", String(list.filter((p) => isCompleted(p.status)).length)],
     ["COMPLETED TASKS", String(completedTasks)],
   ];
 

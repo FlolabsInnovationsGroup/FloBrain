@@ -511,3 +511,65 @@ class CreatedByMeTests(AssignmentApiTestBase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data, [])
+
+
+class BoardPatchAssignmentTests(AssignmentApiTestBase):
+    """The kanban PATCH endpoints must follow the same assignment rules as /assign/."""
+
+    def team_url(self):
+        return f"/api/tasks/teams/{self.team.id}/tasks/{self.team_task.id}/"
+
+    def personal_url(self):
+        return f"/api/tasks/personal/tasks/{self.personal_task.id}/"
+
+    def test_team_member_cannot_reassign_through_board_patch(self):
+        self.auth(self.member)
+        response = self.client.patch(
+            self.team_url(), {"assigned_to": str(self.member.id)}, format="json"
+        )
+        self.assertEqual(response.status_code, 403)
+        self.team_task.refresh_from_db()
+        self.assertIsNone(self.team_task.assigned_to_id)
+
+    def test_team_member_can_still_move_a_card(self):
+        self.auth(self.member)
+        response = self.client.patch(self.team_url(), {"status": "in_progress"}, format="json")
+        self.assertEqual(response.status_code, 200)
+
+    def test_team_lead_can_reassign_through_board_patch(self):
+        self.auth(self.lead)
+        response = self.client.patch(
+            self.team_url(), {"assigned_to": str(self.intern.id)}, format="json"
+        )
+        self.assertEqual(response.status_code, 200)
+        self.team_task.refresh_from_db()
+        self.assertEqual(self.team_task.assigned_to_id, self.intern.id)
+
+    def test_personal_assignee_cannot_reassign(self):
+        self.personal_task.assigned_to = self.friend
+        self.personal_task.save(update_fields=["assigned_to"])
+        self.auth(self.friend)
+        response = self.client.patch(
+            self.personal_url(), {"assigned_to": str(self.stranger.id)}, format="json"
+        )
+        self.assertEqual(response.status_code, 403)
+
+    def test_board_patch_accepts_v2_status_names(self):
+        self.auth(self.member)
+        response = self.client.patch(self.team_url(), {"status": "active"}, format="json")
+        self.assertEqual(response.status_code, 200, response.content)
+        self.team_task.refresh_from_db()
+        self.assertEqual(self.team_task.status, Task.STATUS_IN_PROGRESS)
+        self.assertEqual(
+            self.client.patch(self.team_url(), {"status": "nonsense"}, format="json").status_code, 400
+        )
+
+    def test_board_patch_strips_html_from_title(self):
+        self.auth(self.lead)
+        response = self.client.patch(
+            self.team_url(), {"title": "<script>alert(1)</script>Ship it"}, format="json"
+        )
+        self.assertEqual(response.status_code, 200)
+        self.team_task.refresh_from_db()
+        self.assertNotIn("<script>", self.team_task.title)
+        self.assertIn("Ship it", self.team_task.title)

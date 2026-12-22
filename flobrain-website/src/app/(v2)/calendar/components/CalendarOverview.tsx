@@ -1,113 +1,65 @@
-
 "use client";
 
 import { useMemo, useState } from "react";
-import type { FormEvent, KeyboardEvent } from "react";
-import {
-  ChevronLeft,
-  ChevronRight,
-  Plus,
-  X,
-  CalendarDays,
-  Clock,
-  Check,
-  Trash2,
-  Pencil,
-} from "lucide-react";
+import type { KeyboardEvent } from "react";
+import { Check, ChevronLeft, ChevronRight, Download, Pencil, Plus, Trash2, X } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  CALENDAR_LIMITS,
+  calendarKeys,
+  createTodo,
+  deleteTodo,
+  downloadCalendarFeed,
   fetchCalendarEvents,
   fetchTodos,
-  createCalendarEvent,
-  updateCalendarEvent,
-  deleteCalendarEvent,
-  createTodo,
   updateTodo,
-  deleteTodo,
-  v2Keys,
   type CalendarEventApi,
   type CalendarEventType,
   type TodoApi,
-} from "@/lib/v2-api";
-
-type CalendarEvent = {
-  id: number;
-  title: string;
-  event_type: CalendarEventType;
-  date: string;
-  startTime: string;
-  endTime: string;
-};
-
-type Todo = {
-  id: number;
-  title: string;
-  completed: boolean;
-};
+  type TodoUpdatePayload,
+} from "@/lib/api/calendar";
+import { apiErrorMessage } from "@/lib/api/common";
+import { EventDetailDialog } from "./EventDetailDialog";
+import { EventFormDialog } from "./EventFormDialog";
+import { InlineMessage } from "./CalendarModal";
+import { eventRowKey, formatTimeRange, typeColor } from "./display";
+import { toDateKey } from "./eventForm";
 
 const monthNames = [
-  "January", "February", "March", "April",
-  "May", "June", "July", "August",
-  "September", "October", "November", "December",
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
 ];
 
-const eventColors: Record<CalendarEventType, string> = {
-  life: "#16866f",
-  work: "#55516f",
-};
+type TypeFilter = "all" | CalendarEventType;
 
-function formatDate(date: Date) {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
+const FILTERS: { value: TypeFilter; label: string }[] = [
+  { value: "all", label: "All" },
+  { value: "meeting", label: "Meetings" },
+  { value: "work", label: "Work" },
+  { value: "life", label: "Life" },
+];
+
+type Dialog =
+  | { kind: "form"; event?: CalendarEventApi }
+  | { kind: "detail"; event: CalendarEventApi; notice?: string | null }
+  | null;
 
 function formatMonth(date: Date) {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  return `${year}-${month}`;
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
 }
 
-function mapEvent(event: CalendarEventApi): CalendarEvent {
-  return {
-    id: event.id,
-    title: event.title,
-    event_type: event.event_type,
-    date: event.date,
-    startTime: event.start_time,
-    endTime: event.end_time,
-  };
-}
-
-function mapTodo(todo: TodoApi): Todo {
-  return {
-    id: todo.id,
-    title: todo.title,
-    completed: todo.completed,
-  };
-}
+const iconButton =
+  "shrink-0 cursor-pointer rounded p-1 transition-all duration-200 hover:bg-[var(--fb-v2-accent-subtle)] active:scale-95";
 
 export function CalendarOverview() {
   const queryClient = useQueryClient();
-
   const today = new Date();
 
-  const [currentMonth, setCurrentMonth] = useState(
-    new Date(today.getFullYear(), today.getMonth(), 1),
-  );
-  const [selectedDate, setSelectedDate] = useState(formatDate(today));
-  const [activeEventType, setActiveEventType] =
-    useState<CalendarEventType>("work");
-
-  const [showEventModal, setShowEventModal] = useState(false);
-  const [editingEventId, setEditingEventId] = useState<number | null>(null);
-
-  const [eventName, setEventName] = useState("");
-  const [eventDate, setEventDate] = useState(formatDate(today));
-  const [startTime, setStartTime] = useState("09:00");
-  const [endTime, setEndTime] = useState("10:00");
-  const [eventType, setEventType] = useState<CalendarEventType>("work");
+  const [currentMonth, setCurrentMonth] = useState(new Date(today.getFullYear(), today.getMonth(), 1));
+  const [selectedDate, setSelectedDate] = useState(toDateKey(today));
+  const [filter, setFilter] = useState<TypeFilter>("all");
+  const [dialog, setDialog] = useState<Dialog>(null);
+  const [feedError, setFeedError] = useState<string | null>(null);
 
   const [editingTodoId, setEditingTodoId] = useState<number | null>(null);
   const [todoDraft, setTodoDraft] = useState("");
@@ -115,127 +67,61 @@ export function CalendarOverview() {
   const [newTodoDraft, setNewTodoDraft] = useState("");
 
   const monthKey = formatMonth(currentMonth);
+  const eventQuery = { month: monthKey, ...(filter !== "all" ? { eventType: filter } : {}) };
 
-  // ----- Fetch calendar events for the selected month and event type -----
-
-  const {
-    data: eventsData,
-    isLoading: eventsLoading,
-    isError: eventsError,
-  } = useQuery({
-    queryKey: [...v2Keys.calendarEvents, monthKey, activeEventType],
-    queryFn: () => fetchCalendarEvents(monthKey, activeEventType),
+  // GET /api/calendar/events/?month=YYYY-MM[&event_type=] (recurring events come back expanded)
+  const eventsQuery = useQuery({
+    queryKey: calendarKeys.eventList(eventQuery),
+    queryFn: () => fetchCalendarEvents(eventQuery),
   });
 
-  // ----- Fetch To-Do items -----
+  const todosQuery = useQuery({ queryKey: calendarKeys.todos, queryFn: fetchTodos });
 
-  const {
-    data: todosData,
-    isLoading: todosLoading,
-    isError: todosError,
-  } = useQuery({
-    queryKey: v2Keys.todos,
-    queryFn: fetchTodos,
-  });
+  const eventsByDate = useMemo(() => {
+    const map = new Map<string, CalendarEventApi[]>();
+    for (const event of eventsQuery.data ?? []) {
+      const list = map.get(event.date) ?? [];
+      list.push(event);
+      map.set(event.date, list);
+    }
+    return map;
+  }, [eventsQuery.data]);
 
-  const events = useMemo(
-    () => (eventsData ?? []).map(mapEvent),
-    [eventsData],
-  );
-
-  const todos = useMemo(
-    () => (todosData ?? []).map(mapTodo),
-    [todosData],
-  );
-
-  // ----- Event mutations -----
-
-  const createEventMutation = useMutation({
-    mutationFn: createCalendarEvent,
-    onSuccess: () =>
-      queryClient.invalidateQueries({
-        queryKey: v2Keys.calendarEvents,
-      }),
-  });
-
-  const updateEventMutation = useMutation({
-    mutationFn: ({
-      id,
-      payload,
-    }: {
-      id: number;
-      payload: Partial<{
-        title: string;
-        event_type: CalendarEventType;
-        date: string;
-        start_time: string;
-        end_time: string;
-      }>;
-    }) => updateCalendarEvent(id, payload),
-    onSuccess: () =>
-      queryClient.invalidateQueries({
-        queryKey: v2Keys.calendarEvents,
-      }),
-  });
-
-  const deleteEventMutation = useMutation({
-    mutationFn: deleteCalendarEvent,
-    onSuccess: () =>
-      queryClient.invalidateQueries({
-        queryKey: v2Keys.calendarEvents,
-      }),
-  });
+  const todos: TodoApi[] = todosQuery.data ?? [];
 
   // ----- To-Do mutations -----
 
-  const createTodoMutation = useMutation({
-    mutationFn: (title: string) => createTodo({ title }),
-    onSuccess: () =>
-      queryClient.invalidateQueries({
-        queryKey: v2Keys.todos,
-      }),
-  });
-
+  const invalidateTodos = () => queryClient.invalidateQueries({ queryKey: calendarKeys.todos });
+  const createTodoMutation = useMutation({ mutationFn: (title: string) => createTodo({ title }), onSuccess: invalidateTodos });
   const updateTodoMutation = useMutation({
-    mutationFn: ({
-      id,
-      payload,
-    }: {
-      id: number;
-      payload: { title?: string; completed?: boolean };
-    }) => updateTodo(id, payload),
-    onSuccess: () =>
-      queryClient.invalidateQueries({
-        queryKey: v2Keys.todos,
-      }),
+    mutationFn: ({ id, payload }: { id: number; payload: TodoUpdatePayload }) => updateTodo(id, payload),
+    onSuccess: invalidateTodos,
   });
+  const deleteTodoMutation = useMutation({ mutationFn: deleteTodo, onSuccess: invalidateTodos });
+  const todoMutationError = [createTodoMutation, updateTodoMutation, deleteTodoMutation].find((m) => m.isError)?.error;
 
-  const deleteTodoMutation = useMutation({
-    mutationFn: deleteTodo,
-    onSuccess: () =>
-      queryClient.invalidateQueries({
-        queryKey: v2Keys.todos,
-      }),
+  const feedMutation = useMutation({
+    mutationFn: () => {
+      const last = new Date(currentMonth.getFullYear(), currentMonth.getMonth() + 1, 0);
+      return downloadCalendarFeed({ from: toDateKey(currentMonth), to: toDateKey(last) });
+    },
+    onMutate: () => setFeedError(null),
+    onError: (error) => setFeedError(apiErrorMessage(error, "Could not export the calendar.")),
   });
 
   // ----- Calendar calculations -----
 
   const year = currentMonth.getFullYear();
   const month = currentMonth.getMonth();
-
   const daysInMonth = new Date(year, month + 1, 0).getDate();
   const firstDay = new Date(year, month, 1).getDay();
 
   const calendarCells = useMemo(() => {
     const cells: (number | null)[] = [
-      ...Array(firstDay).fill(null),
+      ...Array<null>(firstDay).fill(null),
       ...Array.from({ length: daysInMonth }, (_, index) => index + 1),
     ];
-
-    while (cells.length < 35) {
-      cells.push(null);
-    }
-
+    while (cells.length < 35 || cells.length % 7 !== 0) cells.push(null);
     return cells;
   }, [firstDay, daysInMonth]);
 
@@ -245,37 +131,19 @@ export function CalendarOverview() {
 
   // ----- To-Do functions -----
 
-  function toggleTodo(id: number) {
-    const todo = todos.find((item) => item.id === id);
-
-    if (todo) {
-      updateTodoMutation.mutate({
-        id,
-        payload: { completed: !todo.completed },
-      });
-    }
-  }
-
-  function startEditingTodo(todo: Todo) {
-    setEditingTodoId(todo.id);
-    setTodoDraft(todo.title);
+  function toggleTodo(todo: TodoApi) {
+    updateTodoMutation.mutate({ id: todo.id, payload: { completed: !todo.completed } });
   }
 
   function saveTodoEdit(id: number) {
-    const trimmedTitle = todoDraft.trim();
-
-    if (!trimmedTitle) {
-      window.alert("Task name cannot be empty.");
+    const title = todoDraft.trim();
+    if (!title) {
+      cancelTodoEdit();
       return;
     }
-
-    updateTodoMutation.mutate({
-      id,
-      payload: { title: trimmedTitle },
-    });
-
-    setEditingTodoId(null);
-    setTodoDraft("");
+    const original = todos.find((todo) => todo.id === id);
+    if (original && original.title !== title) updateTodoMutation.mutate({ id, payload: { title } });
+    cancelTodoEdit();
   }
 
   function cancelTodoEdit() {
@@ -283,39 +151,22 @@ export function CalendarOverview() {
     setTodoDraft("");
   }
 
-  function handleTodoKeyDown(
-    event: KeyboardEvent<HTMLInputElement>,
-    id: number,
-  ) {
+  function handleTodoKeyDown(event: KeyboardEvent<HTMLInputElement>, id: number) {
     if (event.key === "Enter") {
       event.preventDefault();
       saveTodoEdit(id);
     }
-
     if (event.key === "Escape") {
       event.preventDefault();
       cancelTodoEdit();
     }
   }
 
-  function addTodo() {
-    setEditingTodoId(null);
-    setIsAddingTodo(true);
-    setNewTodoDraft("");
-  }
-
   function saveNewTodo() {
-    const trimmedTitle = newTodoDraft.trim();
-
-    if (!trimmedTitle) {
-      setIsAddingTodo(false);
-      setNewTodoDraft("");
-      return;
-    }
-
-    createTodoMutation.mutate(trimmedTitle);
+    const title = newTodoDraft.trim();
     setIsAddingTodo(false);
     setNewTodoDraft("");
+    if (title) createTodoMutation.mutate(title);
   }
 
   function cancelNewTodo() {
@@ -323,322 +174,183 @@ export function CalendarOverview() {
     setNewTodoDraft("");
   }
 
-  function handleNewTodoKeyDown(
-    event: KeyboardEvent<HTMLInputElement>,
-  ) {
+  function handleNewTodoKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     if (event.key === "Enter") {
       event.preventDefault();
       saveNewTodo();
     }
-
     if (event.key === "Escape") {
       event.preventDefault();
       cancelNewTodo();
     }
   }
 
-  function deleteTodoItem(id: number) {
-    deleteTodoMutation.mutate(id);
-
-    if (editingTodoId === id) {
-      cancelTodoEdit();
-    }
-  }
-
-  // ----- Event functions -----
-
-  function openNewEventModal() {
-    setEditingEventId(null);
-    setEventName("");
-    setEventDate(selectedDate);
-    setStartTime("09:00");
-    setEndTime("10:00");
-    setEventType(activeEventType);
-    setShowEventModal(true);
-  }
-
-  function openEditEventModal(calendarEvent: CalendarEvent) {
-    setEditingEventId(calendarEvent.id);
-    setEventName(calendarEvent.title);
-    setEventDate(calendarEvent.date);
-    setStartTime(calendarEvent.startTime);
-    setEndTime(calendarEvent.endTime);
-    setEventType(calendarEvent.event_type);
-    setSelectedDate(calendarEvent.date);
-    setShowEventModal(true);
-  }
-
-  function closeEventModal() {
-    setShowEventModal(false);
-    setEditingEventId(null);
-  }
-
-  function saveEvent(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-
-    if (!eventName.trim()) {
-      return;
-    }
-
-    if (endTime <= startTime) {
-      window.alert("End time must be later than start time.");
-      return;
-    }
-
-    const payload = {
-      title: eventName.trim(),
-      event_type: eventType,
-      date: eventDate,
-      start_time: startTime,
-      end_time: endTime,
-    };
-
-    if (editingEventId !== null) {
-      updateEventMutation.mutate({
-        id: editingEventId,
-        payload,
-      });
-    } else {
-      createEventMutation.mutate(payload);
-    }
-
-    setSelectedDate(eventDate);
-
-    const [eventYear, eventMonth] = eventDate.split("-").map(Number);
-    setCurrentMonth(new Date(eventYear, eventMonth - 1, 1));
-
-    closeEventModal();
-  }
-
-  function deleteEvent() {
-    if (editingEventId === null) {
-      return;
-    }
-
-    const confirmed = window.confirm(
-      "Are you sure you want to delete this event?",
-    );
-
-    if (!confirmed) {
-      return;
-    }
-
-    deleteEventMutation.mutate(editingEventId);
-    closeEventModal();
-  }
-
-  function handleEventKeyDown(
-    event: KeyboardEvent<HTMLSpanElement>,
-    calendarEvent: CalendarEvent,
-  ) {
+  function handleEventKeyDown(event: KeyboardEvent<HTMLSpanElement>, calendarEvent: CalendarEventApi) {
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
       event.stopPropagation();
-      openEditEventModal(calendarEvent);
+      setDialog({ kind: "detail", event: calendarEvent });
     }
   }
 
-  // ----- UI -----
+  function handleSaved(saved: CalendarEventApi) {
+    setSelectedDate(saved.date);
+    const [savedYear, savedMonth] = saved.date.split("-").map(Number);
+    if (savedYear && savedMonth) setCurrentMonth(new Date(savedYear, savedMonth - 1, 1));
+    setDialog(
+      saved.conferencing_error
+        ? { kind: "detail", event: saved, notice: `Saved, but the video call wasn't set up: ${saved.conferencing_error}` }
+        : null
+    );
+  }
 
-  const isSavingEvent =
-    createEventMutation.isPending ||
-    updateEventMutation.isPending;
+  const selectedEvents = eventsByDate.get(selectedDate) ?? [];
 
   return (
-    <div
-      className="flex h-full min-h-[560px] flex-col gap-4"
-      style={{ color: "var(--fb-v2-text)" }}
-    >
+    <div className="flex h-full min-h-[560px] flex-col gap-4" style={{ color: "var(--fb-v2-text)" }}>
       {/* Calendar heading */}
-
-      <div
-        className="flex items-center justify-between gap-3 border-b pb-4"
-        style={{ borderColor: "var(--fb-v2-border)" }}
-      >
-        <p
-          className="text-sm"
-          style={{ color: "var(--fb-v2-text-muted)" }}
-        >
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-4" style={{ borderColor: "var(--fb-v2-border)" }}>
+        <p className="text-sm" style={{ color: "var(--fb-v2-text-muted)" }}>
           View and manage your schedule
         </p>
-
-        <button
-          type="button"
-          onClick={openNewEventModal}
-          className="flex cursor-pointer items-center gap-2 rounded-md bg-[#1748f5] px-4 py-2 text-xs font-semibold text-white transition-all duration-200 hover:bg-blue-700 hover:shadow-lg hover:shadow-blue-500/20 active:scale-95"
-        >
-          <Plus size={15} />
-          New Event
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => feedMutation.mutate()}
+            disabled={feedMutation.isPending}
+            className="flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-xs font-semibold transition-all duration-200 hover:bg-[var(--fb-v2-accent-subtle)] active:scale-95 disabled:opacity-60"
+            style={{ borderColor: "var(--fb-v2-border)" }}
+          >
+            <Download size={14} />
+            {feedMutation.isPending ? "Exporting..." : "Export month (.ics)"}
+          </button>
+          <button
+            type="button"
+            onClick={() => setDialog({ kind: "form" })}
+            className="flex cursor-pointer items-center gap-2 rounded-md px-4 py-2 text-xs font-semibold transition-all duration-200 hover:bg-[var(--fb-v2-accent-hover)] active:scale-95"
+            style={{ background: "var(--fb-v2-accent)", color: "var(--fb-v2-on-accent)" }}
+          >
+            <Plus size={15} />
+            New Event
+          </button>
+        </div>
       </div>
+      {feedError && <InlineMessage tone="error">{feedError}</InlineMessage>}
 
       {/* Calendar and To-Do */}
-
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-2 lg:grid-cols-[minmax(0,1.65fr)_minmax(190px,0.8fr)]">
-
         {/* Monthly calendar */}
-
         <section
           className="flex min-h-[480px] min-w-0 flex-col rounded-lg border p-3"
-          style={{
-            background: "var(--fb-v2-surface)",
-            borderColor: "var(--fb-v2-border)",
-          }}
+          style={{ background: "var(--fb-v2-surface)", borderColor: "var(--fb-v2-border)" }}
         >
-          {/* Month navigation */}
-
           <div className="mb-3 flex items-center justify-between">
             <button
               type="button"
               onClick={() => changeMonth(-1)}
               aria-label="Previous month"
-              className="cursor-pointer rounded-md border p-2 transition-all duration-200 hover:border-blue-400 hover:bg-white/10 active:scale-95"
+              className="cursor-pointer rounded-md border p-2 transition-all duration-200 hover:border-[var(--fb-v2-accent)] active:scale-95"
               style={{ borderColor: "var(--fb-v2-border)" }}
             >
               <ChevronLeft size={17} />
             </button>
-
             <h2 className="text-sm font-semibold">
               {monthNames[month]} {year}
             </h2>
-
             <button
               type="button"
               onClick={() => changeMonth(1)}
               aria-label="Next month"
-              className="cursor-pointer rounded-md border p-2 transition-all duration-200 hover:border-blue-400 hover:bg-white/10 active:scale-95"
+              className="cursor-pointer rounded-md border p-2 transition-all duration-200 hover:border-[var(--fb-v2-accent)] active:scale-95"
               style={{ borderColor: "var(--fb-v2-border)" }}
             >
               <ChevronRight size={17} />
             </button>
           </div>
 
-          {/* Life / Work tabs */}
-
-          <div className="mb-3 flex gap-2">
-            <button
-              type="button"
-              onClick={() => setActiveEventType("life")}
-              className="flex-1 rounded-md px-3 py-2 text-xs font-semibold transition-all"
-              style={{
-                background:
-                  activeEventType === "life" ? "#16866f" : "#303030",
-                color: "#ffffff",
-                border:
-                  activeEventType === "life"
-                    ? "1px solid #24b99b"
-                    : "1px solid #555555",
-              }}
-            >
-              Life
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveEventType("work")}
-              className="flex-1 rounded-md px-3 py-2 text-xs font-semibold transition-all"
-              style={{
-                background:
-                  activeEventType === "work" ? "#55516f" : "#303030",
-                color: "#ffffff",
-                border:
-                  activeEventType === "work"
-                    ? "1px solid #8b83c2"
-                    : "1px solid #555555",
-              }}
-            >
-              Work
-            </button>
+          {/* Type filter tabs */}
+          <div className="mb-3 flex gap-2" role="group" aria-label="Filter events by type">
+            {FILTERS.map((option) => {
+              const active = filter === option.value;
+              const color = option.value === "all" ? "var(--fb-v2-accent)" : typeColor(option.value);
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setFilter(option.value)}
+                  className="flex-1 cursor-pointer rounded-md border px-3 py-2 text-xs font-semibold transition-all"
+                  style={{
+                    background: active ? color : "var(--fb-v2-surface-raised)",
+                    color: active ? "var(--fb-v2-on-accent)" : "var(--fb-v2-text)",
+                    borderColor: active ? color : "var(--fb-v2-border)",
+                  }}
+                >
+                  {option.label}
+                </button>
+              );
+            })}
           </div>
-
-          {/* Weekday headings */}
 
           <div className="mb-2 grid grid-cols-7 gap-[3px]">
-            {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map(
-              (day) => (
-                <div
-                  key={day}
-                  className="py-1 text-center text-[11px] font-semibold"
-                  style={{ color: "var(--fb-v2-text-muted)" }}
-                >
-                  {day}
-                </div>
-              ),
-            )}
+            {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day) => (
+              <div key={day} className="py-1 text-center text-[11px] font-semibold" style={{ color: "var(--fb-v2-text-muted)" }}>
+                {day}
+              </div>
+            ))}
           </div>
-
-          {/* Calendar days */}
 
           <div
             className="grid flex-1 grid-cols-7 gap-[3px]"
-            style={{
-              gridTemplateRows: `repeat(${calendarCells.length / 7}, minmax(55px, 1fr))`,
-            }}
+            style={{ gridTemplateRows: `repeat(${calendarCells.length / 7}, minmax(55px, 1fr))` }}
           >
             {calendarCells.map((day, index) => {
-              const dateKey = day
-                ? formatDate(new Date(year, month, day))
-                : "";
-
-              const dayEvents = events.filter(
-                (calendarEvent) => calendarEvent.date === dateKey,
-              );
-
+              const dateKey = day ? toDateKey(new Date(year, month, day)) : "";
+              const dayEvents = day ? eventsByDate.get(dateKey) ?? [] : [];
               const isSelected = dateKey === selectedDate;
-
               return (
                 <button
                   key={index}
                   type="button"
                   disabled={!day}
                   onClick={() => day && setSelectedDate(dateKey)}
-                  className="relative flex min-h-[55px] min-w-0 flex-col items-start overflow-hidden rounded-md border p-1.5 text-left transition-all duration-200 hover:border-blue-400"
+                  aria-label={day ? `${monthNames[month]} ${day}, ${dayEvents.length} events` : undefined}
+                  className="relative flex min-h-[55px] min-w-0 flex-col items-start overflow-hidden rounded-md border p-1.5 text-left transition-all duration-200 hover:border-[var(--fb-v2-accent)]"
                   style={{
-                    background: isSelected ? "#193d9e" : "#303030",
-                    borderColor: isSelected ? "#2459ff" : "#555555",
-                    color: "#ffffff",
+                    background: isSelected ? "var(--fb-v2-accent-subtle)" : "var(--fb-v2-surface-raised)",
+                    borderColor: isSelected ? "var(--fb-v2-accent)" : "var(--fb-v2-border)",
+                    color: "var(--fb-v2-text)",
                   }}
                 >
                   {day && (
                     <>
                       <span className="text-[10px]">{day}</span>
-
-                      {dayEvents.map((calendarEvent) => (
+                      {dayEvents.slice(0, 3).map((calendarEvent) => (
                         <span
-                          key={calendarEvent.id}
+                          key={eventRowKey(calendarEvent)}
                           role="button"
                           tabIndex={0}
-                          title={`${calendarEvent.title} — Click to edit`}
+                          title={`${calendarEvent.title} — click for details`}
                           onClick={(clickEvent) => {
                             clickEvent.stopPropagation();
-                            openEditEventModal(calendarEvent);
+                            setDialog({ kind: "detail", event: calendarEvent });
                           }}
-                          onKeyDown={(keyboardEvent) =>
-                            handleEventKeyDown(keyboardEvent, calendarEvent)
-                          }
-                          className="mt-1 w-full cursor-pointer rounded px-1 py-1 text-[10px] transition-all duration-200 hover:brightness-125 hover:ring-1 hover:ring-blue-300"
+                          onKeyDown={(keyboardEvent) => handleEventKeyDown(keyboardEvent, calendarEvent)}
+                          className="mt-1 w-full cursor-pointer rounded px-1 py-1 text-[10px] transition-all duration-200 hover:brightness-110"
                           style={{
-                            background: eventColors[calendarEvent.event_type],
-                            color: "#ffffff",
+                            background: typeColor(calendarEvent.event_type),
+                            color: "var(--fb-v2-on-accent)",
+                            opacity: calendarEvent.my_response === "declined" ? 0.5 : 1,
                           }}
                         >
-                          <span className="block truncate font-semibold">
-                            {calendarEvent.title}
-                          </span>
-
-                          <span className="mt-0.5 block truncate text-[9px] text-gray-200">
-                            {calendarEvent.startTime} - {calendarEvent.endTime}
-                          </span>
+                          <span className="block truncate font-semibold">{calendarEvent.title}</span>
+                          <span className="mt-0.5 block truncate text-[9px] opacity-80">{formatTimeRange(calendarEvent)}</span>
                         </span>
                       ))}
-
-                      {dayEvents.length > 0 && (
-                        <span
-                          className="absolute bottom-1 left-1/2 h-1 w-8 -translate-x-1/2 rounded-full"
-                          style={{
-                            background: eventColors[activeEventType],
-                          }}
-                        />
+                      {dayEvents.length > 3 && (
+                        <span className="mt-0.5 text-[9px]" style={{ color: "var(--fb-v2-text-muted)" }}>
+                          +{dayEvents.length - 3} more
+                        </span>
                       )}
                     </>
                   )}
@@ -647,412 +359,201 @@ export function CalendarOverview() {
             })}
           </div>
 
-          {eventsLoading && (
-            <p className="mt-2 text-center text-xs text-gray-400">
+          {eventsQuery.isLoading && (
+            <p className="mt-2 text-center text-xs" style={{ color: "var(--fb-v2-text-subtle)" }}>
               Loading events...
             </p>
           )}
-
-          {eventsError && (
-            <p className="mt-2 text-center text-xs text-red-400">
-              Could not load calendar events. Please try again.
+          {eventsQuery.isError && (
+            <div className="mt-2 flex items-center justify-center gap-2 text-xs" style={{ color: "var(--fb-v2-error)" }}>
+              <span role="alert">{apiErrorMessage(eventsQuery.error, "Could not load calendar events.")}</span>
+              <button type="button" onClick={() => void eventsQuery.refetch()} className="cursor-pointer underline">
+                Retry
+              </button>
+            </div>
+          )}
+          {eventsQuery.isSuccess && eventsQuery.data.length === 0 && (
+            <p className="mt-2 text-center text-xs" style={{ color: "var(--fb-v2-text-subtle)" }}>
+              Nothing scheduled this month.
             </p>
           )}
 
-          {/* Event color legend */}
+          {/* Selected day agenda */}
+          {selectedEvents.length > 0 && (
+            <ul className="mt-3 space-y-1" aria-label="Events on the selected day">
+              {selectedEvents.map((calendarEvent) => (
+                <li key={eventRowKey(calendarEvent)}>
+                  <button
+                    type="button"
+                    onClick={() => setDialog({ kind: "detail", event: calendarEvent })}
+                    className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors hover:bg-[var(--fb-v2-accent-subtle)]"
+                  >
+                    <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: typeColor(calendarEvent.event_type) }} />
+                    <span className="min-w-0 flex-1 truncate font-semibold">{calendarEvent.title}</span>
+                    <span style={{ color: "var(--fb-v2-text-muted)" }}>{formatTimeRange(calendarEvent)}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
 
-          <div className="mt-3 flex items-center justify-center gap-4 text-[10px] text-gray-400">
-            <span className="flex items-center gap-1.5">
-              <span
-                className="h-2 w-2 rounded-full"
-                style={{ background: eventColors.life }}
-              />
-              Life
-            </span>
-
-            <span className="flex items-center gap-1.5">
-              <span
-                className="h-2 w-2 rounded-full"
-                style={{ background: eventColors.work }}
-              />
-              Work
-            </span>
+          <div className="mt-3 flex items-center justify-center gap-4 text-[10px]" style={{ color: "var(--fb-v2-text-subtle)" }}>
+            {FILTERS.filter((option) => option.value !== "all").map((option) => (
+              <span key={option.value} className="flex items-center gap-1.5">
+                <span className="h-2 w-2 rounded-full" style={{ background: typeColor(option.value as CalendarEventType) }} />
+                {option.label}
+              </span>
+            ))}
           </div>
         </section>
 
         {/* To-Do panel */}
-
         <section
           className="flex min-h-[480px] min-w-0 flex-col overflow-hidden rounded-lg border"
-          style={{
-            background: "var(--fb-v2-surface)",
-            borderColor: "var(--fb-v2-border)",
-          }}
+          style={{ background: "var(--fb-v2-surface)", borderColor: "var(--fb-v2-border)" }}
         >
-          {/* To-Do header */}
-
-          <div
-            className="flex items-center justify-between border-b px-3 py-3"
-            style={{ borderColor: "var(--fb-v2-border)" }}
-          >
+          <div className="flex items-center justify-between border-b px-3 py-3" style={{ borderColor: "var(--fb-v2-border)" }}>
             <h2 className="text-sm font-semibold">To-Do</h2>
-
             <button
               type="button"
               aria-label="Add to-do"
-              onClick={addTodo}
-              className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-[#1748f5] text-white transition-all duration-200 hover:scale-110 hover:bg-blue-700 hover:shadow-lg hover:shadow-blue-500/20 active:scale-95"
+              onClick={() => {
+                setEditingTodoId(null);
+                setIsAddingTodo(true);
+                setNewTodoDraft("");
+              }}
+              className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full transition-all duration-200 hover:scale-110 active:scale-95"
+              style={{ background: "var(--fb-v2-accent)", color: "var(--fb-v2-on-accent)" }}
             >
               <Plus size={15} />
             </button>
           </div>
 
-          {/* To-Do items */}
-
           <div className="flex-1">
-            {todosLoading && (
-              <p className="px-3 py-6 text-center text-xs text-gray-400">
+            {todoMutationError !== undefined && (
+              <div className="px-3 pt-3">
+                <InlineMessage tone="error">{apiErrorMessage(todoMutationError)}</InlineMessage>
+              </div>
+            )}
+            {todosQuery.isLoading && (
+              <p className="px-3 py-6 text-center text-xs" style={{ color: "var(--fb-v2-text-subtle)" }}>
                 Loading tasks...
               </p>
             )}
-
-            {todosError && (
-              <p className="px-3 py-6 text-center text-xs text-red-400">
-                Could not load tasks. Please try again.
+            {todosQuery.isError && (
+              <p role="alert" className="px-3 py-6 text-center text-xs" style={{ color: "var(--fb-v2-error)" }}>
+                {apiErrorMessage(todosQuery.error, "Could not load tasks. Please try again.")}
               </p>
             )}
 
-            {!todosLoading &&
-              todos.map((todo) => (
-                <div
-                  key={todo.id}
-                  className="flex items-center gap-2 border-b px-3 py-3 transition-colors duration-200 hover:bg-white/5"
-                  style={{ borderColor: "var(--fb-v2-border)" }}
-                >
-                  <input
-                    type="checkbox"
-                    checked={todo.completed}
-                    onChange={() => toggleTodo(todo.id)}
-                    aria-label={`Mark ${todo.title || "task"} as completed`}
-                    className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-blue-600"
-                  />
-
-                  {editingTodoId === todo.id ? (
-                    <input
-                      autoFocus
-                      value={todoDraft}
-                      onChange={(event) => setTodoDraft(event.target.value)}
-                      onKeyDown={(event) =>
-                        handleTodoKeyDown(event, todo.id)
-                      }
-                      onBlur={() => {
-                        if (editingTodoId === todo.id) {
-                          saveTodoEdit(todo.id);
-                        }
-                      }}
-                      placeholder="Enter task name"
-                      aria-label="Edit task name"
-                      className="min-w-0 flex-1 rounded border border-blue-500 bg-[#292929] px-2 py-1 text-xs text-white outline-none focus:ring-1 focus:ring-blue-500"
-                    />
-                  ) : (
-                    <span
-                      className={`min-w-0 flex-1 text-left text-[12px] ${
-                        todo.completed ? "line-through opacity-50" : ""
-                      }`}
-                    >
-                      {todo.title}
-                    </span>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (editingTodoId === todo.id) {
-                        saveTodoEdit(todo.id);
-                      } else {
-                        startEditingTodo(todo);
-                      }
-                    }}
-                    aria-label={
-                      editingTodoId === todo.id ? "Save task" : "Edit task"
-                    }
-                    title={
-                      editingTodoId === todo.id ? "Save task" : "Edit task"
-                    }
-                    className="shrink-0 cursor-pointer rounded p-1 text-gray-400 transition-all duration-200 hover:bg-blue-500/20 hover:text-blue-300 active:scale-95"
-                  >
-                    {editingTodoId === todo.id ? (
-                      <Check size={14} />
-                    ) : (
-                      <Pencil size={13} />
-                    )}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => deleteTodoItem(todo.id)}
-                    aria-label="Delete task"
-                    title="Delete task"
-                    className="shrink-0 cursor-pointer rounded p-1 text-gray-400 transition-all duration-200 hover:bg-red-500/20 hover:text-red-300 active:scale-95"
-                  >
-                    <Trash2 size={13} />
-                  </button>
-                </div>
-              ))}
-
-            {/* Inline new To-Do input */}
-
-            {isAddingTodo && (
+            {todos.map((todo) => (
               <div
-                className="flex items-center gap-2 border-b px-3 py-3"
+                key={todo.id}
+                className="flex items-center gap-2 border-b px-3 py-3 transition-colors duration-200 hover:bg-[var(--fb-v2-accent-subtle)]"
                 style={{ borderColor: "var(--fb-v2-border)" }}
               >
                 <input
                   type="checkbox"
-                  disabled
-                  className="mt-0.5 h-4 w-4 shrink-0 opacity-30"
+                  checked={todo.completed}
+                  onChange={() => toggleTodo(todo)}
+                  aria-label={`Mark ${todo.title || "task"} as completed`}
+                  className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-[var(--fb-v2-accent)]"
                 />
+                {editingTodoId === todo.id ? (
+                  <input
+                    autoFocus
+                    value={todoDraft}
+                    maxLength={CALENDAR_LIMITS.todoTitle}
+                    onChange={(event) => setTodoDraft(event.target.value)}
+                    onKeyDown={(event) => handleTodoKeyDown(event, todo.id)}
+                    onBlur={() => saveTodoEdit(todo.id)}
+                    placeholder="Enter task name"
+                    aria-label="Edit task name"
+                    className="fb-v2-input min-w-0 flex-1 !px-2 !py-1 !text-xs"
+                  />
+                ) : (
+                  <span className={`min-w-0 flex-1 break-words text-left text-[12px] ${todo.completed ? "line-through opacity-50" : ""}`}>
+                    {todo.title}
+                  </span>
+                )}
+                {editingTodoId !== todo.id && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingTodoId(todo.id);
+                      setTodoDraft(todo.title);
+                    }}
+                    aria-label="Edit task"
+                    title="Edit task"
+                    className={iconButton}
+                    style={{ color: "var(--fb-v2-text-subtle)" }}
+                  >
+                    <Pencil size={13} />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    deleteTodoMutation.mutate(todo.id);
+                    if (editingTodoId === todo.id) cancelTodoEdit();
+                  }}
+                  aria-label="Delete task"
+                  title="Delete task"
+                  className={iconButton}
+                  style={{ color: "var(--fb-v2-text-subtle)" }}
+                >
+                  <Trash2 size={13} />
+                </button>
+              </div>
+            ))}
 
+            {isAddingTodo && (
+              <div className="flex items-center gap-2 border-b px-3 py-3" style={{ borderColor: "var(--fb-v2-border)" }}>
+                <input type="checkbox" disabled aria-hidden className="mt-0.5 h-4 w-4 shrink-0 opacity-30" />
                 <input
                   autoFocus
                   value={newTodoDraft}
+                  maxLength={CALENDAR_LIMITS.todoTitle}
                   onChange={(event) => setNewTodoDraft(event.target.value)}
                   onKeyDown={handleNewTodoKeyDown}
-                  onBlur={() => {
-                    if (isAddingTodo) {
-                      saveNewTodo();
-                    }
-                  }}
                   placeholder="Enter task name"
                   aria-label="New task name"
-                  className="min-w-0 flex-1 rounded border border-blue-500 bg-[#292929] px-2 py-1 text-xs text-white outline-none focus:ring-1 focus:ring-blue-500"
+                  className="fb-v2-input min-w-0 flex-1 !px-2 !py-1 !text-xs"
                 />
-
-                <button
-                  type="button"
-                  onClick={saveNewTodo}
-                  aria-label="Save new task"
-                  title="Save"
-                  className="shrink-0 cursor-pointer rounded p-1 text-gray-400 transition-all duration-200 hover:bg-blue-500/20 hover:text-blue-300 active:scale-95"
-                >
+                <button type="button" onClick={saveNewTodo} aria-label="Save new task" title="Save" className={iconButton}>
                   <Check size={14} />
                 </button>
-
-                <button
-                  type="button"
-                  onClick={cancelNewTodo}
-                  aria-label="Cancel new task"
-                  title="Cancel"
-                  className="shrink-0 cursor-pointer rounded p-1 text-gray-400 transition-all duration-200 hover:bg-red-500/20 hover:text-red-300 active:scale-95"
-                >
+                <button type="button" onClick={cancelNewTodo} aria-label="Cancel new task" title="Cancel" className={iconButton}>
                   <X size={14} />
                 </button>
               </div>
             )}
 
-            {todos.length === 0 &&
-              !isAddingTodo &&
-              !todosLoading &&
-              !todosError && (
-                <p className="px-3 py-6 text-center text-xs text-gray-400">
-                  No tasks yet. Click + to add a task.
-                </p>
-              )}
+            {todosQuery.isSuccess && todos.length === 0 && !isAddingTodo && (
+              <p className="px-3 py-6 text-center text-xs" style={{ color: "var(--fb-v2-text-subtle)" }}>
+                No tasks yet. Click + to add a task.
+              </p>
+            )}
           </div>
         </section>
       </div>
 
-      {/* New Event / Edit Event modal */}
-
-      {showEventModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget) {
-              closeEventModal();
-            }
-          }}
-        >
-          <form
-            onSubmit={saveEvent}
-            className="w-full max-w-[420px] overflow-hidden rounded-lg border shadow-2xl"
-            style={{
-              background: "#454344",
-              borderColor: "#575454",
-              color: "#ffffff",
-            }}
-          >
-            {/* Modal header */}
-
-            <div
-              className="flex items-center justify-between border-b px-4 py-3"
-              style={{ borderColor: "#5b5959" }}
-            >
-              <h2 className="text-base font-semibold">
-                {editingEventId !== null ? "Edit Event" : "New Event"}
-              </h2>
-
-              <button
-                type="button"
-                onClick={closeEventModal}
-                aria-label="Close event form"
-                className="cursor-pointer rounded-md p-1 transition-all duration-200 hover:bg-white/10 hover:text-gray-300 active:scale-95"
-              >
-                <X size={19} />
-              </button>
-            </div>
-
-            <div className="space-y-3 p-4">
-              {/* Event name */}
-
-              <label className="block space-y-1">
-                <span className="text-[11px] font-semibold text-gray-300">
-                  Event Name
-                </span>
-
-                <input
-                  required
-                  value={eventName}
-                  onChange={(event) => setEventName(event.target.value)}
-                  placeholder="e.g. Design review"
-                  className="w-full rounded-md border px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
-                  style={{
-                    background: "#292929",
-                    borderColor: "#555555",
-                  }}
-                />
-              </label>
-
-              {/* Event type */}
-
-              <label className="block space-y-1">
-                <span className="text-[11px] font-semibold text-gray-300">
-                  Event Type
-                </span>
-
-                <select
-                  value={eventType}
-                  onChange={(event) =>
-                    setEventType(event.target.value as CalendarEventType)
-                  }
-                  className="w-full rounded-md border px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
-                  style={{
-                    background: "#292929",
-                    borderColor: "#555555",
-                    color: "#ffffff",
-                  }}
-                >
-                  <option value="life">Life</option>
-                  <option value="work">Work</option>
-                </select>
-              </label>
-
-              {/* Date */}
-
-              <label className="block space-y-1">
-                <span className="text-[11px] font-semibold text-gray-300">
-                  Date
-                </span>
-
-                <span className="relative block">
-                  <CalendarDays
-                    size={15}
-                    className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-gray-400"
-                  />
-
-                  <input
-                    required
-                    type="date"
-                    value={eventDate}
-                    onChange={(event) => setEventDate(event.target.value)}
-                    className="w-full rounded-md border px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
-                    style={{
-                      background: "#292929",
-                      borderColor: "#555555",
-                      colorScheme: "dark",
-                    }}
-                  />
-                </span>
-              </label>
-
-              {/* Start and end time */}
-
-              <div className="space-y-1">
-                <span className="text-[11px] font-semibold text-gray-300">
-                  Time
-                </span>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <label className="relative">
-                    <Clock
-                      size={14}
-                      className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-gray-400"
-                    />
-
-                    <input
-                      required
-                      type="time"
-                      value={startTime}
-                      onChange={(event) => setStartTime(event.target.value)}
-                      className="w-full rounded-md border px-2 py-2 text-sm outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
-                      style={{
-                        background: "#292929",
-                        borderColor: "#555555",
-                        colorScheme: "dark",
-                      }}
-                    />
-                  </label>
-
-                  <label className="relative">
-                    <Clock
-                      size={14}
-                      className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-gray-400"
-                    />
-
-                    <input
-                      required
-                      type="time"
-                      value={endTime}
-                      onChange={(event) => setEndTime(event.target.value)}
-                      className="w-full rounded-md border px-2 py-2 text-sm outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
-                      style={{
-                        background: "#292929",
-                        borderColor: "#555555",
-                        colorScheme: "dark",
-                      }}
-                    />
-                  </label>
-                </div>
-              </div>
-            </div>
-
-            {/* Modal footer */}
-
-            <div className="flex items-center justify-between px-4 pb-4">
-              {editingEventId !== null ? (
-                <button
-                  type="button"
-                  onClick={deleteEvent}
-                  className="flex cursor-pointer items-center gap-2 rounded-md border border-red-500/50 px-3 py-2 text-xs font-semibold text-red-300 transition-all duration-200 hover:bg-red-500/20 hover:shadow-lg hover:shadow-red-500/10 active:scale-95"
-                >
-                  <Trash2 size={14} />
-                  Delete
-                </button>
-              ) : (
-                <span />
-              )}
-
-              <button
-                type="submit"
-                disabled={isSavingEvent}
-                className="flex cursor-pointer items-center gap-2 rounded-md bg-[#1748f5] px-5 py-2 text-xs font-semibold text-white transition-all duration-200 hover:bg-blue-700 hover:shadow-lg hover:shadow-blue-500/20 active:scale-95 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                <Check size={14} />
-                {isSavingEvent ? "Saving..." : "Save"}
-              </button>
-            </div>
-          </form>
-        </div>
+      {dialog?.kind === "form" && (
+        <EventFormDialog
+          event={dialog.event}
+          defaultDate={selectedDate}
+          defaultType={filter === "all" ? "meeting" : filter}
+          onClose={() => setDialog(null)}
+          onSaved={handleSaved}
+        />
+      )}
+      {dialog?.kind === "detail" && (
+        <EventDetailDialog
+          event={dialog.event}
+          notice={dialog.notice}
+          onClose={() => setDialog(null)}
+          onEdit={(event) => setDialog({ kind: "form", event })}
+        />
       )}
     </div>
   );

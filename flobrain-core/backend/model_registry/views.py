@@ -9,25 +9,17 @@ from users.views import get_user_from_request
 
 from .models import AIModel
 from .serializers import AIModelSerializer
+from flobrain.api_errors import conflict, not_found, unauthorized, validation_error
 
 
 def _authentication_error(request):
     if get_user_from_request(request):
         return None
-    return Response(
-        {
-            "error": "Authentication required",
-            "details": "Valid Bearer token required",
-        },
-        status=status.HTTP_401_UNAUTHORIZED,
-    )
+    return unauthorized()
 
 
 def _validation_error(serializer):
-    return Response(
-        {"error": "Validation failed", "details": serializer.errors},
-        status=status.HTTP_400_BAD_REQUEST,
-    )
+    return validation_error(serializer.errors)
 
 
 class AIModelListCreateView(APIView):
@@ -58,13 +50,7 @@ class AIModelListCreateView(APIView):
         try:
             serializer.save()
         except IntegrityError:
-            return Response(
-                {
-                    "error": "Model already exists",
-                    "details": "This provider already has a model with this name.",
-                },
-                status=status.HTTP_409_CONFLICT,
-            )
+            return conflict("This provider already has a model with this name.")
         return Response(serializer.data, status=status.HTTP_201_CREATED)
 
 
@@ -107,10 +93,7 @@ class AIModelDetailView(APIView):
         try:
             return AIModel.objects.get(pk=pk), None
         except AIModel.DoesNotExist:
-            return None, Response(
-                {"error": "Not found", "details": "Registered model not found"},
-                status=status.HTTP_404_NOT_FOUND,
-            )
+            return None, not_found("Registered model not found")
 
     def get(self, request, pk):
         auth_error = _authentication_error(request)
@@ -138,13 +121,7 @@ class AIModelDetailView(APIView):
         try:
             serializer.save()
         except IntegrityError:
-            return Response(
-                {
-                    "error": "Model already exists",
-                    "details": "This provider already has a model with this name.",
-                },
-                status=status.HTTP_409_CONFLICT,
-            )
+            return conflict("This provider already has a model with this name.")
         return Response(serializer.data)
 
     def delete(self, request, pk):

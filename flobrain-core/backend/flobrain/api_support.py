@@ -10,6 +10,17 @@ from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.throttling import SimpleRateThrottle
 
+from flobrain.api_errors import (  # noqa: F401  (re-exported for views)
+    AUTH_REQUIRED_DETAIL,
+    bad_request,
+    conflict,
+    error_response,
+    not_found,
+    server_error,
+    validation_error,
+)
+from flobrain.api_errors import forbidden as _forbidden
+from flobrain.api_errors import unauthorized as _unauthorized
 from users.views import get_user_from_request
 
 
@@ -25,14 +36,11 @@ def authenticate(request):
 
 
 def unauthorized():
-    return Response(
-        {"detail": "Authentication required. Valid Bearer token required."},
-        status=status.HTTP_401_UNAUTHORIZED,
-    )
+    return _unauthorized()
 
 
 def forbidden(detail="You do not have permission to perform this action."):
-    return Response({"detail": detail}, status=status.HTTP_403_FORBIDDEN)
+    return _forbidden(detail)
 
 
 class JWTUserRateThrottle(SimpleRateThrottle):
