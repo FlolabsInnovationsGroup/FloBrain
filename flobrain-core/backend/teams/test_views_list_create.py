@@ -34,7 +34,8 @@ class TeamListCreateViewTests(TestCase):
     def test_get_without_token_returns_401(self):
         response = self.client.get(URL)
         self.assertEqual(response.status_code, 401)
-        self.assertIn("error", response.json())
+        self.assertIn("detail", response.json())
+        self.assertNotIn("error", response.json())
 
     def test_get_with_invalid_token_returns_401(self):
         self.auth("not-a-real-token")
@@ -159,8 +160,8 @@ class TeamListCreateViewTests(TestCase):
 
         self.assertEqual(response.status_code, 400)
         data = response.json()
-        self.assertEqual(data["error"], "Validation failed")
-        self.assertIn("name", data["details"])
+        self.assertNotIn("error", data)
+        self.assertIn("name", data)
         self.assertFalse(Team.objects.exists())
 
     def test_post_blank_name_returns_400(self):
@@ -168,7 +169,7 @@ class TeamListCreateViewTests(TestCase):
         response = self.client.post(URL, {"name": ""}, format="json")
 
         self.assertEqual(response.status_code, 400)
-        self.assertIn("name", response.json()["details"])
+        self.assertIn("name", response.json())
 
    
 class TeamDetailViewTests(TestCase):

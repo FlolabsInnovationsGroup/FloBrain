@@ -13,15 +13,16 @@ import {
   TASK_PRIORITY_OPTIONS,
   TASK_STATUS_LABELS,
   emptyCreateTaskForm,
+  peopleForTeam,
   todayISO,
   toCreateTaskInput,
   validateCreateTask,
   type CreateTaskErrors,
   type CreateTaskField,
   type CreateTaskFormState,
+  type TaskFormOptions,
 } from "@/lib/tasks";
 import type { CreateTaskInput, TaskStatus } from "@/types/task";
-import type { TaskFormOptions } from "./mockTaskOptions";
 
 import "./CreateTaskForm.css";
 
@@ -55,11 +56,14 @@ type CreateTaskFormProps = {
   /** Called with the validated payload. The form itself never saves anything. */
   onSubmit: (input: CreateTaskInput) => void;
   onCancel: () => void;
+  /** Disables the submit button while the task is being saved. */
+  submitting?: boolean;
 };
 
-export function CreateTaskForm({ options, onSubmit, onCancel }: CreateTaskFormProps) {
+export function CreateTaskForm({ options, onSubmit, onCancel, submitting = false }: CreateTaskFormProps) {
   const [form, setForm] = useState<CreateTaskFormState>(emptyCreateTaskForm);
   const [errors, setErrors] = useState<CreateTaskErrors>({});
+  const teamPeople = peopleForTeam(options.people, form.teamId);
 
   function update<K extends keyof CreateTaskFormState>(field: K, value: CreateTaskFormState[K]) {
     setForm((previous) => ({ ...previous, [field]: value }));
@@ -148,7 +152,7 @@ export function CreateTaskForm({ options, onSubmit, onCancel }: CreateTaskFormPr
               onChange={(event) => update("projectManagerId", event.target.value)}
             >
               <option value="">Choose a manager</option>
-              {options.people.map((person) => (
+              {teamPeople.map((person) => (
                 <option key={person.id} value={person.id}>
                   {person.label}
                 </option>
@@ -177,7 +181,20 @@ export function CreateTaskForm({ options, onSubmit, onCancel }: CreateTaskFormPr
             {...control("teamId")}
             className="fb-v2-task-input"
             value={form.teamId}
-            onChange={(event) => update("teamId", event.target.value)}
+            onChange={(event) => {
+              const teamId = event.target.value;
+              // Assignees and the manager must be members of the chosen team.
+              const allowed = new Set(peopleForTeam(options.people, teamId).map((p) => p.id));
+              setForm((previous) => ({
+                ...previous,
+                teamId,
+                assigneeIds: previous.assigneeIds.filter((personId) => allowed.has(personId)),
+                projectManagerId: allowed.has(previous.projectManagerId)
+                  ? previous.projectManagerId
+                  : "",
+              }));
+              setErrors((previous) => ({ ...previous, teamId: undefined }));
+            }}
           >
             <option value="">Choose a team</option>
             {options.teams.map((team) => (
@@ -264,7 +281,7 @@ export function CreateTaskForm({ options, onSubmit, onCancel }: CreateTaskFormPr
 
       <MemberPicker
         label="Add members"
-        options={options.people}
+        options={teamPeople}
         selectedIds={form.assigneeIds}
         onChange={(ids) => update("assigneeIds", ids)}
       />
@@ -273,8 +290,8 @@ export function CreateTaskForm({ options, onSubmit, onCancel }: CreateTaskFormPr
         <button type="button" className="fb-v2-task-btn" onClick={onCancel}>
           Cancel
         </button>
-        <button type="submit" className="fb-v2-task-btn">
-          Create Task
+        <button type="submit" className="fb-v2-task-btn" disabled={submitting} aria-busy={submitting}>
+          {submitting ? "Creating…" : "Create Task"}
         </button>
       </div>
     </form>

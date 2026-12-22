@@ -1,10 +1,11 @@
 """
-Report weeks.
+Report weeks and months.
 
 A week starts on settings.WEEK_START_DAY (0 = Monday ... 6 = Sunday) at
-midnight in settings.REPORT_TIMEZONE, and lasts until the next such midnight.
-Boundaries are computed on calendar dates and then localised, so a week that
-contains a daylight-saving change is 167 or 169 hours long, not always 168.
+midnight in settings.REPORT_TIMEZONE.
+
+Boundaries are computed on calendar dates and then localised, so weeks
+containing daylight-saving changes can be 167 or 169 hours long.
 """
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, tzinfo
@@ -30,7 +31,6 @@ def get_report_timezone():
     try:
         return ZoneInfo(name)
     except (KeyError, ValueError) as exc:
-        # ZoneInfoNotFoundError is a KeyError.
         raise ImproperlyConfigured(
             f"REPORT_TIMEZONE {name!r} is not a known IANA time zone."
         ) from exc
@@ -47,22 +47,31 @@ def get_week_start_day():
     return value
 
 
+def start_of_day(day, tz):
+    return datetime.combine(day, time.min, tzinfo=tz)
+
+
 @dataclass(frozen=True)
 class WeekWindow:
-    start_date: date  # first day of the week
-    end_date: date  # last day of the week (inclusive)
-    start: datetime  # aware, start_date at 00:00 in tz
-    end: datetime  # aware, exclusive: the day after end_date at 00:00 in tz
+    start_date: date
+    end_date: date
+    start: datetime
+    end: datetime
     tz: tzinfo
     week_start_day: int
 
     def previous(self):
         return week_window_for(
-            self.start_date - timedelta(days=7), self.tz, self.week_start_day
+            self.start_date - timedelta(days=7),
+            self.tz,
+            self.week_start_day,
         )
 
     def days(self):
-        return [self.start_date + timedelta(days=i) for i in range(7)]
+        return [
+            self.start_date + timedelta(days=i)
+            for i in range(7)
+        ]
 
     def as_dict(self):
         return {
@@ -73,14 +82,11 @@ class WeekWindow:
         }
 
 
-def start_of_day(day, tz):
-    return datetime.combine(day, time.min, tzinfo=tz)
-
-
 def week_window_for(day, tz, week_start_day):
     offset = (day.weekday() - week_start_day) % 7
     start_date = day - timedelta(days=offset)
     end_date = start_date + timedelta(days=6)
+
     return WeekWindow(
         start_date=start_date,
         end_date=end_date,
@@ -96,4 +102,96 @@ def report_week(day=None):
     tz = get_report_timezone()
     if day is None:
         day = timezone.now().astimezone(tz).date()
+
     return week_window_for(day, tz, get_week_start_day())
+
+
+@dataclass(frozen=True)
+class MonthWindow:
+    start_date: date
+    end_date: date
+    start: datetime
+    end: datetime
+    tz: tzinfo
+
+    def days(self):
+        """Return every calendar date in this month."""
+        return [
+            self.start_date + timedelta(days=i)
+            for i in range((self.end_date - self.start_date).days + 1)
+        ]
+
+    def weeks(self):
+        """
+        Return calendar weeks overlapping this month.
+
+        The first and last weeks are clipped to the month boundaries.
+        """
+        week_start_day = get_week_start_day()
+        weeks = []
+        current_day = self.start_date
+
+        while current_day <= self.end_date:
+            full_week = week_window_for(
+                current_day,
+                self.tz,
+                week_start_day,
+            )
+
+            clipped_start = max(full_week.start_date, self.start_date)
+            clipped_end = min(full_week.end_date, self.end_date)
+
+            weeks.append(
+                WeekWindow(
+                    start_date=clipped_start,
+                    end_date=clipped_end,
+                    start=start_of_day(clipped_start, self.tz),
+                    end=start_of_day(
+                        clipped_end + timedelta(days=1),
+                        self.tz,
+                    ),
+                    tz=self.tz,
+                    week_start_day=week_start_day,
+                )
+            )
+
+            current_day = clipped_end + timedelta(days=1)
+
+        return weeks
+
+    def as_dict(self):
+        return {
+            "month": self.start_date.strftime("%Y-%m"),
+            "start_date": self.start_date.isoformat(),
+            "end_date": self.end_date.isoformat(),
+            "timezone": getattr(self.tz, "key", str(self.tz)),
+        }
+
+
+def month_window_for(day, tz):
+    """Return the calendar month containing `day` in the given timezone."""
+    start_date = date(day.year, day.month, 1)
+
+    if day.month == 12:
+        next_month = date(day.year + 1, 1, 1)
+    else:
+        next_month = date(day.year, day.month + 1, 1)
+
+    end_date = next_month - timedelta(days=1)
+
+    return MonthWindow(
+        start_date=start_date,
+        end_date=end_date,
+        start=start_of_day(start_date, tz),
+        end=start_of_day(next_month, tz),
+        tz=tz,
+    )
+
+
+def report_month(day=None):
+    """The month containing `day`, or the current month when day is None."""
+    tz = get_report_timezone()
+    if day is None:
+        day = timezone.now().astimezone(tz).date()
+
+    return month_window_for(day, tz)

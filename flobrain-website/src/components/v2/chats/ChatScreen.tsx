@@ -43,7 +43,18 @@ export function ChatScreen({
 }: ChatScreenProps) {
   const router = useRouter();
   const [notice, setNotice] = useState<string | null>(null);
-  const { messages, loading, loadError, pending, sendError, send, retry } = session;
+
+  const {
+    messages,
+    loading,
+    loadError,
+    pending,
+    sendError,
+    send,
+    retry,
+    feedback,
+  } = session;
+
   const started = messages.length > 0;
 
   function handleSend(submission: ComposerSubmission) {
@@ -51,11 +62,13 @@ export function ChatScreen({
       setNotice(VOICE_NOT_READY_MESSAGE);
       return;
     }
+
     setNotice(null);
     send(submissionText(submission));
   }
 
   let body: ReactNode;
+
   if (loading) {
     body = (
       <div className="fb-v2-chat-thread" aria-busy="true">
@@ -70,7 +83,14 @@ export function ChatScreen({
       </p>
     );
   } else if (started) {
-    body = <ChatThread messages={messages} pending={pending} onFollowUp={send} />;
+    body = (
+      <ChatThread
+        messages={messages}
+        pending={pending}
+        onFollowUp={send}
+        onFeedback={feedback}
+      />
+    );
   } else {
     body = renderWelcome?.(send);
   }
@@ -78,6 +98,7 @@ export function ChatScreen({
   return (
     <div className="fb-v2-chat">
       <ChatHeader title={title} subtitle={subtitle} workspace={workspace} />
+
       <div
         className={
           started || loading || loadError
@@ -86,11 +107,14 @@ export function ChatScreen({
         }
       >
         {body}
+
         {sendError ? (
           <div className="fb-v2-chat-error-row" role="alert">
             <AlertCircle size={20} strokeWidth={1.75} aria-hidden="true" />
             <div className="fb-v2-chat-error-body">
-              <p className="fb-v2-chat-error-title">FloBrain couldn&apos;t answer this time</p>
+              <p className="fb-v2-chat-error-title">
+                FloBrain couldn&apos;t answer this time
+              </p>
               <p className="fb-v2-chat-error-text">{sendError}</p>
               <button type="button" className="fb-v2-chat-btn" onClick={retry}>
                 <RotateCw size={14} aria-hidden="true" />
@@ -99,12 +123,14 @@ export function ChatScreen({
             </div>
           </div>
         ) : null}
+
         {notice ? (
           <p className="fb-v2-chat-error" role="status">
             {notice}
           </p>
         ) : null}
       </div>
+
       <ChatComposer
         placeholder={composerPlaceholder}
         initialValue={initialPrompt}

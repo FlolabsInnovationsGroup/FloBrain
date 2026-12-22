@@ -1,6 +1,35 @@
-import type { CreateTaskInput, TaskPriority, TaskStatus } from "@/types/task";
+import type { CreateTaskInput, ProjectPriority, TaskOption, TaskPriority, TaskStatus } from "@/types/task";
+import type { TaskWritePayload } from "@/lib/api/tasks";
+
+export type TaskProjectOption = TaskOption & {
+  /** Used to prefill the form's team when the project is chosen. */
+  teamId?: string;
+  /** Used to prefill the form's project manager when the project is chosen. */
+  projectManagerId?: string;
+};
+
+export type TaskPersonOption = TaskOption & {
+  /** Teams the person belongs to. When set, the form only offers people on the chosen team. */
+  teamIds?: readonly string[];
+};
+
+export type TaskFormOptions = {
+  projects: readonly TaskProjectOption[];
+  teams: readonly TaskOption[];
+  people: readonly TaskPersonOption[];
+};
+
+/** People who can be picked for the chosen team (everyone when no team is chosen yet). */
+export function peopleForTeam(
+  people: readonly TaskPersonOption[],
+  teamId: string
+): readonly TaskPersonOption[] {
+  if (!teamId) return people;
+  return people.filter((person) => !person.teamIds || person.teamIds.includes(teamId));
+}
 
 export const TASK_PRIORITY_LABELS: Record<TaskPriority, string> = {
+  urgent: "Urgent",
   high: "High",
   medium: "Medium",
   low: "Low",
@@ -15,6 +44,13 @@ export const TASK_STATUS_LABELS: Record<TaskStatus, string> = {
 };
 
 export const TASK_PRIORITY_OPTIONS: readonly { value: TaskPriority; label: string }[] = [
+  { value: "urgent", label: TASK_PRIORITY_LABELS.urgent },
+  { value: "high", label: TASK_PRIORITY_LABELS.high },
+  { value: "medium", label: TASK_PRIORITY_LABELS.medium },
+  { value: "low", label: TASK_PRIORITY_LABELS.low },
+];
+
+export const PROJECT_PRIORITY_OPTIONS: readonly { value: ProjectPriority; label: string }[] = [
   { value: "high", label: TASK_PRIORITY_LABELS.high },
   { value: "medium", label: TASK_PRIORITY_LABELS.medium },
   { value: "low", label: TASK_PRIORITY_LABELS.low },
@@ -63,6 +99,8 @@ export const CREATE_TASK_FIELD_ORDER: readonly CreateTaskField[] = [
 ];
 
 export const TASK_TITLE_MAX_LENGTH = 120;
+export const TASK_DESCRIPTION_MAX_LENGTH = 10000;
+export const TASK_SECTION_TEXT_MAX_LENGTH = 5000;
 
 export function emptyCreateTaskForm(): CreateTaskFormState {
   return {
@@ -118,6 +156,9 @@ export function validateCreateTask(
   else if (form.dueDate < today) errors.dueDate = "The due date cannot be in the past.";
   if (!form.teamId) errors.teamId = "Choose a team.";
   if (!form.description.trim()) errors.description = "Enter a description.";
+  else if (form.description.trim().length > TASK_DESCRIPTION_MAX_LENGTH) {
+    errors.description = `Description must be ${TASK_DESCRIPTION_MAX_LENGTH} characters or fewer.`;
+  }
 
   return errors;
 }
@@ -161,4 +202,28 @@ export function formatDueDate(iso: string): string {
     month: "short",
     day: "numeric",
   });
+}
+
+/** Body of POST /api/tasks/teams/{team_id}/tasks/ for a validated create-task form. */
+export function toTaskWritePayload(input: CreateTaskInput): TaskWritePayload {
+  const projectId = Number(input.projectId);
+  return {
+    title: input.title,
+    description: input.description,
+    priority: input.priority,
+    // "active" / "pending" are accepted as aliases of in_progress / todo.
+    status: input.status === "overdue" ? "pending" : input.status,
+    due_date: input.dueDate || null,
+    project_id: Number.isSafeInteger(projectId) && projectId > 0 ? projectId : null,
+    project_manager_id: input.projectManagerId || null,
+    assignee_ids: [...input.assigneeIds],
+    sections: {
+      objective: input.sections.objective.slice(0, TASK_SECTION_TEXT_MAX_LENGTH),
+      context: input.sections.context.slice(0, TASK_SECTION_TEXT_MAX_LENGTH),
+      requirements: input.sections.requirements.slice(0, 50),
+      steps: input.sections.steps.slice(0, 50),
+      deliverables: input.sections.deliverables.slice(0, 50),
+      acceptance_criteria: input.sections.acceptanceCriteria.slice(0, 50),
+    },
+  };
 }

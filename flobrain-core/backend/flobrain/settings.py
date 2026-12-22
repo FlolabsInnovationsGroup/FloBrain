@@ -95,6 +95,8 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    # First: ALB health probes skip host validation and the HTTPS redirect.
+    "flobrain.health.HealthCheckMiddleware",
     "corsheaders.middleware.CorsMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
@@ -207,6 +209,11 @@ STATIC_URL = "static/"
 MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "media"
 
+# Uploads: local disk unless MEDIA_S3_BUCKET is set (required on ECS).
+from flobrain.storage_config import storages_from_env  # noqa: E402
+
+STORAGES = storages_from_env(os.environ)
+
 # CORS: allow only the confirmed frontend origin(s) to call this API.
 # Team-confirmed (see backend security report): the only approved origin right
 # now is https://flobrain.ai. Do NOT add www/staging/other origins without a
@@ -234,6 +241,20 @@ if DEBUG:
             _cors_env_origins + ["http://localhost:3000", "http://127.0.0.1:3000"]
         )
     )
+
+# Browser origins allowed to open the Flo-Chat WebSocket (ws/chat/...).
+# Channels' default only checks ALLOWED_HOSTS, which is the *backend* host, so a
+# frontend on another domain (https://flobrain.ai -> api.flobrain.ai) would be
+# refused. Defaults to the CORS origins + CSRF-trusted origins + ALLOWED_HOSTS;
+# set WEBSOCKET_ALLOWED_ORIGINS (comma-separated, scheme included) to override.
+_ws_env_origins = [
+    o.strip()
+    for o in os.environ.get("WEBSOCKET_ALLOWED_ORIGINS", "").split(",")
+    if o.strip()
+]
+WEBSOCKET_ALLOWED_ORIGINS = _ws_env_origins or list(
+    dict.fromkeys(CORS_ALLOWED_ORIGINS + CSRF_TRUSTED_ORIGINS + ALLOWED_HOSTS)
+)
 
 # --- AWS Application Load Balancer / HTTPS ---
 # Confirmed architecture: clients -> ALB (TLS terminated on the ALB's HTTPS
@@ -325,6 +346,10 @@ MULTIMODAL_SERVICE_URL = os.environ.get(
     "MULTIMODAL_SERVICE_URL", "http://35.153.90.219:8000"
 ).rstrip("/")
 MULTIMODAL_API_KEY = os.environ.get("MULTIMODAL_API_KEY", "")
+# Credentials (API key, request tokens) go to the multimodal service only over
+# https, or loopback. True only when the URL is on a private network (VPC
+# address, Docker network); never for a public IP.
+MULTIMODAL_ALLOW_HTTP = os.environ.get("MULTIMODAL_ALLOW_HTTP", "False") == "True"
 MULTIMODAL_SERVICE_TIMEOUT = int(os.environ.get("MULTIMODAL_SERVICE_TIMEOUT", "60"))
 
 # M2 credentialed LLM path (B-7). Set USE_CREDENTIALED_LLM=true to route
@@ -494,6 +519,8 @@ TASK_UPDATE_MAX_FILES = int(os.environ.get("TASK_UPDATE_MAX_FILES", "5"))
 
 # Flo-Chat: maximum size of one attachment.
 CHAT_ATTACHMENT_MAX_BYTES = int(os.environ.get("CHAT_ATTACHMENT_MAX_BYTES", str(25 * 1024 * 1024)))
+# Docs library: maximum size of one uploaded attachment.
+DOCS_ATTACHMENT_MAX_BYTES = int(os.environ.get("DOCS_ATTACHMENT_MAX_BYTES", str(25 * 1024 * 1024)))
 
 # Kimai (open-source time tracking engine behind the Flo-Timer).
 # Leave KIMAI_URL or KIMAI_API_TOKEN empty to run the timer without Kimai.

@@ -135,7 +135,11 @@ class EventWriteSerializer(serializers.Serializer):
         if value is None:
             return None
         team = Team.objects.filter(id=value).first()
-        is_member = team and TeamMember.objects.filter(team=team, user=self.user).exists()
+        # Same rule as GET /api/teams/: members and the team's creator.
+        is_member = team and (
+            team.created_by_id == self.user.id
+            or TeamMember.objects.filter(team=team, user=self.user).exists()
+        )
         from users.directory_views import is_admin
 
         if not team or not (is_member or is_admin(self.user)):

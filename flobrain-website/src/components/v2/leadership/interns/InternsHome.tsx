@@ -3,8 +3,13 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { InternCard } from "./InternCard";
-import { mockInterns } from "./mockData";
-import { fetchInterns, v2Keys } from "@/lib/v2-api";
+import { ErrorBlock, LoadingBlock } from "@/components/v2/leadership/dashboard/QueryStates";
+import { fetchInternRows, leadershipKeys } from "@/lib/api/leadership";
+
+const NO_INTERN_ACCESS = {
+  title: "No access to interns",
+  description: "You can see the interns of the teams you belong to.",
+};
 
 type FilterBoxProps = {
   count: number;
@@ -40,14 +45,12 @@ function FilterBox({ count, label, active, title, onSelect }: FilterBoxProps) {
 export function InternsHome() {
   const [activeTeam, setActiveTeam] = useState<string | null>(null);
 
-  const { data, isLoading } = useQuery({
-    queryKey: v2Keys.interns,
-    queryFn: fetchInterns,
+  const { data, isPending, isError, error, refetch } = useQuery({
+    queryKey: leadershipKeys.interns,
+    queryFn: fetchInternRows,
   });
 
-  const apiInterns = data ?? [];
-  // Fall back to sample interns when the API is unavailable or returns nothing.
-  const interns = !isLoading && apiInterns.length === 0 ? mockInterns : apiInterns;
+  const interns = useMemo(() => data ?? [], [data]);
 
   const teamCounts = useMemo(() => {
     const counts = new Map<string, number>();
@@ -66,11 +69,27 @@ export function InternsHome() {
     [interns, activeTeam]
   );
 
-  if (isLoading) {
+  if (isPending) {
     return (
       <main className="h-full w-full px-2 py-4 md:py-5">
-        <p className="text-sm text-center" style={{ color: "var(--fb-v2-text-muted)" }}>
-          Loading interns…
+        <LoadingBlock label="Loading interns" />
+      </main>
+    );
+  }
+
+  if (isError) {
+    return (
+      <main className="h-full w-full px-2 py-4 md:py-5">
+        <ErrorBlock error={error} onRetry={() => void refetch()} noPermission={NO_INTERN_ACCESS} />
+      </main>
+    );
+  }
+
+  if (interns.length === 0) {
+    return (
+      <main className="h-full w-full px-2 py-4 md:py-5">
+        <p className="py-10 text-center text-sm text-[var(--fb-v2-text-muted)]">
+          No interns yet. Interns appear here once they are added to one of your teams.
         </p>
       </main>
     );
@@ -118,7 +137,7 @@ export function InternsHome() {
 
         <div className="grid grid-cols-1 items-stretch gap-6 md:grid-cols-2 lg:grid-cols-3">
           {filteredInterns.map((intern) => (
-            <InternCard key={intern.id} intern={intern} />
+            <InternCard key={intern.row_key} intern={intern} />
           ))}
         </div>
       </div>

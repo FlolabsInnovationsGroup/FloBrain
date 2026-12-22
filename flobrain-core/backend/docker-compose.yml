@@ -21,6 +21,7 @@ services:
   web:
     build: .
     container_name: flobrain_backend_django
+    user: root  # dev only: the bind-mounted source is owned by the host user
     restart: always
     command: >
       sh -c "
@@ -87,6 +88,7 @@ services:
   celery:
     build: .
     container_name: flobrain_backend_celery
+    user: root  # dev only: the bind-mounted source is owned by the host user
     restart: always
     command: celery -A flobrain worker --loglevel=info
     volumes:
@@ -118,6 +120,7 @@ services:
   celery-beat:
     build: .
     container_name: flobrain_backend_celery_beat
+    user: root  # dev only: the bind-mounted source is owned by the host user
     restart: always
     command: celery -A flobrain beat --loglevel=info --schedule /tmp/celerybeat-schedule
     volumes:

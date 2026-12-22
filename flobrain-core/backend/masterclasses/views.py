@@ -180,10 +180,7 @@ class MasterclassAssignView(APIView):
 
         serializer = MasterclassAssignRequestSerializer(data=request.data)
         if not serializer.is_valid():
-            return Response(
-                {"detail": serializer.errors},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
         user_ids = list(dict.fromkeys(serializer.validated_data["user_ids"]))
         # Omitting due_date on a re-assign keeps the existing one; sending
@@ -303,10 +300,7 @@ class MasterclassProgressView(APIView):
 
         serializer = MasterclassProgressSerializer(data=request.data)
         if not serializer.is_valid():
-            return Response(
-                {"detail": serializer.errors},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
         new_status = serializer.validated_data["status"]
         new_progress = serializer.validated_data["progress"]

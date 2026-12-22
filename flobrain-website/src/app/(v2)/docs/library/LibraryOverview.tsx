@@ -9,9 +9,18 @@ import {
   Paperclip,
   Star,
   Clock3,
+  Download,
+  Trash2,
 } from "lucide-react";
 import { fetchDocs, fetchAttachments, v2Keys, formatIsoDate } from "@/lib/v2-api";
-import { apiClient } from "@/lib/axios";
+import {
+  deleteAttachment,
+  deleteDocument,
+  downloadAttachment,
+  updateAttachment,
+  updateDocument,
+} from "@/lib/api/docs";
+import { apiErrorMessage } from "@/lib/api/common";
 
 type LibraryItem = {
   id: number;
@@ -19,18 +28,28 @@ type LibraryItem = {
   modified: string;
   favorite: boolean;
   type: "document" | "attachment";
+  fileUrl?: string | null;
 };
+
+type ItemType = LibraryItem["type"];
 
 export function LibraryOverview() {
   const queryClient = useQueryClient();
   const [showFavorites, setShowFavorites] = useState(false);
+  const [confirming, setConfirming] = useState<{ id: number; type: ItemType } | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
-  const { data: docsData, isLoading: docsLoading } = useQuery({
+  const { data: docsData, isLoading: docsLoading, isError: docsError, refetch: refetchDocs } = useQuery({
     queryKey: v2Keys.docs,
     queryFn: fetchDocs,
   });
 
-  const { data: attachmentsData, isLoading: attachmentsLoading } = useQuery({
+  const {
+    data: attachmentsData,
+    isLoading: attachmentsLoading,
+    isError: attachmentsError,
+    refetch: refetchAttachments,
+  } = useQuery({
     queryKey: v2Keys.attachments,
     queryFn: fetchAttachments,
   });
@@ -55,20 +74,44 @@ export function LibraryOverview() {
         modified: formatIsoDate(a.created_at),
         favorite: a.is_favorite,
         type: "attachment" as const,
+        fileUrl: a.file_url,
       })),
     [attachmentsData]
   );
 
   const toggleDocFavoriteMutation = useMutation({
     mutationFn: ({ id, favorite }: { id: number; favorite: boolean }) =>
-      apiClient.patch(`/api/docs/${id}/`, { is_favorite: favorite }),
+      updateDocument(id, { is_favorite: favorite }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: v2Keys.docs }),
+    onError: (error) => setActionError(apiErrorMessage(error, "Couldn't update favorites.")),
   });
 
   const toggleAttachmentFavoriteMutation = useMutation({
     mutationFn: ({ id, favorite }: { id: number; favorite: boolean }) =>
-      apiClient.patch(`/api/docs/attachments/${id}/`, { is_favorite: favorite }),
+      updateAttachment(id, { is_favorite: favorite }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: v2Keys.attachments }),
+    onError: (error) => setActionError(apiErrorMessage(error, "Couldn't update favorites.")),
+  });
+
+  const downloadMutation = useMutation({
+    mutationFn: ({ id, name }: { id: number; name: string }) => downloadAttachment(id, name),
+    onMutate: () => setActionError(null),
+    onError: (error) => setActionError(apiErrorMessage(error, "Couldn't download the file.")),
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: ({ id, type }: { id: number; type: ItemType }) =>
+      type === "document" ? deleteDocument(id) : deleteAttachment(id),
+    onMutate: () => setActionError(null),
+    onSuccess: (_, { type }) => {
+      setConfirming(null);
+      void queryClient.invalidateQueries({ queryKey: type === "document" ? v2Keys.docs : v2Keys.attachments });
+      void queryClient.invalidateQueries({ queryKey: v2Keys.docsRecent });
+    },
+    onError: (error) => {
+      setConfirming(null);
+      setActionError(apiErrorMessage(error, "Couldn't delete the item."));
+    },
   });
 
   function toggleFavorite(id: number, type: "document" | "attachment") {
@@ -90,6 +133,25 @@ export function LibraryOverview() {
   function renderItems(items: LibraryItem[], type: "document" | "attachment") {
     const Icon = type === "document" ? FileText : Paperclip;
     const isLoading = type === "document" ? docsLoading : attachmentsLoading;
+    const isError = type === "document" ? docsError : attachmentsError;
+
+    if (isError) {
+      return (
+        <div className="px-5 py-8 text-center" role="alert">
+          <p className="text-sm" style={{ color: "var(--fb-v2-error)" }}>
+            Couldn&apos;t load your {type === "document" ? "documents" : "attachments"}.
+          </p>
+          <button
+            type="button"
+            onClick={() => void (type === "document" ? refetchDocs() : refetchAttachments())}
+            className="mt-2 cursor-pointer text-xs underline"
+            style={{ color: "var(--fb-v2-accent)" }}
+          >
+            Try again
+          </button>
+        </div>
+      );
+    }
 
     if (isLoading) {
       return (
@@ -127,7 +189,13 @@ export function LibraryOverview() {
 
           <div className="min-w-0">
             <h3 className="truncate text-sm font-medium" style={{ color: "var(--fb-v2-heading)" }}>
-              {item.name}
+              {item.type === "document" ? (
+                <Link href={`/docs/${item.id}`} className="hover:underline">
+                  {item.name}
+                </Link>
+              ) : (
+                item.name
+              )}
             </h3>
             <div
               className="mt-1 flex items-center gap-1 text-xs"
@@ -139,19 +207,66 @@ export function LibraryOverview() {
           </div>
         </div>
 
+        <div className="flex shrink-0 items-center gap-1">
+          {item.type === "attachment" && item.fileUrl ? (
+            <button
+              type="button"
+              onClick={() => downloadMutation.mutate({ id: item.id, name: item.name })}
+              disabled={downloadMutation.isPending}
+              aria-label={`Download ${item.name}`}
+              title="Download file"
+              className="rounded-md p-2 transition-colors hover:bg-white/10"
+            >
+              <Download size={17} />
+            </button>
+          ) : null}
         <button
-          type="button"
-          onClick={() => toggleFavorite(item.id, type)}
-          aria-label={item.favorite ? `Remove ${item.name} from favorites` : `Add ${item.name} to favorites`}
-          title={item.favorite ? "Remove from favorites" : "Add to favorites"}
-          className="shrink-0 cursor-pointer rounded-md p-2 transition-colors hover:bg-white/10"
-        >
-          <Star
-            size={18}
-            fill={item.favorite ? "#eab308" : "none"}
-            color={item.favorite ? "#eab308" : "currentColor"}
-          />
-        </button>
+            type="button"
+            onClick={() => toggleFavorite(item.id, type)}
+            aria-label={item.favorite ? `Remove ${item.name} from favorites` : `Add ${item.name} to favorites`}
+            title={item.favorite ? "Remove from favorites" : "Add to favorites"}
+            className="shrink-0 cursor-pointer rounded-md p-2 transition-colors hover:bg-white/10"
+          >
+            <Star
+              size={18}
+              fill={item.favorite ? "#eab308" : "none"}
+              color={item.favorite ? "#eab308" : "currentColor"}
+            />
+          </button>
+          {confirming?.id === item.id && confirming.type === type ? (
+            <span className="flex items-center gap-1 text-xs" role="group" aria-label={`Confirm delete ${item.name}`}>
+              <button
+                type="button"
+                onClick={() => setConfirming(null)}
+                disabled={deleteMutation.isPending}
+                className="cursor-pointer rounded-md border px-2 py-1"
+                style={{ borderColor: "var(--fb-v2-border)" }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => deleteMutation.mutate({ id: item.id, type })}
+                disabled={deleteMutation.isPending}
+                className="cursor-pointer rounded-md px-2 py-1 font-semibold disabled:opacity-60"
+                style={{ background: "var(--fb-v2-error)", color: "var(--fb-v2-on-accent)" }}
+              >
+                {deleteMutation.isPending ? "Deleting…" : "Delete"}
+              </button>
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConfirming({ id: item.id, type })}
+              aria-label={`Delete ${item.name}`}
+              title="Delete"
+              className="cursor-pointer rounded-md p-2 transition-colors hover:bg-white/10"
+              style={{ color: "var(--fb-v2-error)" }}
+            >
+              <Trash2 size={17} />
+            </button>
+          )}
+        </div>
       </div>
     ));
   }
@@ -186,6 +301,12 @@ export function LibraryOverview() {
           </div>
         </div>
       </div>
+
+      {actionError ? (
+        <p role="alert" className="text-sm" style={{ color: "var(--fb-v2-error)" }}>
+          {actionError}
+        </p>
+      ) : null}
 
       <button
         type="button"

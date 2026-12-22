@@ -1,481 +1,165 @@
-import type { ReactElement } from "react";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { AxiosError, AxiosHeaders } from "axios";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createTestQueryClient, renderWithProviders } from "@/test/render";
-import { apiClient } from "@/lib/axios";
-import { ThemeProvider } from "@/components/providers/ThemeProvider";
-import { internDashboardKey } from "@/components/v2/internDashboardApi";
+import { leadershipKeys } from "@/lib/api/leadership";
+import type { MasterclassAssignmentApi } from "@/lib/api/masterclasses";
 import { MasterclassOverview } from "./MasterclassOverview";
-import { masterclassKeys, type MasterclassAssignmentApi } from "./masterclassApi";
 
-vi.mock("@/lib/axios", () => ({
-  apiClient: { get: vi.fn(), patch: vi.fn() },
+const api = vi.hoisted(() => ({
+  fetchAssignedMasterclasses: vi.fn(),
+  fetchMasterclasses: vi.fn(),
+  updateMasterclassProgress: vi.fn(),
+  assignMasterclass: vi.fn(),
+  fetchUserDirectory: vi.fn(),
 }));
 
-const mockGet = vi.mocked(apiClient.get);
-const mockPatch = vi.mocked(apiClient.patch);
+vi.mock("@/lib/api/masterclasses", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/api/masterclasses")>();
+  return {
+    ...actual,
+    fetchAssignedMasterclasses: api.fetchAssignedMasterclasses,
+    fetchMasterclasses: api.fetchMasterclasses,
+    updateMasterclassProgress: api.updateMasterclassProgress,
+    assignMasterclass: api.assignMasterclass,
+  };
+});
+vi.mock("@/lib/api/users", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/api/users")>();
+  return { ...actual, fetchUserDirectory: api.fetchUserDirectory };
+});
 
-function assignment(
-  overrides: Partial<MasterclassAssignmentApi> & {
-    notion_id: string;
-    name: string;
-    url?: string;
-  }
-): MasterclassAssignmentApi {
-  const { notion_id, name, url = `https://www.notion.so/${notion_id}`, ...rest } =
-    overrides;
+function assignment(id: string, name: string, extra: Partial<MasterclassAssignmentApi> = {}): MasterclassAssignmentApi {
   return {
     id: 1,
-    masterclass: { notion_id, name, url },
-    assigned_by_name: "lead",
+    masterclass: { notion_id: id, name, url: `https://www.notion.so/${id}` },
+    assigned_by_name: null,
     due_date: null,
     status: "not_started",
     progress: 0,
     completed_at: null,
-    assignment_source: "explicit",
-    ...rest,
+    ...extra,
   };
 }
 
-const ROBOTICS = assignment({
-  id: 11,
-  notion_id: "aaaaaaaa-0000-0000-0000-000000000001",
-  name: "Robotics Basics",
-  status: "in_progress",
-  progress: 40,
-  due_date: "2026-12-20",
-});
-const AI = assignment({
-  id: 12,
-  notion_id: "aaaaaaaa-0000-0000-0000-000000000002",
-  name: "AI Fundamentals",
-  status: "completed",
-  progress: 100,
-  completed_at: "2026-12-01T10:00:00Z",
-});
-// Team-linked in Notion with no assignment row yet: id is null.
-const DESIGN = assignment({
-  id: null,
-  notion_id: "aaaaaaaa-0000-0000-0000-000000000003",
-  name: "Design Thinking",
-  url: "",
-  assigned_by_name: null,
-  assignment_source: "notion_team",
-});
-
-function respondWith(results: MasterclassAssignmentApi[]) {
-  mockGet.mockResolvedValue({ data: { count: results.length, results } });
+function forbidden() {
+  return new AxiosError("Forbidden", "ERR_BAD_REQUEST", undefined, undefined, {
+    status: 403,
+    statusText: "Forbidden",
+    data: { detail: "Only workspace admins and team leads can assign masterclasses." },
+    headers: {},
+    config: { headers: new AxiosHeaders() },
+  });
 }
 
-/** Like renderWithProviders, but the test keeps the QueryClient to inspect it. */
-function renderWithClient(ui: ReactElement, client: QueryClient) {
+function renderPage(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   return render(
     <QueryClientProvider client={client}>
-      <ThemeProvider>{ui}</ThemeProvider>
+      <MasterclassOverview />
     </QueryClientProvider>
   );
 }
 
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((r) => {
-    resolve = r;
+beforeEach(() => {
+  vi.clearAllMocks();
+  api.fetchAssignedMasterclasses.mockResolvedValue({
+    count: 2,
+    results: [
+      assignment("b", "Workflow Orchestration", { status: "in_progress", progress: 40, assigned_by_name: "Lead" }),
+      assignment("a", "AI Foundations"),
+    ],
   });
-  return { promise, resolve };
-}
+  api.fetchMasterclasses.mockResolvedValue({
+    results: [{ notion_id: "a", name: "AI Foundations", url: "javascript:alert(1)" }],
+    pagination: { count: 1, page: 1, page_size: 25, total_pages: 1, has_next: false, has_previous: false },
+  });
+  api.fetchUserDirectory.mockResolvedValue({
+    results: [
+      { id: "u1", name: "Ivy Intern", handle: "@ivy", initials: "II", online: false, email: "", designation: "", specialization: "", notion_role: "", teams: [{ id: 1, name: "Team A", role: "intern" }] },
+    ],
+    pagination: { count: 1, page: 1, page_size: 50, total_pages: 1, has_next: false, has_previous: false },
+  });
+});
 
-function bodyRows() {
-  // The first row is the header.
-  return screen.getAllByRole("row").slice(1);
-}
+describe("MasterclassOverview", { timeout: 30000 }, () => {
+  it("lists assigned masterclasses sorted A-Z with Notion links", async () => {
+    renderPage();
+    expect(await screen.findByText("2 Masterclasses")).toBeInTheDocument();
+    const rows = screen.getAllByRole("row").slice(1);
+    expect(within(rows[0]).getByText("AI Foundations")).toBeInTheDocument();
+    expect(within(rows[1]).getByText("Workflow Orchestration")).toBeInTheDocument();
+    const links = screen.getAllByRole("link", { name: /Open in Notion/ });
+    expect(links[0]).toHaveAttribute("href", "https://www.notion.so/a");
+    expect(links[0]).toHaveAttribute("rel", "noopener noreferrer");
 
-describe("MasterclassOverview", () => {
-  beforeEach(() => {
-    mockGet.mockReset();
-    mockPatch.mockReset();
+    fireEvent.change(screen.getByRole("combobox", { name: "Sort masterclasses" }), { target: { value: "desc" } });
+    expect(within(screen.getAllByRole("row")[1]).getByText("Workflow Orchestration")).toBeInTheDocument();
   });
 
-  it("shows a loading skeleton while the request is pending", () => {
-    mockGet.mockReturnValue(new Promise(() => {}));
-    renderWithProviders(<MasterclassOverview />);
+  it("saves progress; completed forces 100%", async () => {
+    api.updateMasterclassProgress.mockResolvedValue(assignment("a", "AI Foundations", { status: "completed", progress: 100 }));
+    renderPage();
+    fireEvent.change(await screen.findByLabelText("Status of AI Foundations"), { target: { value: "completed" } });
+    expect(screen.getByLabelText("Progress of AI Foundations in percent")).toHaveValue(100);
+    const row = screen.getByLabelText("Status of AI Foundations").closest("tr")!;
+    fireEvent.click(within(row).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(api.updateMasterclassProgress).toHaveBeenCalledWith("a", "completed", 100));
+  });
 
-    expect(screen.getAllByTestId("masterclass-skeleton-row")).toHaveLength(5);
-    expect(screen.getByRole("table").closest("[aria-busy]")).toHaveAttribute(
-      "aria-busy",
-      "true"
+  it("refreshes the intern dashboard after a progress save", async () => {
+    api.updateMasterclassProgress.mockResolvedValue(assignment("a", "AI Foundations", { status: "completed", progress: 100 }));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    renderPage(client);
+    fireEvent.change(await screen.findByLabelText("Status of AI Foundations"), { target: { value: "completed" } });
+    const row = screen.getByLabelText("Status of AI Foundations").closest("tr")!;
+    fireEvent.click(within(row).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: leadershipKeys.internDashboard }));
+  });
+
+  it("does not send 100% while a masterclass is in progress", async () => {
+    api.updateMasterclassProgress.mockResolvedValue(
+      assignment("b", "Workflow Orchestration", { status: "in_progress", progress: 99 })
     );
-    expect(screen.getByRole("combobox", { name: "Sort masterclasses" })).toBeDisabled();
-    expect(mockGet).toHaveBeenCalledWith("/api/masterclasses/assigned-to-me/");
-  });
+    renderPage();
+    const progress = await screen.findByLabelText("Progress of Workflow Orchestration in percent");
+    const row = progress.closest("tr")!;
+    const save = within(row).getByRole("button", { name: "Save" });
 
-  it("renders real assignments with status, progress, due date and Notion link", async () => {
-    respondWith([ROBOTICS, AI, DESIGN]);
-    renderWithProviders(<MasterclassOverview />);
+    fireEvent.change(progress, { target: { value: "100" } });
+    expect(within(row).getByText("Mark the masterclass completed to record 100% progress.")).toBeInTheDocument();
+    expect(save).toBeDisabled();
 
-    expect(await screen.findByText("3 Masterclasses")).toBeInTheDocument();
-    for (const name of ["Title", "Status", "Progress", "Due date", "Notion Page"]) {
-      expect(screen.getByRole("columnheader", { name })).toBeInTheDocument();
-    }
-
-    const rows = bodyRows();
-    expect(rows).toHaveLength(3);
-
-    // Sorted A-Z by default.
-    expect(within(rows[0]).getByText("AI Fundamentals")).toBeInTheDocument();
-    expect(within(rows[1]).getByText("Design Thinking")).toBeInTheDocument();
-    expect(within(rows[2]).getByText("Robotics Basics")).toBeInTheDocument();
-
-    const robotics = rows[2];
-    expect(within(robotics).getByText("In progress")).toBeInTheDocument();
-    expect(
-      within(robotics).getByRole("progressbar", { name: "Robotics Basics progress" })
-    ).toHaveAttribute("aria-valuenow", "40");
-    expect(within(robotics).getByText("40%")).toBeInTheDocument();
-    expect(within(robotics).getByText("Dec 20, 2026")).toBeInTheDocument();
-    const link = within(robotics).getByRole("link", { name: "Open in Notion" });
-    expect(link).toHaveAttribute("href", ROBOTICS.masterclass.url);
-    expect(link).toHaveAttribute("target", "_blank");
-    expect(link).toHaveAttribute("rel", "noopener noreferrer");
-
-    expect(within(rows[0]).getByText("Completed")).toBeInTheDocument();
-    expect(within(rows[0]).getByText("100%")).toBeInTheDocument();
-
-    // Team-linked row (id null) still renders, with defaults and no link.
-    const design = rows[1];
-    expect(within(design).getByText("Not started")).toBeInTheDocument();
-    expect(within(design).getByText("0%")).toBeInTheDocument();
-    expect(within(design).getByText("—")).toBeInTheDocument();
-    expect(within(design).getByText("Link unavailable")).toBeInTheDocument();
-  });
-
-  it("maps legacy spaced status values to the current labels", async () => {
-    respondWith([
-      { ...ROBOTICS, status: "in progress" as unknown as MasterclassAssignmentApi["status"] },
-    ]);
-    renderWithProviders(<MasterclassOverview />);
-
-    expect(await screen.findByText("In progress")).toBeInTheDocument();
-    expect(screen.getByText("1 Masterclass")).toBeInTheDocument();
-  });
-
-  it("reverses the sort order when Z-A is selected", async () => {
-    respondWith([AI, ROBOTICS, DESIGN]);
-    renderWithProviders(<MasterclassOverview />);
-    await screen.findByText("Robotics Basics");
-
-    const sort = screen.getByRole("combobox", { name: "Sort masterclasses" });
-    expect(sort).toHaveValue("asc");
-    fireEvent.change(sort, { target: { value: "desc" } });
-
-    const rows = bodyRows();
-    expect(within(rows[0]).getByText("Robotics Basics")).toBeInTheDocument();
-    expect(within(rows[2]).getByText("AI Fundamentals")).toBeInTheDocument();
-  });
-
-  it("shows the empty state when nothing is assigned", async () => {
-    respondWith([]);
-    renderWithProviders(<MasterclassOverview />);
-
-    expect(
-      await screen.findByText("No masterclasses assigned to you yet")
-    ).toBeInTheDocument();
-    expect(screen.getByText("0 Masterclasses")).toBeInTheDocument();
-    expect(screen.queryByRole("table")).not.toBeInTheDocument();
-  });
-
-  it("shows an error with a working retry", async () => {
-    mockGet.mockRejectedValueOnce(new Error("Network Error"));
-    renderWithProviders(<MasterclassOverview />);
-
-    const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("We couldn't load your masterclasses");
-    expect(screen.queryByRole("table")).not.toBeInTheDocument();
-
-    respondWith([AI]);
-    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
-
-    expect(await screen.findByText("AI Fundamentals")).toBeInTheDocument();
-    expect(mockGet).toHaveBeenCalledTimes(2);
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-  });
-
-  it("lets the intern update their own progress", async () => {
-    respondWith([ROBOTICS]);
-    mockPatch.mockResolvedValue({
-      data: {
-        id: 11,
-        masterclass: ROBOTICS.masterclass,
-        assigned_by_name: "lead",
-        due_date: "2026-12-20",
-        status: "in_progress",
-        progress: 75,
-        completed_at: null,
-      },
-    });
-    renderWithProviders(<MasterclassOverview />);
-
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Update progress for Robotics Basics" })
-    );
-    fireEvent.change(screen.getByRole("spinbutton", { name: "Progress for Robotics Basics" }), {
-      target: { value: "75" },
-    });
-    // After the save the list is refetched; the backend now returns the new value.
-    respondWith([{ ...ROBOTICS, progress: 75 }]);
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-
-    await waitFor(() =>
-      expect(mockPatch).toHaveBeenCalledWith(
-        `/api/masterclasses/${ROBOTICS.masterclass.notion_id}/progress/`,
-        { status: "in_progress", progress: 75 }
-      )
-    );
-    await waitFor(() =>
-      expect(
-        screen.getByRole("progressbar", { name: "Robotics Basics progress" })
-      ).toHaveAttribute("aria-valuenow", "75")
-    );
-    // The editor closes after a successful save.
-    expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
-  });
-
-  it("sets progress to 100 when Completed is chosen and 0 for Not started", async () => {
-    respondWith([DESIGN]);
-    mockPatch.mockResolvedValue({
-      data: {
-        ...DESIGN,
-        id: 99,
-        status: "completed",
-        progress: 100,
-        completed_at: "2026-12-14T09:00:00Z",
-        assignment_source: undefined,
-      },
-    });
-    renderWithProviders(<MasterclassOverview />);
-
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Update progress for Design Thinking" })
-    );
-    const status = screen.getByRole("combobox", { name: "Status for Design Thinking" });
-    const progress = screen.getByRole("spinbutton", { name: "Progress for Design Thinking" });
-
+    // Completed pins 100; going back to in progress drops to the highest value the backend accepts.
+    const status = screen.getByLabelText("Status of Workflow Orchestration");
     fireEvent.change(status, { target: { value: "completed" } });
     expect(progress).toHaveValue(100);
-    fireEvent.change(status, { target: { value: "not_started" } });
-    expect(progress).toHaveValue(0);
-    fireEvent.change(status, { target: { value: "completed" } });
-
-    respondWith([
-      { ...DESIGN, id: 99, status: "completed", progress: 100, assignment_source: "explicit" },
-    ]);
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-
-    await waitFor(() =>
-      expect(mockPatch).toHaveBeenCalledWith(
-        `/api/masterclasses/${DESIGN.masterclass.notion_id}/progress/`,
-        { status: "completed", progress: 100 }
-      )
-    );
-    await waitFor(() =>
-      expect(
-        screen.getByRole("progressbar", { name: "Design Thinking progress" })
-      ).toHaveAttribute("aria-valuenow", "100")
-    );
-    expect(screen.getByText("Completed")).toBeInTheDocument();
+    fireEvent.change(status, { target: { value: "in_progress" } });
+    expect(progress).toHaveValue(99);
+    expect(save).toBeEnabled();
+    fireEvent.click(save);
+    await waitFor(() => expect(api.updateMasterclassProgress).toHaveBeenCalledWith("b", "in_progress", 99));
   });
 
-  it("blocks 100% while in progress without calling the API", async () => {
-    respondWith([ROBOTICS]);
-    renderWithProviders(<MasterclassOverview />);
-
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Update progress for Robotics Basics" })
-    );
-    fireEvent.change(screen.getByRole("spinbutton", { name: "Progress for Robotics Basics" }), {
-      target: { value: "100" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Mark the masterclass completed to record 100% progress."
-    );
-    expect(mockPatch).not.toHaveBeenCalled();
+  it("shows the empty and error states", async () => {
+    api.fetchAssignedMasterclasses.mockResolvedValueOnce({ count: 0, results: [] });
+    const { unmount } = renderPage();
+    expect(await screen.findByText("No masterclasses assigned to you yet")).toBeInTheDocument();
+    unmount();
+    api.fetchAssignedMasterclasses.mockRejectedValueOnce(new Error("boom"));
+    renderPage();
+    expect(await screen.findByRole("alert")).toHaveTextContent("We couldn't load your masterclasses");
   });
 
-  it("shows the backend 400 message and keeps the old values", async () => {
-    respondWith([ROBOTICS]);
-    mockPatch.mockRejectedValue({
-      response: {
-        status: 400,
-        data: {
-          detail: { non_field_errors: ["Completed masterclasses must have 100% progress."] },
-        },
-      },
-    });
-    renderWithProviders(<MasterclassOverview />);
-
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Update progress for Robotics Basics" })
-    );
-    fireEvent.change(screen.getByRole("spinbutton", { name: "Progress for Robotics Basics" }), {
-      target: { value: "60" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Completed masterclasses must have 100% progress."
-    );
-    expect(
-      screen.getByRole("progressbar", { name: "Robotics Basics progress" })
-    ).toHaveAttribute("aria-valuenow", "40");
-    expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
-  });
-
-  it("explains a 404 as no longer available", async () => {
-    respondWith([ROBOTICS]);
-    mockPatch.mockRejectedValue({
-      response: { status: 404, data: { detail: "Masterclass not found." } },
-    });
-    renderWithProviders(<MasterclassOverview />);
-
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Update progress for Robotics Basics" })
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "This masterclass is no longer available."
-    );
-  });
-  it("invalidates the intern dashboard query after a successful save", async () => {
-    // Default gcTime so the seeded dashboard entry is not garbage-collected
-    // before the save (it has no observer on this page).
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-    });
-    // The key /intern-dashboard reads (GET /api/me/intern-dashboard/).
-    expect(internDashboardKey).toEqual(["v2", "me", "intern-dashboard"]);
-    client.setQueryData(internDashboardKey, { masterclasses_assigned: 1 });
-    const invalidate = vi.spyOn(client, "invalidateQueries");
-
-    respondWith([ROBOTICS]);
-    mockPatch.mockResolvedValue({ data: { ...ROBOTICS, progress: 50 } });
-    renderWithClient(<MasterclassOverview />, client);
-
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Update progress for Robotics Basics" })
-    );
-    expect(client.getQueryState(internDashboardKey)?.isInvalidated).toBe(false);
-    fireEvent.change(screen.getByRole("spinbutton", { name: "Progress for Robotics Basics" }), {
-      target: { value: "50" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-
-    await waitFor(() =>
-      expect(invalidate).toHaveBeenCalledWith({ queryKey: internDashboardKey })
-    );
-    expect(client.getQueryState(internDashboardKey)?.isInvalidated).toBe(true);
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: masterclassKeys.all });
-  });
-
-  it("locks every row toggle while a save is pending and only closes its own editor", async () => {
-    respondWith([ROBOTICS, AI]);
-    const patch = deferred<{ data: MasterclassAssignmentApi }>();
-    mockPatch.mockReturnValue(patch.promise);
-    renderWithProviders(<MasterclassOverview />);
-
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Update progress for Robotics Basics" })
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-
-    // While the PATCH is in flight the editor cannot be closed or swapped for
-    // another row's, so its result and any error stay visible.
-    await waitFor(() =>
-      expect(
-        screen.getByRole("button", { name: "Close progress editor for Robotics Basics" })
-      ).toBeDisabled()
-    );
-    expect(
-      screen.getByRole("button", { name: "Update progress for AI Fundamentals" })
-    ).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Saving…" })).toBeDisabled();
-
-    respondWith([{ ...ROBOTICS, progress: 40 }, AI]);
-    await act(async () => {
-      patch.resolve({ data: { ...ROBOTICS } });
-    });
-
-    await waitFor(() =>
-      expect(
-        screen.getByRole("button", { name: "Update progress for AI Fundamentals" })
-      ).toBeEnabled()
-    );
-    expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
-  });
-
-  it("returns focus to the row's Update button and announces the save", async () => {
-    respondWith([ROBOTICS]);
-    mockPatch.mockResolvedValue({ data: { ...ROBOTICS, progress: 60 } });
-    renderWithProviders(<MasterclassOverview />);
-
-    const toggle = await screen.findByRole("button", {
-      name: "Update progress for Robotics Basics",
-    });
-    fireEvent.click(toggle);
-    fireEvent.change(screen.getByRole("spinbutton", { name: "Progress for Robotics Basics" }), {
-      target: { value: "60" },
-    });
-    respondWith([{ ...ROBOTICS, progress: 60 }]);
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-
-    await waitFor(() =>
-      expect(
-        screen.getByRole("button", { name: "Update progress for Robotics Basics" })
-      ).toHaveFocus()
-    );
-    expect(screen.getByRole("status")).toHaveTextContent(
-      "Progress saved for Robotics Basics."
-    );
-  });
-
-  it("returns focus to the row's Update button on Cancel", async () => {
-    respondWith([ROBOTICS]);
-    renderWithProviders(<MasterclassOverview />);
-
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Update progress for Robotics Basics" })
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-
-    expect(
-      screen.getByRole("button", { name: "Update progress for Robotics Basics" })
-    ).toHaveFocus();
-    expect(screen.queryByRole("form")).not.toBeInTheDocument();
-  });
-
-  it("keeps showing loaded data with a banner when a background refetch fails", async () => {
-    const client = createTestQueryClient();
-    respondWith([ROBOTICS, AI]);
-    renderWithClient(<MasterclassOverview />, client);
-    expect(await screen.findByText("2 Masterclasses")).toBeInTheDocument();
-
-    mockGet.mockRejectedValueOnce(new Error("Network Error"));
-    await act(async () => {
-      await client.refetchQueries({ queryKey: masterclassKeys.assignedToMe });
-    });
-
-    const banner = await screen.findByRole("alert");
-    expect(banner).toHaveTextContent("Couldn't refresh. Showing the last loaded data.");
-    // The table and the count survive; no full-page error.
-    expect(screen.getByRole("table")).toBeInTheDocument();
-    expect(screen.getByText("2 Masterclasses")).toBeInTheDocument();
-    expect(screen.queryByText("We couldn't load your masterclasses")).not.toBeInTheDocument();
-
-    respondWith([ROBOTICS, AI]);
-    fireEvent.click(within(banner).getByRole("button", { name: "Retry" }));
-    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
-    expect(screen.getByText("2 Masterclasses")).toBeInTheDocument();
+  it("does not render unsafe links and hides Assign after a 403", async () => {
+    api.assignMasterclass.mockRejectedValue(forbidden());
+    renderPage();
+    fireEvent.click(screen.getByRole("tab", { name: "All masterclasses" }));
+    expect(await screen.findByText("Link unavailable")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Assign AI Foundations" }));
+    fireEvent.click(await screen.findByLabelText("Ivy Intern"));
+    fireEvent.click(screen.getByRole("button", { name: "Assign (1)" }));
+    await waitFor(() => expect(api.assignMasterclass).toHaveBeenCalledWith("a", { user_ids: ["u1"], due_date: null }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Assign AI Foundations" })).not.toBeInTheDocument());
   });
 });

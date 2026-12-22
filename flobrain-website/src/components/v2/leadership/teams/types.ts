@@ -30,9 +30,25 @@ export interface TeamProject {
   progress: number;
 }
 
+export type TeamMemberRole = "lead" | "member" | "intern";
+
+export interface TeamMember {
+  userId: string;
+  name: string;
+  role: TeamMemberRole;
+}
+
 export interface TeamDetail extends Team {
+  department: string;
+  members: TeamMember[];
   blockers: number;
   activeProjects: number;
   activeInterns: number;
   projects: TeamProject[];
 }
+
+/** A person in the create-team pickers (from GET /api/users/). */
+export type Member = {
+  id: string;
+  name: string;
+};

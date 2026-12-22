@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 
 import { ViewTasksScreen } from "./ViewTasksScreen";
@@ -40,8 +40,18 @@ describe("ViewTasksScreen", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("lets callers change a task's status from the list", () => {
+    const onStatusChange = vi.fn();
+    render(<ViewTasksScreen tasks={[mockTasks[0]]} onStatusChange={onStatusChange} />);
+
+    fireEvent.change(screen.getByRole("combobox", { name: `Status of ${mockTasks[0].title}` }), {
+      target: { value: "completed" },
+    });
+    expect(onStatusChange).toHaveBeenCalledWith(mockTasks[0], "completed");
+  });
+
   it("shows an empty state when nothing matches", () => {
     render(<ViewTasksScreen tasks={[]} />);
-    expect(screen.getByText("No tasks match this filter.")).toBeInTheDocument();
+    expect(screen.getByText("No tasks yet.")).toBeInTheDocument();
   });
 });

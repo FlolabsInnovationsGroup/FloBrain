@@ -1,0 +1,36 @@
+/* Shared V2 form helpers (ConfirmButton). Colors come from --fb-v2-* tokens. */
+
+.fb-v2-confirm {
+  align-items: center;
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.fb-v2-confirm-question {
+  color: var(--fb-v2-text);
+  font-size: 0.75rem;
+}
+
+.fb-v2-confirm-trigger,
+.fb-v2-confirm-yes,
+.fb-v2-confirm-no {
+  background: transparent;
+  border: 1px solid var(--fb-v2-border);
+  border-radius: 5px;
+  color: var(--fb-v2-text);
+  cursor: pointer;
+  font-size: 0.75rem;
+  padding: 0.25rem 0.6rem;
+}
+
+.fb-v2-confirm-trigger:disabled,
+.fb-v2-confirm-yes:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.fb-v2-confirm-yes {
+  border-color: var(--fb-v2-error);
+  color: var(--fb-v2-error);
+}

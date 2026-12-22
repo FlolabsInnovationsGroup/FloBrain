@@ -2,11 +2,26 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { ArrowRight, BookOpen, ClipboardList, FileText, Lightbulb, Search } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import {
+  ArrowRight,
+  BookOpen,
+  ClipboardList,
+  FileText,
+  Lightbulb,
+  Search,
+} from "lucide-react";
+
 import { ChatScreen } from "./ChatScreen";
 import type { PromptCategory } from "./chatTypes";
-import { mockQuickPrompts, quickPromptFilters } from "./mockChats";
+import { quickPromptFilters } from "./mockChats";
 import { useChatSession } from "./useChatSession";
+
+import {
+  fetchQuickPrompts,
+  v2Keys,
+  type QuickPromptApi,
+} from "@/lib/v2-api";
 
 type FilterValue = (typeof quickPromptFilters)[number]["value"];
 
@@ -17,19 +32,44 @@ const CATEGORY_ICONS: Record<PromptCategory, typeof FileText> = {
   planning: ClipboardList,
 };
 
-export function filterQuickPrompts(filter: FilterValue, query: string) {
+export function filterQuickPrompts(
+  prompts: QuickPromptApi[],
+  filter: FilterValue,
+  query: string,
+) {
   const normalized = query.trim().toLowerCase();
-  return mockQuickPrompts.filter((prompt) => {
-    if (filter !== "all" && prompt.category !== filter) return false;
-    if (!normalized) return true;
-    return `${prompt.title} ${prompt.description}`.toLowerCase().includes(normalized);
+
+  return prompts.filter((prompt) => {
+    if (filter !== "all" && prompt.category !== filter) {
+      return false;
+    }
+
+    if (!normalized) {
+      return true;
+    }
+
+    return `${prompt.title} ${prompt.description}`
+      .toLowerCase()
+      .includes(normalized);
   });
 }
 
 export function QuickPromptsScreen() {
   const [filter, setFilter] = useState<FilterValue>("all");
   const [query, setQuery] = useState("");
-  const prompts = filterQuickPrompts(filter, query);
+
+  const {
+    data: allPrompts = [],
+    isLoading,
+    isError,
+    refetch,
+  } = useQuery({
+    queryKey: v2Keys.quickPrompts,
+    queryFn: fetchQuickPrompts,
+  });
+
+  const prompts = filterQuickPrompts(allPrompts, filter, query);
+
   // Typing here starts a real chat, like New chat.
   const session = useChatSession();
 
@@ -40,7 +80,10 @@ export function QuickPromptsScreen() {
       session={session}
       renderWelcome={() => (
         <>
-          <p className="fb-v2-chat-lede">Choose a prompt, add your details, and make it yours.</p>
+          <p className="fb-v2-chat-lede">
+            Choose a prompt, add your details, and make it yours.
+          </p>
+
           <label className="fb-v2-chat-prompt-search">
             <Search size={16} aria-hidden="true" />
             <span className="sr-only">Search prompts</span>
@@ -51,7 +94,12 @@ export function QuickPromptsScreen() {
               onChange={(event) => setQuery(event.target.value)}
             />
           </label>
-          <div className="fb-v2-chat-chips" role="group" aria-label="Prompt categories">
+
+          <div
+            className="fb-v2-chat-chips"
+            role="group"
+            aria-label="Prompt categories"
+          >
             {quickPromptFilters.map((option) => (
               <button
                 key={option.value}
@@ -64,14 +112,29 @@ export function QuickPromptsScreen() {
               </button>
             ))}
           </div>
-          {prompts.length ? (
+
+          {isLoading ? (
+            <p className="fb-v2-chat-empty" role="status">
+              Loading prompts...
+            </p>
+          ) : isError ? (
+            <div className="fb-v2-chat-empty" role="alert">
+              <p>Unable to load prompts. Please try again.</p>
+              <button type="button" onClick={() => refetch()}>
+                Try again
+              </button>
+            </div>
+          ) : prompts.length > 0 ? (
             <div className="fb-v2-chat-cards fb-v2-chat-cards-2">
               {prompts.map((prompt) => {
                 const Icon = CATEGORY_ICONS[prompt.category];
+
                 return (
                   <Link
                     key={prompt.id}
-                    href={`/ai-buddies?prompt=${encodeURIComponent(prompt.prompt)}`}
+                    href={`/ai-buddies?prompt=${encodeURIComponent(
+                      prompt.prompt,
+                    )}`}
                     className="fb-v2-chat-card fb-v2-chat-card-lg"
                   >
                     <span className="fb-v2-chat-card-top">
@@ -81,14 +144,24 @@ export function QuickPromptsScreen() {
                       </span>
                       <ArrowRight size={14} aria-hidden="true" />
                     </span>
-                    <span className="fb-v2-chat-card-title">{prompt.title}</span>
-                    <span className="fb-v2-chat-card-text">{prompt.description}</span>
+
+                    <span className="fb-v2-chat-card-title">
+                      {prompt.title}
+                    </span>
+
+                    <span className="fb-v2-chat-card-text">
+                      {prompt.description}
+                    </span>
                   </Link>
                 );
               })}
             </div>
           ) : (
-            <p className="fb-v2-chat-empty">No prompts match your search.</p>
+            <p className="fb-v2-chat-empty">
+              {allPrompts.length === 0
+                ? "No quick prompts are available yet."
+                : "No prompts match your search."}
+            </p>
           )}
         </>
       )}

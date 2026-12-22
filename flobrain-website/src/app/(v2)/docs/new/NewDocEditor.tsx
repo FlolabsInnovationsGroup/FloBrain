@@ -1,8 +1,9 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import Link from "next/link";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "next/navigation";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
   Bold,
@@ -16,28 +17,89 @@ import {
   Undo2,
   Redo2,
   Save,
+  Trash2,
 } from "lucide-react";
-import { apiClient } from "@/lib/axios";
 import { v2Keys } from "@/lib/v2-api";
+import {
+  DEFAULT_DOC_TITLE,
+  DOC_TITLE_MAX,
+  createDocument,
+  deleteDocument,
+  docKeys,
+  fetchDocument,
+  sanitizeDocHtml,
+  updateDocument,
+} from "@/lib/api/docs";
+import { apiErrorMessage, apiErrorStatus } from "@/lib/api/common";
 
-export function NewDocEditor() {
-  const editorRef = useRef<HTMLDivElement>(null);
+/** Creates a document, or edits one when `docId` is given. */
+export function NewDocEditor({ docId }: { docId?: number }) {
+  const editorRef = useRef<HTMLDivElement | null>(null);
+  const filledRef = useRef(false);
+  const router = useRouter();
   const queryClient = useQueryClient();
-  const [title, setTitle] = useState("Untitled Document");
+  const isEdit = docId !== undefined;
+  const [title, setTitle] = useState<string | null>(null);
   const [isDirty, setIsDirty] = useState(false);
   const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const [errorText, setErrorText] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  const doc = useQuery({
+    queryKey: docKeys.detail(docId ?? 0),
+    queryFn: () => fetchDocument(docId as number),
+    enabled: isEdit,
+  });
+  const titleValue = title ?? doc.data?.title ?? DEFAULT_DOC_TITLE;
+
+  // Fill the editor once with the stored HTML, rebuilt from an allow-list.
+  const setEditor = useCallback(
+    (node: HTMLDivElement | null) => {
+      editorRef.current = node;
+      if (node && doc.data && !filledRef.current) {
+        node.replaceChildren(sanitizeDocHtml(doc.data.content));
+        filledRef.current = true;
+      }
+    },
+    [doc.data]
+  );
+
+  function invalidateLists() {
+    void queryClient.invalidateQueries({ queryKey: v2Keys.docs });
+    void queryClient.invalidateQueries({ queryKey: v2Keys.docsRecent });
+  }
 
   const saveMutation = useMutation({
     mutationFn: (body: { title: string; content: string }) =>
-      apiClient.post("/api/docs/", body),
-    onMutate: () => setSaveStatus("saving"),
-    onSuccess: () => {
+      isEdit ? updateDocument(docId, body) : createDocument(body),
+    onMutate: () => {
+      setSaveStatus("saving");
+      setErrorText(null);
+    },
+    onSuccess: (saved) => {
       setSaveStatus("saved");
       setIsDirty(false);
-      queryClient.invalidateQueries({ queryKey: v2Keys.docs });
-      queryClient.invalidateQueries({ queryKey: v2Keys.docsRecent });
+      invalidateLists();
+      queryClient.setQueryData(docKeys.detail(saved.id), saved);
+      if (!isEdit) router.replace(`/docs/${saved.id}`);
     },
-    onError: () => setSaveStatus("error"),
+    onError: (error) => {
+      setSaveStatus("error");
+      setErrorText(apiErrorMessage(error, "Save failed — try again"));
+    },
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: () => deleteDocument(docId as number),
+    onSuccess: () => {
+      invalidateLists();
+      queryClient.removeQueries({ queryKey: docKeys.detail(docId as number) });
+      router.replace("/docs/library");
+    },
+    onError: (error) => {
+      setConfirmDelete(false);
+      setErrorText(apiErrorMessage(error, "Couldn't delete the document."));
+    },
   });
 
   function applyFormat(command: string, value?: string) {
@@ -58,7 +120,33 @@ export function NewDocEditor() {
 
   function saveDocument() {
     const content = editorRef.current?.innerHTML ?? "";
-    saveMutation.mutate({ title: title.trim() || "Untitled Document", content });
+    saveMutation.mutate({ title: titleValue.trim() || DEFAULT_DOC_TITLE, content });
+  }
+
+  if (isEdit && (doc.isPending || doc.isError)) {
+    const notFound = doc.isError && apiErrorStatus(doc.error) === 404;
+    return (
+      <div className="flex min-h-full flex-col gap-4 p-5 sm:p-6" style={{ color: "var(--fb-v2-text)" }}>
+        <Link href="/docs/library" className="flex items-center gap-2 text-sm" style={{ color: "var(--fb-v2-text-muted)" }}>
+          <ArrowLeft size={17} />
+          Back to Library
+        </Link>
+        {doc.isPending ? (
+          <p className="text-sm" style={{ color: "var(--fb-v2-text-muted)" }} aria-busy="true">
+            Loading document…
+          </p>
+        ) : (
+          <div role="alert" className="text-sm" style={{ color: "var(--fb-v2-error)" }}>
+            {notFound ? "This document doesn't exist or was deleted." : apiErrorMessage(doc.error, "Couldn't load the document.")}
+            {!notFound ? (
+              <button type="button" className="ml-3 underline" onClick={() => void doc.refetch()}>
+                Try again
+              </button>
+            ) : null}
+          </div>
+        )}
+      </div>
+    );
   }
 
   const statusLabel =
@@ -67,7 +155,7 @@ export function NewDocEditor() {
       : saveStatus === "saved"
         ? "Saved"
         : saveStatus === "error"
-          ? "Save failed — try again"
+          ? (errorText ?? "Save failed — try again")
           : isDirty
             ? "Unsaved changes"
             : "No changes";
@@ -82,13 +170,50 @@ export function NewDocEditor() {
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Link
-          href="/docs"
+          href={isEdit ? "/docs/library" : "/docs"}
           className="flex items-center gap-2 text-sm transition-colors hover:text-blue-400"
           style={{ color: "var(--fb-v2-text-muted)" }}
         >
           <ArrowLeft size={17} />
-          Back to My Docs
+          {isEdit ? "Back to Library" : "Back to My Docs"}
         </Link>
+
+        <div className="flex items-center gap-2">
+          {isEdit ? (
+            confirmDelete ? (
+              <span className="flex items-center gap-2 text-xs" role="group" aria-label="Confirm delete">
+                <span style={{ color: "var(--fb-v2-text-muted)" }}>Delete this document?</span>
+                <button
+                  type="button"
+                  onClick={() => setConfirmDelete(false)}
+                  className="cursor-pointer rounded-md border px-3 py-2 text-xs"
+                  style={{ borderColor: "var(--fb-v2-border)" }}
+                  disabled={deleteMutation.isPending}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => deleteMutation.mutate()}
+                  disabled={deleteMutation.isPending}
+                  className="cursor-pointer rounded-md px-3 py-2 text-xs font-semibold disabled:opacity-60"
+                  style={{ background: "var(--fb-v2-error)", color: "var(--fb-v2-on-accent)" }}
+                >
+                  {deleteMutation.isPending ? "Deleting…" : "Delete"}
+                </button>
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmDelete(true)}
+                className="flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-xs font-semibold"
+                style={{ borderColor: "var(--fb-v2-error)", color: "var(--fb-v2-error)" }}
+              >
+                <Trash2 size={15} />
+                Delete
+              </button>
+            )
+          ) : null}
 
         <button
           type="button"
@@ -99,11 +224,13 @@ export function NewDocEditor() {
           <Save size={15} />
           {saveMutation.isPending ? "Saving…" : "Save"}
         </button>
+        </div>
       </div>
 
       <div>
         <input
-          value={title}
+          value={titleValue}
+          maxLength={DOC_TITLE_MAX}
           onChange={(event) => {
             setTitle(event.target.value);
             setIsDirty(true);
@@ -180,7 +307,7 @@ export function NewDocEditor() {
         style={{ background: "var(--fb-v2-surface)", borderColor: "var(--fb-v2-border)" }}
       >
         <div
-          ref={editorRef}
+          ref={setEditor}
           contentEditable
           suppressContentEditableWarning
           onInput={handleContentChange}
@@ -206,7 +333,9 @@ export function NewDocEditor() {
         >
           {statusLabel}
         </span>
-        <span style={{ color: "var(--fb-v2-text-subtle)" }}>Your document</span>
+        <span style={{ color: "var(--fb-v2-text-subtle)" }}>
+          {errorText && saveStatus !== "error" ? errorText : "Your document"}
+        </span>
       </div>
     </div>
   );

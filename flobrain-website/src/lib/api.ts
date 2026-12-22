@@ -4,62 +4,36 @@
  * Use api.* for auth; use apiClient + useQuery/useMutation for other collections.
  */
 
+import { apiErrorDetail, fieldErrorsFromData } from "./api/common";
 import { apiClient, getApiBaseUrl } from "./axios";
 
 export type ApiResult<T> = {
   data?: T;
+  /** One readable message: the backend's "detail", or its first field error. */
   error?: string;
-  details?: unknown;
+  /** Field → first message, for 400/422 validation errors. */
+  fieldErrors?: Record<string, string>;
   status: number;
 };
 
-function formatDetails(details: unknown): string | undefined {
-  if (details == null) return undefined;
-  if (typeof details === "string") return details;
-  if (typeof details === "object" && !Array.isArray(details)) {
-    const parts = Object.entries(details).map(([k, v]) => {
-      const val = Array.isArray(v) ? v.join(" ") : String(v);
-      return `${k}: ${val}`;
-    });
-    return parts.length ? parts.join("; ") : undefined;
-  }
-  return String(details);
-}
-
 const CONNECT_FALLBACK = "Couldn't connect to FloBrain";
 
+/** Maps a failed request to ApiResult (backend errors: {"detail"} or {field: [msg]}). */
 function normalizeError(err: unknown): ApiResult<never> {
-  if (err && typeof err === "object" && "response" in err) {
-    const ax = err as { response?: { data?: unknown; status?: number }; message?: string };
-    const status = ax.response?.status ?? 0;
-    const data = ax.response?.data;
-
-    // Backend responded with a body — prefer its error message when usable.
-    if (ax.response && data && typeof data === "object") {
-      const obj = data as Record<string, unknown>;
-      const backendError =
-        typeof obj.error === "string" ? obj.error.trim() : "";
-      const details = obj.details;
-      if (backendError) {
-        let error = backendError;
-        const formatted = formatDetails(details);
-        if (formatted) error = `${error}. ${formatted}`;
-        return { error, details, status };
-      }
-      return { error: CONNECT_FALLBACK, details, status };
-    }
-
-    // Axios-shaped error with no response body (network / timeout / unreachable).
-    const message =
-      ax.message ?? (err instanceof Error ? err.message : "Network error");
-    return { error: CONNECT_FALLBACK, details: message, status: 0 };
+  const response =
+    err && typeof err === "object" && "response" in err
+      ? (err as { response?: { data?: unknown; status?: number } }).response
+      : undefined;
+  if (!response) {
+    // Network failure, timeout or unreachable backend.
+    return { error: CONNECT_FALLBACK, status: 0 };
   }
-
-  const message = err instanceof Error ? err.message : "Network error";
+  const status = response.status ?? 0;
+  const fieldErrors = fieldErrorsFromData(response.data);
   return {
-    error: CONNECT_FALLBACK,
-    details: message,
-    status: 0,
+    error: apiErrorDetail(response.data) ?? CONNECT_FALLBACK,
+    ...(Object.keys(fieldErrors).length ? { fieldErrors } : {}),
+    status,
   };
 }
 
@@ -340,6 +314,95 @@ export type DashboardErrorLogEntry = {
 export type DashboardErrorLogsApi = {
   "error-logs": DashboardErrorLogEntry[];
 };
+
+// --- Contact (public) and memory save: throw on error, for useMutation ---
+
+export const CONTACT_COMPANY_TYPES = [
+  { value: "startup", label: "Startup" },
+  { value: "smb", label: "Small / medium business" },
+  { value: "enterprise", label: "Enterprise" },
+  { value: "agency", label: "Agency" },
+  { value: "nonprofit", label: "Nonprofit" },
+  { value: "other", label: "Other" },
+] as const;
+
+export type ContactCompanyType = (typeof CONTACT_COMPANY_TYPES)[number]["value"];
+
+export type ContactPayload = {
+  name: string;
+  email: string;
+  companyType: ContactCompanyType | "";
+  message: string;
+};
+
+/** Backend limits (contact/views.py). */
+export const CONTACT_LIMITS = { field: 500, message: 5000 } as const;
+
+const CONTACT_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** Field → message, mirroring the backend's checks. Empty when valid. */
+export function validateContact(payload: ContactPayload): Partial<Record<keyof ContactPayload, string>> {
+  const errors: Partial<Record<keyof ContactPayload, string>> = {};
+  const name = payload.name.trim();
+  const email = payload.email.trim();
+  const message = payload.message.trim();
+  if (!name) errors.name = "This field is required.";
+  else if (name.length > CONTACT_LIMITS.field) errors.name = `At most ${CONTACT_LIMITS.field} characters.`;
+  if (!email) errors.email = "This field is required.";
+  else if (email.length > CONTACT_LIMITS.field || !CONTACT_EMAIL_RE.test(email)) errors.email = "Enter a valid email address.";
+  if (!CONTACT_COMPANY_TYPES.some((type) => type.value === payload.companyType)) errors.companyType = "Pick a company type.";
+  if (!message) errors.message = "This field is required.";
+  else if (message.length > CONTACT_LIMITS.message) errors.message = `At most ${CONTACT_LIMITS.message} characters.`;
+  return errors;
+}
+
+/** POST /api/contact/ — 200 {success}, 422 {field: [msg]}, 429 throttled, 503 {detail}. */
+export async function submitContact(payload: ContactPayload): Promise<{ success: true }> {
+  const { data } = await apiClient.post<{ success: true }>("/api/contact/", {
+    name: payload.name.trim(),
+    email: payload.email.trim(),
+    companyType: payload.companyType,
+    message: payload.message.trim(),
+  });
+  return data;
+}
+
+export const MEMORY_TYPES = ["chunk", "summary", "interaction", "workflow"] as const;
+export type MemoryType = (typeof MEMORY_TYPES)[number];
+
+/** Backend limits (memory/serializers.py MemorySaveSerializer). */
+export const MEMORY_LIMITS = { content: 10000, name: 255 } as const;
+
+export type MemorySavePayload = {
+  content: string;
+  name?: string;
+  memory_type?: MemoryType;
+  /** 0..1, default 0.5 */
+  importance?: number;
+};
+
+export type MemorySaveResult = {
+  status: "saved";
+  index_status: "pending" | "indexed" | "failed";
+  deduplicated: boolean;
+  binary_index: number;
+  tier: number;
+  node_id: string;
+};
+
+/** POST /api/memory/save/ */
+export async function saveMemory(payload: MemorySavePayload): Promise<MemorySaveResult> {
+  const content = payload.content.trim();
+  if (!content) throw new Error("Write something to remember.");
+  if (content.length > MEMORY_LIMITS.content) throw new Error(`At most ${MEMORY_LIMITS.content} characters.`);
+  const body: MemorySavePayload = { content };
+  const name = payload.name?.trim();
+  if (name) body.name = name.slice(0, MEMORY_LIMITS.name);
+  if (payload.memory_type) body.memory_type = payload.memory_type;
+  if (payload.importance !== undefined) body.importance = Math.min(1, Math.max(0, payload.importance));
+  const { data } = await apiClient.post<MemorySaveResult>("/api/memory/save/", body);
+  return data;
+}
 
 // Re-export for team: use apiClient for custom requests + React Query
 export { apiClient } from "./axios";
