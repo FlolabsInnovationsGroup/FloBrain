@@ -3,7 +3,7 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { Check } from "lucide-react";
+import { CalendarDays, Check } from "lucide-react";
 import type { ProjectApi } from "@/lib/v2-api";
 import {
   type TimeEntry,
