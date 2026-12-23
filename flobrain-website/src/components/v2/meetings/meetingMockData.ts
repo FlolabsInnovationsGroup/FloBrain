@@ -1,3 +1,4 @@
+import { formatLongDate, formatTime } from "./lobby/lobbyFormat";
 import type { MeetingRoomData, MeetingRoomState } from "./meetingTypes";
 
 /** Static mock for the Meetings frames (active 798-1456, waiting 798-2041). */
@@ -87,3 +88,35 @@ export const MOCK_MEETING_ROOM: MeetingRoomData = {
 };
 
 export const DEFAULT_MEETING_STATE: MeetingRoomState = "active";
+
+const ROOM_SCHEDULE: Record<string, { title: string; startsAt: string }> = {
+  "multi-modal-perception": { title: "Multi-Modal Perception", startsAt: "2026-12-04T10:30" },
+  "space-team-sync": { title: "Space Team Sync", startsAt: "2026-12-04T12:00" },
+  "ux-ui-design-review": { title: "UX/UI Design Review", startsAt: "2026-12-07T11:00" },
+  "automation-standup": { title: "Automation Stand-up", startsAt: "2026-12-08T14:00" },
+  "front-end-weekly": { title: "Front End Weekly", startsAt: "2026-12-09T15:00" },
+};
+
+function sidebarDateLabel(startsAt: string): string {
+  const [date, time] = startsAt.split("T");
+  const [year, month, day] = date.split("-");
+  const formatted = formatTime(`${date}T${time}`).replace(" AM", " A.M").replace(" PM", " P.M");
+  return `${Number(day)}/${Number(month)}/${year} ${formatted}`;
+}
+
+/** Mock room lookup. Unknown ids return undefined so the route can 404. */
+export function getMockMeetingRoom(meetingId: string): MeetingRoomData | undefined {
+  if (meetingId === MOCK_MEETING_ROOM.id) return MOCK_MEETING_ROOM;
+  const meeting = ROOM_SCHEDULE[meetingId];
+  if (!meeting) return undefined;
+  const timeLabel = formatTime(meeting.startsAt);
+  return {
+    ...MOCK_MEETING_ROOM,
+    id: meetingId,
+    title: meeting.title,
+    sidebarTitle: meeting.title,
+    headerDateLabel: `${formatLongDate(meeting.startsAt)} | ${timeLabel}`,
+    sidebarDateLabel: sidebarDateLabel(meeting.startsAt),
+    scheduledTimeLabel: timeLabel,
+  };
+}

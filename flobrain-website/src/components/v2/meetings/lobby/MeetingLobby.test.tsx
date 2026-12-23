@@ -67,10 +67,13 @@ describe("Meeting join layout", () => {
 
     const sidebar = screen.getByRole("complementary", { name: "Meetings sidebar" });
     expect(within(sidebar).getByText("Multi-Modal Perception")).toBeInTheDocument();
-    expect(within(sidebar).getByRole("button", { name: "View all 20 events" })).toBeInTheDocument();
+    expect(within(sidebar).getByRole("link", { name: "View all 20 events" })).toHaveAttribute(
+      "href",
+      "/meetings"
+    );
     expect(
-      within(sidebar).getByRole("button", { name: "Play Front End Weekly recording" })
-    ).toBeInTheDocument();
+      within(sidebar).getByRole("link", { name: "Play Front End Weekly recording" })
+    ).toHaveAttribute("href", "/meetings/recordings");
     expect(within(sidebar).getByText("Thu, Dec 3")).toBeInTheDocument();
     expect(within(sidebar).getByRole("link", { name: "Back to meetings" })).toHaveAttribute(
       "href",
@@ -101,7 +104,7 @@ describe("Meeting join layout", () => {
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Join Meeting" }));
-    expect(push).toHaveBeenLastCalledWith("/meetings");
+    expect(push).toHaveBeenLastCalledWith(BASE);
   });
 });
 
@@ -250,7 +253,7 @@ describe("Meeting Still in Progress", () => {
 
     push.mockReset();
     fireEvent.click(screen.getByRole("button", { name: "Join Meeting" }));
-    expect(push).toHaveBeenLastCalledWith("/meetings");
+    expect(push).toHaveBeenLastCalledWith(BASE);
   });
 });
 

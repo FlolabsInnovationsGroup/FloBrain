@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
-import { MeetingsScreen } from "@/components/v2/meetings/MeetingsScreen";
+import { MeetingsHomeScreen } from "@/components/v2/meetings/home/MeetingsHomeScreen";
 
 export const metadata: Metadata = {
   title: "Meetings",
 };
 
 export default function MeetingsPage() {
-  return <MeetingsScreen />;
+  return <MeetingsHomeScreen tab="meetings" />;
 }

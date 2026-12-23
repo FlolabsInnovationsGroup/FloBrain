@@ -32,7 +32,7 @@ export function MeetingLobbyLayout({ children }: { children: ReactNode }) {
       router.push(`${basePath}/waiting`);
       return;
     }
-    router.push(MEETINGS_HOME);
+    router.push(`${basePath}`);
   }
 
   return (

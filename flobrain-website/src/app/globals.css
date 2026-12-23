@@ -5463,6 +5463,7 @@ html:not(.light):not(.dark) .fb-v2-chat-print-go {
   border-radius: 50%;
   background: var(--fb-meeting-lobby-ink);
   color: #ffffff;
+  text-decoration: none;
 }
 .fb-meeting-lobby-recording-text {
   display: flex;

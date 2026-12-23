@@ -52,11 +52,34 @@ export const MOCK_MEETING_LOBBY: MeetingLobbyData = {
   },
 };
 
-const LOBBIES: Record<string, MeetingLobbyData> = {
-  [MOCK_MEETING_LOBBY.meeting.id]: MOCK_MEETING_LOBBY,
+const LOBBY_MEETINGS: Record<string, { title: string; startsAt: string }> = {
+  [MOCK_MEETING_LOBBY.meeting.id]: {
+    title: MOCK_MEETING_LOBBY.meeting.title,
+    startsAt: MOCK_MEETING_LOBBY.meeting.startsAt,
+  },
+  "multi-modal-perception": { title: "Multi-Modal Perception", startsAt: "2026-12-04T10:30" },
+  "space-team-sync": { title: "Space Team Sync", startsAt: "2026-12-04T12:00" },
+  "ux-ui-design-review": { title: "UX/UI Design Review", startsAt: "2026-12-07T11:00" },
+  "automation-standup": { title: "Automation Stand-up", startsAt: "2026-12-08T14:00" },
+  "front-end-weekly": { title: "Front End Weekly", startsAt: "2026-12-09T15:00" },
 };
 
 /** Mock lookup by meeting id. Returns undefined for unknown meetings. */
 export function getMockMeetingLobby(meetingId: string): MeetingLobbyData | undefined {
-  return LOBBIES[meetingId];
+  const meeting = LOBBY_MEETINGS[meetingId];
+  if (!meeting) return undefined;
+  if (meetingId === MOCK_MEETING_LOBBY.meeting.id) return MOCK_MEETING_LOBBY;
+  return {
+    ...MOCK_MEETING_LOBBY,
+    meeting: {
+      ...MOCK_MEETING_LOBBY.meeting,
+      id: meetingId,
+      title: meeting.title,
+      startsAt: meeting.startsAt,
+    },
+    waitingRoom: {
+      ...MOCK_MEETING_LOBBY.waitingRoom,
+      currentMeeting: meetingId === "multi-modal-perception" ? null : MOCK_MEETING_LOBBY.waitingRoom.currentMeeting,
+    },
+  };
 }

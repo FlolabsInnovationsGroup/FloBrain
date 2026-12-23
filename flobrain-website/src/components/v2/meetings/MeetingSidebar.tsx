@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import type { MeetingRoomData, MeetingRoomState } from "./meetingTypes";
 import { PlusIcon } from "./MeetingIcons";
 import { MeetingUpcomingList } from "./MeetingUpcomingList";
@@ -27,9 +28,9 @@ export function MeetingSidebar({ state, room, onEnterRooms }: MeetingSidebarProp
 
         <MeetingUpcomingList meetings={room.upcomingMeetings} showIcons={isWaiting} />
 
-        <button type="button" className="fb-meeting-view-all">
+        <Link href="/meetings" className="fb-meeting-view-all">
           View all {room.upcomingCount} events
-        </button>
+        </Link>
 
         <p className="fb-meeting-recordings">Meeting Recordings</p>
         {isWaiting ? <div className="fb-meeting-sidebar-divider" aria-hidden="true" /> : null}
