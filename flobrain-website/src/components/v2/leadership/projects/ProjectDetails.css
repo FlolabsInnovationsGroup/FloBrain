@@ -776,3 +776,127 @@
     font-size: 0.6875rem;
   }
 }
+
+/* ─── Live editing (goals, milestones, project fields) ─── */
+
+.fb-project-status-line {
+  color: var(--fb-project-muted);
+  font-size: 0.875rem;
+}
+
+.fb-project-alert {
+  color: var(--fb-v2-error);
+  font-size: 0.8125rem;
+  margin: 0;
+}
+
+.fb-project-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.fb-project-row-actions {
+  align-items: center;
+  display: inline-flex;
+  gap: 0.4rem;
+  margin-left: auto;
+}
+
+.fb-project-goal-row {
+  align-items: center;
+  display: flex;
+  gap: 0.5rem;
+}
+
+.fb-project-inline-form {
+  align-items: flex-end;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.fb-project-inline-form label {
+  color: var(--fb-project-muted);
+  display: flex;
+  flex-direction: column;
+  font-size: 0.75rem;
+  gap: 0.2rem;
+}
+
+.fb-project-input {
+  background: transparent;
+  border: 1px solid var(--fb-project-card-border);
+  border-radius: 4px;
+  color: var(--fb-project-page-text);
+  font-size: 0.8125rem;
+  padding: 0.3rem 0.5rem;
+}
+
+.fb-project-input--narrow {
+  width: 4.5rem;
+}
+
+.fb-project-input:focus-visible {
+  outline: 2px solid var(--fb-v2-focus-ring);
+  outline-offset: 1px;
+}
+
+.fb-project-text-btn {
+  background: transparent;
+  border: 1px solid var(--fb-project-card-border);
+  border-radius: 4px;
+  color: var(--fb-project-page-text);
+  cursor: pointer;
+  font-size: 0.75rem;
+  padding: 0.3rem 0.6rem;
+}
+
+.fb-project-text-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.fb-project-edit {
+  background: var(--fb-project-card-bg);
+  border: 1px solid var(--fb-project-card-border);
+  border-radius: 6px;
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  padding: 1rem;
+}
+
+.fb-project-edit label {
+  color: var(--fb-project-muted);
+  display: flex;
+  flex-direction: column;
+  font-size: 0.75rem;
+  gap: 0.25rem;
+}
+
+.fb-project-edit .fb-project-edit-wide {
+  grid-column: 1 / -1;
+}
+
+.fb-project-edit-error {
+  color: var(--fb-v2-error);
+  font-size: 0.75rem;
+}
+
+.fb-project-edit-actions {
+  display: flex;
+  gap: 0.5rem;
+  grid-column: 1 / -1;
+  justify-content: flex-end;
+}
+
+.fb-project-milestone[data-editable="true"] {
+  grid-template-columns: 1.35rem minmax(8.5rem, 1.05fr) minmax(5rem, 1.2fr) auto;
+}
+
+@media (max-width: 640px) {
+  .fb-project-milestone[data-editable="true"] {
+    grid-template-columns: 1.25rem minmax(0, 1fr) auto;
+  }
+}

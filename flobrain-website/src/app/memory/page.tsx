@@ -6,6 +6,7 @@ import { MemoryNodeSidePanel } from "./components/memory-node-side-panel";
 import { MemoryPlaceholderNodes, placeholderNodesForLegend } from "./components/memory-placeholder-nodes";
 import { MemoryFilter } from "./components/memory-filter";
 import { MemoryTypesLegend } from "./components/memory-types-legend";
+import { MemorySaveForm } from "./components/memory-save-form";
 import { api } from "@/lib/api";
 import { useQuery } from "@/hooks/useApi";
 import { memoryNode } from "@/types/MemoryNodes";
@@ -90,6 +91,8 @@ export default function Memory() {
               onToggleFilters={toggleFilters}
               onClearFilters={clearFilters}
             />
+
+            <MemorySaveForm />
 
             <div className="fb-memory-surface rounded-xl border px-3 py-2.5 text-xs text-[var(--fb-memory-text-muted)] backdrop-blur-md sm:rounded-2xl sm:px-4 sm:py-3 sm:text-sm">
               {isLoading && <span className="animate-pulse">Loading memory nodes…</span>}

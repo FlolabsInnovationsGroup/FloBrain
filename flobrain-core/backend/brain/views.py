@@ -19,7 +19,7 @@ from users.views import get_user_from_request
 
 from .llm import get_llm_adapter
 from .llm.multimodal_adapter import _format_messages_as_prompt
-from .models import Chat, Message, QuickPrompt
+from .models import Chat, Message, QuickPrompt, MessageFeedback
 from .serializers import (
     ChatCreateSerializer,
     ChatDetailSerializer,
@@ -27,7 +27,9 @@ from .serializers import (
     ChatUpdateSerializer,
     SendMessageSerializer,
     QuickPromptSerializer,
+    MessageFeedbackSerializer,
 )
+from flobrain.api_errors import error_response, not_found, unauthorized, validation_error
 
 
 logger = logging.getLogger(__name__)
@@ -60,13 +62,7 @@ PROMPT_SEPARATOR = "\n\n"
 def _get_user_or_401(request):
     user = get_user_from_request(request)
     if not user:
-        return None, Response(
-            {
-                "error": "Authentication required",
-                "details": "Valid Bearer token required",
-            },
-            status=status.HTTP_401_UNAUTHORIZED,
-        )
+        return None, unauthorized()
     return user, None
 
 
@@ -281,13 +277,7 @@ def _get_user_attachments(user, attachment_ids):
 
     # Do not reveal whether an inaccessible attachment exists.
     if len(attachments_by_id) != len(attachment_ids):
-        return None, Response(
-            {
-                "error": "Not found",
-                "details": "One or more attachments were not found.",
-            },
-            status=status.HTTP_404_NOT_FOUND,
-        )
+        return None, not_found("One or more attachments were not found.")
 
     # Preserve the order supplied by the client.
     attachments = [
@@ -297,28 +287,20 @@ def _get_user_attachments(user, attachment_ids):
 
     for attachment in attachments:
         if not attachment.file or not attachment.file.name:
-            return None, Response(
-                {
-                    "error": "Invalid attachment",
-                    "details": (
-                        f"Attachment '{attachment.name}' does not have a file."
-                    ),
-                },
-                status=status.HTTP_400_BAD_REQUEST,
+            return None, error_response(
+                f"Attachment '{attachment.name}' does not have a file.",
+                status.HTTP_400_BAD_REQUEST,
             )
 
         extension = Path(attachment.file.name).suffix.lower()
 
         if extension not in ALLOWED_DOCUMENT_EXTENSIONS:
-            return None, Response(
-                {
-                    "error": "Unsupported document type",
-                    "details": (
-                        f"'{attachment.name}' is not supported. "
-                        "Only PDF, DOCX, and TXT files are allowed."
-                    ),
-                },
-                status=status.HTTP_400_BAD_REQUEST,
+            return None, error_response(
+                (
+                    f"'{attachment.name}' is not supported. "
+                    "Only PDF, DOCX, and TXT files are allowed."
+                ),
+                status.HTTP_400_BAD_REQUEST,
             )
 
     return attachments, None
@@ -344,15 +326,12 @@ def _extract_attachments(attachments):
                 "Document extraction timed out for attachment %s",
                 attachment.id,
             )
-            return None, Response(
-                {
-                    "error": "Document processing timed out",
-                    "details": (
-                        f"Processing '{attachment.name}' took too long. "
-                        "Please try again."
-                    ),
-                },
-                status=status.HTTP_504_GATEWAY_TIMEOUT,
+            return None, error_response(
+                (
+                    f"Processing '{attachment.name}' took too long. "
+                    "Please try again."
+                ),
+                status.HTTP_504_GATEWAY_TIMEOUT,
             )
 
         except Exception:
@@ -360,15 +339,12 @@ def _extract_attachments(attachments):
                 "Document extraction task failed for attachment %s",
                 attachment.id,
             )
-            return None, Response(
-                {
-                    "error": "Document processing failed",
-                    "details": (
-                        f"Unable to process '{attachment.name}'. "
-                        "Please try again later."
-                    ),
-                },
-                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            return None, error_response(
+                (
+                    f"Unable to process '{attachment.name}'. "
+                    "Please try again later."
+                ),
+                status.HTTP_503_SERVICE_UNAVAILABLE,
             )
 
         if not isinstance(result, dict) or not result.get("success"):
@@ -378,26 +354,20 @@ def _extract_attachments(attachments):
                 else "Unable to extract document text."
             )
 
-            return None, Response(
-                {
-                    "error": "Document extraction failed",
-                    "details": f"{attachment.name}: {error_message}",
-                },
-                status=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            return None, error_response(
+                f"{attachment.name}: {error_message}",
+                status.HTTP_422_UNPROCESSABLE_ENTITY,
             )
 
         attachment.refresh_from_db(fields=["extracted_text"])
 
         if not attachment.extracted_text:
-            return None, Response(
-                {
-                    "error": "Document extraction failed",
-                    "details": (
-                        f"No readable text was extracted from "
-                        f"'{attachment.name}'."
-                    ),
-                },
-                status=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            return None, error_response(
+                (
+                    f"No readable text was extracted from "
+                    f"'{attachment.name}'."
+                ),
+                status.HTTP_422_UNPROCESSABLE_ENTITY,
             )
 
     return attachments, None
@@ -432,13 +402,7 @@ class ChatListView(APIView):
         )
 
         if not serializer.is_valid():
-            return Response(
-                {
-                    "error": "Validation failed",
-                    "details": serializer.errors,
-                },
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+            return validation_error(serializer.errors)
 
         chat = serializer.save()
 
@@ -465,13 +429,7 @@ class ChatDetailView(APIView):
             return chat, None
 
         except Chat.DoesNotExist:
-            return None, Response(
-                {
-                    "error": "Not found",
-                    "details": "Chat not found",
-                },
-                status=status.HTTP_404_NOT_FOUND,
-            )
+            return None, not_found("Chat not found")
 
     def get(self, request, chat_id):
         chat, err = self._get_chat(request, chat_id)
@@ -499,13 +457,7 @@ class ChatDetailView(APIView):
         )
 
         if not serializer.is_valid():
-            return Response(
-                {
-                    "error": "Validation failed",
-                    "details": serializer.errors,
-                },
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+            return validation_error(serializer.errors)
 
         serializer.save()
 
@@ -541,24 +493,12 @@ class SendMessageView(APIView):
             chat = Chat.objects.get(pk=chat_id, user=user)
 
         except Chat.DoesNotExist:
-            return Response(
-                {
-                    "error": "Not found",
-                    "details": "Chat not found",
-                },
-                status=status.HTTP_404_NOT_FOUND,
-            )
+            return not_found("Chat not found")
 
         ser = SendMessageSerializer(data=request.data or {})
 
         if not ser.is_valid():
-            return Response(
-                {
-                    "error": "Validation failed",
-                    "details": ser.errors,
-                },
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+            return validation_error(ser.errors)
 
         text = (ser.validated_data.get("text") or "").strip()
         image = ser.validated_data.get("image") or ""
@@ -566,22 +506,10 @@ class SendMessageView(APIView):
         attachment_ids = ser.validated_data.get("attachment_ids", [])
 
         if len(attachment_ids) > MAX_ATTACHMENTS_PER_MESSAGE:
-            return Response(
-                {
-                    "error": "Validation failed",
-                    "details": "A maximum of five attachments is allowed.",
-                },
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+            return validation_error({"attachment_ids": ["A maximum of five attachments is allowed."]})
 
         if not text and not image and not attachment_ids:
-            return Response(
-                {
-                    "error": "Validation failed",
-                    "details": "text, image, or attachment_ids required",
-                },
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+            return validation_error({"non_field_errors": ["text, image, or attachment_ids is required."]})
 
         # Verify attachment ownership and supported file extensions first.
         attachments, attachment_error = _get_user_attachments(
@@ -704,3 +632,69 @@ class QuickPromptListView(APIView):
             )
 
         return Response(prompts)
+
+class MessageFeedbackView(APIView):
+    """
+    Submit or update feedback for an assistant message.
+
+    A user can have only one feedback entry per message.
+    Submitting another rating updates the existing entry.
+    """
+
+    def post(self, request, message_id):
+        # Authenticate the user.
+        user, err = _get_user_or_401(request)
+
+        if err:
+            return err
+
+        # Only allow feedback on assistant messages belonging
+        # to chats owned by the authenticated user.
+        message = (
+            Message.objects.select_related("chat")
+            .filter(
+                pk=message_id,
+                role=Message.ROLE_ASSISTANT,
+                chat__user=user,
+            )
+            .first()
+        )
+
+        # Do not reveal whether an inaccessible message exists.
+        if message is None:
+            return not_found("Message not found.")
+
+        # Validate the feedback payload.
+        serializer = MessageFeedbackSerializer(data=request.data)
+
+        if not serializer.is_valid():
+            return validation_error(serializer.errors)
+
+        rating = serializer.validated_data["rating"]
+        comment = serializer.validated_data.get("comment", "")
+
+        # Create feedback or update the existing feedback.
+        feedback, created = MessageFeedback.objects.update_or_create(
+            message=message,
+            user=user,
+            defaults={
+                "rating": rating,
+                "comment": comment,
+            },
+        )
+
+        return Response(
+            {
+                "message": "Feedback submitted successfully.",
+                "message_id": message.id,
+                "feedback": {
+                    "id": feedback.id,
+                    "rating": feedback.rating,
+                    "comment": feedback.comment,
+                    "created_at": feedback.created_at,
+                    "updated_at": feedback.updated_at,
+                },
+                "created": created,
+            },
+            status=status.HTTP_200_OK,
+        )

@@ -9,6 +9,7 @@ from .views import (
     ChatRoomMembersView,
     ChatRoomMessagesView,
     ChatRoomResourceDetailView,
+    ChatRoomResourceDownloadView,
     ChatRoomResourceListView,
 )
 
@@ -58,5 +59,10 @@ urlpatterns = [
         "rooms/<int:room_id>/resources/<int:resource_id>/",
         ChatRoomResourceDetailView.as_view(),
         name="chat-room-resource-detail",
+    ),
+    path(
+        "rooms/<int:room_id>/resources/<int:resource_id>/download/",
+        ChatRoomResourceDownloadView.as_view(),
+        name="chat-room-resource-download",
     ),
 ]

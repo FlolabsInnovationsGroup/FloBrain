@@ -20,6 +20,7 @@ from .services import (
     get_connected_devices_count,
     get_error_logs,
 )
+from flobrain.api_errors import unauthorized
 
 
 class DashboardHealthView(APIView):
@@ -68,10 +69,7 @@ class DashboardMemoryActivityView(APIView):
     def get(self, request):
         user = get_user_from_request(request)
         if not user:
-            return Response(
-                {"error": "Authentication required", "details": "Valid Bearer token required"},
-                status=401,
-            )
+            return unauthorized()
 
         now = timezone.now()
         today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
@@ -143,10 +141,7 @@ class DashboardErrorLogView(APIView):
     def get(self, request):
         user = get_user_from_request(request)
         if not user:
-            return Response(
-                {"error": "Authentication required", "details": "Valid Bearer token required"},
-                status=401,
-            )
+            return unauthorized()
 
         logs = get_error_logs(user.id)
         return Response({"error_logs": logs})

@@ -2544,13 +2544,30 @@ body {
     flex-direction: column;
   }
 
+  /*
+   * The sidebar must always show in full (nav, TOOLS, help, settings) instead of
+   * scrolling. At 893px tall and up nothing changes. Below that, the row padding,
+   * the gap above TOOLS and the tools box give back the missing height, so it
+   * still fits down to a 720px-tall window.
+   */
+  .fb-v2-sidebar {
+    --fb-v2-sidebar-short: max(0px, 893px - 100dvh);
+  }
+
   .fb-v2-sidebar-link {
     white-space: normal;
+    padding-top: max(7px, 13px - var(--fb-v2-sidebar-short) * 0.024);
+    padding-bottom: max(7px, 13px - var(--fb-v2-sidebar-short) * 0.024);
+    min-height: max(28px, 40px - var(--fb-v2-sidebar-short) * 0.048);
   }
 
   .fb-v2-sidebar-tools {
     display: block;
-    margin-top: 32px;
+    margin-top: max(8px, 32px - var(--fb-v2-sidebar-short) * 0.15);
+  }
+
+  .fb-v2-sidebar-tool-split {
+    min-height: max(86px, 150px - var(--fb-v2-sidebar-short) * 0.32);
   }
 
   .fb-v2-sidebar-footer {
@@ -6016,4 +6033,579 @@ html:not(.light):not(.dark) .fb-v2-chat-print-go {
   .fb-meeting-lobby-meter-bar,
   .fb-meeting--lobby .fb-meeting-lobby-switch,
   .fb-meeting-lobby-switch-thumb { transition: none; }
+}
+
+/* ─── Leaderboard views: Challenges, Flo-Cash, Recognition ───
+ * /leaderboard/{challenges,flo-cash,recognition}. Colours come from the --lb-*
+ * variables that leaderboard.css sets on .fb-v2-leaderboard (dark and .light).
+ */
+.fb-v2-leaderboard a.lb-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+}
+.fb-v2-leaderboard a.lb-tab:focus-visible {
+  outline: 2px solid var(--fb-v2-focus-ring);
+  outline-offset: 2px;
+}
+
+/* The frame grows to the bottom of the content area, as in the design; content can still scroll. */
+.fb-v2-leaderboard:has(.fb-v2-lb-view) {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+}
+.fb-v2-leaderboard:has(.fb-v2-lb-view) > .lb-inner { flex: 1 0 auto; }
+.lb-frame.fb-v2-lb-view {
+  flex: 1 0 auto;
+  padding: 6px;
+}
+.fb-v2-lb-view > .fb-v2-lb-columns { flex: 1 0 auto; }
+.fb-v2-lb-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  gap: 8px;
+  align-items: stretch;
+}
+.fb-v2-lb-columns > .lb-panel { min-height: 100%; }
+.fb-v2-lb-side {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.fb-v2-lb-side-panel--grow { flex: 1 1 auto; }
+.fb-v2-lb-columns ul { margin: 0; padding: 0; list-style: none; }
+
+/* Filter pills */
+.fb-v2-lb-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+.fb-v2-lb-pill {
+  height: 24px;
+  padding: 0 12px;
+  border: 1px solid var(--lb-border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--lb-text);
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+.fb-v2-lb-pill:hover { border-color: var(--lb-text-muted); }
+.fb-v2-lb-pill[aria-pressed="true"] {
+  border-color: var(--lb-accent);
+  background: var(--lb-accent);
+  color: var(--lb-on-accent);
+}
+
+/* Shared text and row pieces */
+.fb-v2-lb-positive { color: var(--lb-success); }
+.fb-v2-lb-negative { color: var(--lb-text-secondary); }
+.fb-v2-lb-icon-success { color: var(--lb-success); }
+.fb-v2-lb-empty {
+  margin: 8px 0;
+  color: var(--lb-text-muted);
+  font-size: 11.5px;
+}
+.fb-v2-lb-footnote {
+  margin: auto 0 0;
+  padding-top: 16px;
+  color: var(--lb-text-muted);
+  font-size: 10.5px;
+}
+.fb-v2-lb-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.fb-v2-lb-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 9px 12px;
+  border-radius: 5px;
+  background: var(--lb-raised);
+}
+.fb-v2-lb-row-icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+}
+.fb-v2-lb-row-icon--done {
+  background: var(--lb-success);
+  color: var(--lb-on-success);
+}
+.fb-v2-lb-row-lock { flex-shrink: 0; color: var(--lb-text-muted); }
+.fb-v2-lb-row-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.fb-v2-lb-row-title {
+  color: var(--lb-text);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+.fb-v2-lb-row-sub {
+  color: var(--lb-text-muted);
+  font-size: 10px;
+}
+.fb-v2-lb-row-value {
+  flex-shrink: 0;
+  color: var(--lb-text-secondary);
+  font-size: 11.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Term totals (Completed panel) */
+.fb-v2-lb-stats {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  margin: 16px 0 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--lb-divider);
+}
+.fb-v2-lb-stats > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.fb-v2-lb-stats dt {
+  color: var(--lb-text-secondary);
+  font-size: 11px;
+}
+.fb-v2-lb-stats dd {
+  margin: 0;
+  color: var(--lb-text);
+  font-size: 11.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.fb-v2-lb-stats dd.fb-v2-lb-positive { color: var(--lb-success); }
+
+/* Challenge cards */
+.fb-v2-lb-challenge-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.fb-v2-lb-challenge {
+  padding: 14px 16px 12px;
+  border-radius: 6px;
+  background: var(--lb-raised);
+}
+.fb-v2-lb-challenge-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.fb-v2-lb-challenge-text { min-width: 0; }
+.fb-v2-lb-challenge-title {
+  margin: 0;
+  color: var(--lb-text);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+.fb-v2-lb-challenge-desc {
+  margin: 3px 0 0;
+  color: var(--lb-text-secondary);
+  font-size: 11px;
+}
+.fb-v2-lb-challenge-bonus {
+  display: flex;
+  flex-shrink: 0;
+  flex-direction: column;
+  align-items: flex-end;
+  margin: 0;
+}
+.fb-v2-lb-challenge-points {
+  color: var(--lb-success);
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1;
+}
+.fb-v2-lb-challenge-unit {
+  margin-top: 2px;
+  color: var(--lb-text-muted);
+  font-size: 10px;
+}
+.fb-v2-lb-challenge-progress {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 3.25rem;
+  align-items: center;
+  gap: 14px;
+  margin-top: 8px;
+}
+.fb-v2-lb-challenge-bar.lb-progress { height: 8px; }
+.fb-v2-lb-challenge-count,
+.fb-v2-lb-challenge-percent {
+  color: var(--lb-text);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.fb-v2-lb-challenge-percent { text-align: right; }
+.fb-v2-lb-challenge-foot {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--lb-divider);
+}
+.fb-v2-lb-challenge-when {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  color: var(--lb-text-secondary);
+  font-size: 10.5px;
+}
+.fb-v2-lb-challenge-left { color: var(--lb-warning); }
+.fb-v2-lb-challenge-note {
+  margin: 4px 0 0;
+  color: var(--lb-text-muted);
+  font-size: 10px;
+}
+.fb-v2-lb-challenge[data-status="upcoming"] .fb-v2-lb-challenge-points { color: var(--lb-text-secondary); }
+
+.fb-v2-lb-columns[data-columns="wallet"] { grid-template-columns: minmax(0, 0.8fr) minmax(0, 1fr); }
+
+/* Flo-Cash: wallet */
+.fb-v2-lb-wallet {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  border-radius: 6px;
+  background: var(--lb-metric);
+}
+.fb-v2-lb-wallet-coin {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--lb-flocash-coin-bg);
+  color: var(--lb-flocash-coin-text);
+  font-size: 18px;
+  font-style: italic;
+  font-weight: 700;
+}
+.fb-v2-lb-wallet-balance,
+.fb-v2-lb-wallet-earned {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0;
+}
+.fb-v2-lb-wallet-earned { align-items: flex-end; text-align: right; }
+.fb-v2-lb-wallet-amount {
+  color: var(--lb-text);
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.fb-v2-lb-wallet-caption {
+  color: var(--lb-text-secondary);
+  font-size: 10px;
+}
+.fb-v2-lb-wallet-earned-amount {
+  color: var(--lb-success);
+  font-size: 15px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Flo-Cash: history */
+.fb-v2-lb-history-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 18px;
+}
+.fb-v2-lb-history-head .fb-v2-lb-pills { margin-bottom: 0; }
+.fb-v2-lb-eyebrow {
+  margin: 0;
+  color: var(--lb-text-secondary);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.fb-v2-lb-columns .fb-v2-lb-transactions {
+  display: flex;
+  flex-direction: column;
+  margin-top: 8px;
+}
+.fb-v2-lb-transaction {
+  display: grid;
+  grid-template-columns: 3.75rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--lb-divider);
+  font-size: 11px;
+}
+.fb-v2-lb-transaction-date { color: var(--lb-text-muted); font-size: 10px; }
+.fb-v2-lb-transaction-desc { color: var(--lb-text); }
+.fb-v2-lb-transaction-amount {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.fb-v2-lb-link {
+  align-self: flex-start;
+  margin-top: auto;
+  padding: 16px 0 0;
+  border: 0;
+  background: none;
+  color: var(--lb-accent);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.fb-v2-lb-link:hover { text-decoration: underline; }
+
+/* Flo-Cash: merch */
+.fb-v2-lb-merch-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.fb-v2-lb-merch {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 8px 8px 10px;
+  border-radius: 6px;
+  background: var(--lb-raised);
+}
+.fb-v2-lb-merch-image {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--lb-metric);
+  color: var(--lb-text-muted);
+}
+.fb-v2-lb-merch-image img { width: 100%; height: 100%; object-fit: cover; }
+.fb-v2-lb-merch-name {
+  margin: 10px 0 0;
+  color: var(--lb-text);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+.fb-v2-lb-merch-category {
+  margin: 2px 0 0;
+  color: var(--lb-text-muted);
+  font-size: 10px;
+}
+.fb-v2-lb-merch-price {
+  margin: 6px 0 8px;
+  color: var(--lb-success);
+  font-size: 14px;
+  font-weight: 700;
+}
+.fb-v2-lb-merch-redeem,
+.fb-v2-lb-nominate {
+  width: 100%;
+  height: 26px;
+  margin-top: auto;
+  border: 0;
+  border-radius: 4px;
+  background: var(--lb-accent);
+  color: var(--lb-on-accent);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 150ms ease;
+}
+.fb-v2-lb-merch-redeem:hover:not(:disabled),
+.fb-v2-lb-nominate:hover { background: var(--lb-accent-hover); }
+.fb-v2-lb-merch-redeem:disabled {
+  background: var(--lb-track);
+  color: var(--lb-text-secondary);
+  cursor: not-allowed;
+}
+
+/* Recognition: wall */
+.fb-v2-lb-recognition-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.fb-v2-lb-recognition {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 12px 14px 10px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: var(--lb-raised);
+}
+.fb-v2-lb-recognition[data-highlighted] {
+  border-color: var(--lb-highlight-border);
+  background: var(--lb-highlight-bg);
+}
+.fb-v2-lb-recognition-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.fb-v2-lb-recognition-who { flex: 1 1 auto; min-width: 0; }
+.fb-v2-lb-recognition-name {
+  margin: 0;
+  color: var(--lb-text);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+.fb-v2-lb-recognition-title {
+  margin: 2px 0 0;
+  color: var(--lb-success);
+  font-size: 10px;
+}
+.fb-v2-lb-recognition-date {
+  flex-shrink: 0;
+  color: var(--lb-text-muted);
+  font-size: 10px;
+}
+.fb-v2-lb-recognition-message {
+  margin: 12px 0 14px;
+  color: var(--lb-text-secondary);
+  font-size: 11px;
+  line-height: 1.4;
+}
+.fb-v2-lb-recognition-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid var(--lb-divider);
+  color: var(--lb-text-muted);
+  font-size: 10px;
+}
+.fb-v2-lb-tag {
+  flex-shrink: 0;
+  padding: 3px 8px;
+  border-radius: 3px;
+  background: var(--lb-panel);
+  color: var(--lb-text);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+/* Recognition: About You */
+.fb-v2-lb-about-received {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 4px 0 0;
+}
+.fb-v2-lb-about-count {
+  color: var(--lb-text);
+  font-size: 34px;
+  font-weight: 700;
+  line-height: 1;
+}
+.fb-v2-lb-about-caption {
+  color: var(--lb-text-secondary);
+  font-size: 11px;
+}
+.fb-v2-lb-about-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 10px 0 18px;
+  color: var(--lb-text-secondary);
+  font-size: 10.5px;
+}
+.fb-v2-lb-about-row .fb-v2-lb-positive { font-weight: 700; }
+.fb-v2-lb-nominate {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 30px;
+}
+
+/* Recognition: Most Recognised */
+.fb-v2-lb-leaders {
+  display: flex;
+  flex-direction: column;
+}
+.fb-v2-lb-leader {
+  display: grid;
+  grid-template-columns: 1rem auto minmax(0, 1fr) minmax(3rem, 6.5rem) 1.25rem;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--lb-divider);
+}
+.fb-v2-lb-leader-rank,
+.fb-v2-lb-leader-count {
+  color: var(--lb-text);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.fb-v2-lb-leader-count { text-align: right; }
+.fb-v2-lb-leader-name {
+  overflow: hidden;
+  color: var(--lb-text);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fb-v2-lb-leader-bar.lb-progress { height: 6px; }
+.lb-avatar-28 {
+  width: 28px;
+  height: 28px;
+  font-size: 10px;
+}
+
+@container fb-leaderboard (max-width: 860px) {
+  .fb-v2-lb-columns { grid-template-columns: minmax(0, 1fr); }
+}
+@container fb-leaderboard (max-width: 1000px) {
+  .fb-v2-lb-merch-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container fb-leaderboard (max-width: 860px) {
+  .fb-v2-lb-merch-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@container fb-leaderboard (max-width: 560px) {
+  .fb-v2-lb-merch-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container fb-leaderboard (max-width: 480px) {
+  .fb-v2-lb-columns .lb-panel { padding: 14px 12px 16px; }
+  .fb-v2-lb-recognition-grid { grid-template-columns: minmax(0, 1fr); }
+  .fb-v2-lb-challenge-progress { grid-template-columns: minmax(0, 1fr) auto; }
+  .fb-v2-lb-challenge-percent { display: none; }
 }

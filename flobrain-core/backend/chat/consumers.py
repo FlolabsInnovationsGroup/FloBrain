@@ -14,10 +14,11 @@ from django.conf import settings
 from users.jwt_utils import decode_token
 from users.models import User
 
-from . import presence
+from . import presence, typing_status
 from .events import CLOSE_CODE_REMOVED, room_group_name
 from .messaging import MessageRejected, NotAMember, clean_message_input, create_user_message
 from .models import ChatRoomMember
+from .serializers import display_name
 from .tasks import generate_flobrain_response
 
 
@@ -49,9 +50,16 @@ class ChatRoomConsumer(AsyncJsonWebsocketConsumer):
         - ``{"type": "ping"}`` keep presence alive (send right after
           connecting, then every ~30 s); answered with ``{"event": "pong"}``.
           Only sockets that have pinged receive ``presence.updated``.
+        - ``{"type": "typing"}`` / ``{"type": "typing", "active": false}``
+          the user started / stopped typing. Not stored, not answered and
+          not counted against the message rate limit; relayed to the other
+          sockets in the room at most once per TYPING_THROTTLE_SECONDS.
 
     Server -> client frames:
         - ``{"event": "presence.updated", room_id, user_id, online}``
+        - ``{"event": "typing", room_id, user_id, name, active}`` (never
+          sent back to the typist's own sockets; clients should expire it
+          after a few seconds without a new one)
         - ``{"event": "message.created", id, sender_id, sender_name,
           sender_type, content, attachments, created_at}``
         - room events from the REST API (``member.added``,
@@ -100,6 +108,7 @@ class ChatRoomConsumer(AsyncJsonWebsocketConsumer):
             return
 
         self.user_id = str(user.id)
+        self.user_name = display_name(user)
 
         # Join the room's channel group.
         await self.channel_layer.group_add(
@@ -153,6 +162,35 @@ class ChatRoomConsumer(AsyncJsonWebsocketConsumer):
         except Exception:  # pragma: no cover - channel layer outage
             logger.exception("Presence broadcast failed for room %s", self.room_id)
 
+    async def _typing(self, active):
+        """Relay a typing start/stop to the room, throttled per user and room.
+
+        Best effort like presence: a slow cache or channel layer only drops
+        the indicator, it never delays the socket.
+        """
+        try:
+            async with asyncio.timeout(PRESENCE_STEP_SECONDS):
+                allowed = await sync_to_async(typing_status.should_broadcast, thread_sensitive=False)(
+                    self.room_id, self.user_id, active
+                )
+                if not allowed:
+                    return
+                await self.channel_layer.group_send(
+                    self.room_group_name,
+                    {
+                        "type": "chat.event",
+                        "payload": {
+                            "event": "typing",
+                            "room_id": int(self.room_id),
+                            "user_id": self.user_id,
+                            "name": self.user_name,
+                            "active": active,
+                        },
+                    },
+                )
+        except Exception:  # timeouts and outages: typing is not critical
+            logger.warning("Typing update skipped for room %s", self.room_id, exc_info=True)
+
     async def receive(self, text_data=None, bytes_data=None, **kwargs):
         """Reject binary, oversized and non-JSON frames before parsing."""
         if text_data is None:
@@ -186,6 +224,10 @@ class ChatRoomConsumer(AsyncJsonWebsocketConsumer):
             self.presence_aware = True
             await sync_to_async(presence.heartbeat, thread_sensitive=False)(self.user_id)
             await self.send_json({"event": "pong"})
+            return
+
+        if content.get("type") == "typing":
+            await self._typing(content.get("active", True) is not False)
             return
 
         try:
@@ -263,6 +305,9 @@ class ChatRoomConsumer(AsyncJsonWebsocketConsumer):
             # own connect broadcast can arrive after the first ping.
             if payload.get("user_id") == self.user_id:
                 return
+        # Never echo someone's typing back to their own sockets.
+        if payload.get("event") == "typing" and payload.get("user_id") == self.user_id:
+            return
         await self.send_json(payload)
 
     async def chat_kick(self, event):

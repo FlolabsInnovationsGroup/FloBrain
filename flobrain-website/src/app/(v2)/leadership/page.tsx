@@ -1,10 +1,5 @@
-import type { Metadata } from "next";
-import { LeadershipOverview } from "@/components/v2/leadership/LeadershipOverview";
-
-export const metadata: Metadata = {
-  title: "Leaderboard",
-};
+import { redirect } from "next/navigation";
 
 export default function LeadershipIndexPage() {
-  return <LeadershipOverview />;
+  redirect("/leaderboard");
 }

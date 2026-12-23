@@ -7,6 +7,7 @@ import { fetchVaultApprovals, reviewVaultUpload, vaultKeys } from "@/lib/vault-a
 import type { VaultFile, VaultReviewDecision } from "@/types/vault";
 import { FileBadge, StatusPill, VaultErrorState } from "./VaultControls";
 import { fileMeta, formatUpdated } from "./vault-format";
+import { apiErrorMessage } from "@/lib/api/common";
 
 function ApprovalCard({
   file,
@@ -54,6 +55,7 @@ function ApprovalCard({
               className="fb-v2-vault-field fb-v2-vault-textarea"
               data-size="small"
               value={note}
+              maxLength={2000}
               placeholder="Tell the uploader what to fix before you approve it."
               onChange={(event) => setNote(event.target.value)}
             />
@@ -125,6 +127,7 @@ export function VaultApprovals({
 }) {
   const queryClient = useQueryClient();
   const approvals = useQuery({ queryKey: vaultKeys.approvals, queryFn: fetchVaultApprovals });
+  const [reviewError, setReviewError] = useState<string | null>(null);
   const review = useMutation({
     mutationFn: ({
       file,
@@ -135,6 +138,11 @@ export function VaultApprovals({
       decision: VaultReviewDecision;
       note: string;
     }) => reviewVaultUpload(file.id, decision, note),
+    onMutate: () => setReviewError(null),
+    onError: (error) => {
+      setReviewError(apiErrorMessage(error, "Couldn't save the review."));
+      void queryClient.invalidateQueries({ queryKey: vaultKeys.approvals });
+    },
     onSuccess: (_, { file, decision }) => {
       onReviewed(file, decision);
       void queryClient.invalidateQueries({ queryKey: vaultKeys.all });
@@ -157,6 +165,11 @@ export function VaultApprovals({
           Uploads stay out of search until a lead approves them. Approving a new version marks the
           older one as outdated.
         </p>
+        {reviewError ? (
+          <p className="fb-v2-vault-notice" data-tone="info" role="alert">
+            <span>{reviewError}</span>
+          </p>
+        ) : null}
         {approvals.isError ? (
           <VaultErrorState onRetry={() => void approvals.refetch()} />
         ) : approvals.isPending ? (

@@ -3,46 +3,52 @@
 import { useId, useState, type FocusEvent, type KeyboardEvent } from "react";
 import { Check, ChevronDown, X } from "lucide-react";
 
-import type { Member } from "./mockMembers";
+import type { Member } from "./types";
 
 const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("");
 
 type MemberMultiSelectProps = {
   id: string;
   label: string;
+  /** People matching the current search (the server does the text search). */
   members: Member[];
-  selectedIds: number[];
-  onChange: (selectedIds: number[]) => void;
+  selected: Member[];
+  onChange: (selected: Member[]) => void;
+  query: string;
+  onQueryChange: (query: string) => void;
+  loading?: boolean;
+  errorText?: string;
 };
 
-// Searchable multi-select: type or pick a letter to filter, then toggle members on and off.
+// Searchable multi-select: type to search the directory or pick a letter to filter, then toggle people.
 export default function MemberMultiSelect({
   id,
   label,
   members,
-  selectedIds,
+  selected,
   onChange,
+  query,
+  onQueryChange,
+  loading = false,
+  errorText,
 }: MemberMultiSelectProps) {
   const listId = useId();
-  const [query, setQuery] = useState("");
+  const setQuery = onQueryChange;
   const [letter, setLetter] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
 
-  const search = query.trim().toLowerCase();
   const options = members.filter(
-    (member) =>
-      member.name.toLowerCase().includes(search) &&
-      (!letter || member.name.toUpperCase().startsWith(letter))
+    (member) => !letter || member.name.toUpperCase().startsWith(letter)
   );
-  const selectedMembers = members.filter((member) => selectedIds.includes(member.id));
+  const selectedIds = selected.map((member) => member.id);
   const activeOption = open ? options[activeIndex] : undefined;
 
-  function toggle(memberId: number) {
+  function toggle(member: Member) {
     onChange(
-      selectedIds.includes(memberId)
-        ? selectedIds.filter((selectedId) => selectedId !== memberId)
-        : [...selectedIds, memberId]
+      selectedIds.includes(member.id)
+        ? selected.filter((item) => item.id !== member.id)
+        : [...selected, member]
     );
   }
 
@@ -60,7 +66,7 @@ export default function MemberMultiSelect({
     } else if (event.key === "Enter" && open) {
       // Enter picks the highlighted member instead of submitting the form.
       event.preventDefault();
-      if (activeOption) toggle(activeOption.id);
+      if (activeOption) toggle(activeOption);
     }
   }
 
@@ -112,6 +118,7 @@ export default function MemberMultiSelect({
           aria-activedescendant={activeOption ? `${listId}-${activeOption.id}` : undefined}
           autoComplete="off"
           placeholder="Search members"
+          maxLength={100}
           className="fb-v2-input fb-v2-form-input fb-v2-select-input"
           value={query}
           onChange={(event) => {
@@ -140,7 +147,13 @@ export default function MemberMultiSelect({
             aria-label={label}
             className="fb-v2-listbox"
           >
-            {options.length === 0 && <li className="fb-v2-option-empty">No members match.</li>}
+            {errorText ? (
+              <li className="fb-v2-option-empty" role="alert">
+                {errorText}
+              </li>
+            ) : options.length === 0 ? (
+              <li className="fb-v2-option-empty">{loading ? "Searching…" : "No members match."}</li>
+            ) : null}
             {options.map((member, index) => {
               const selected = selectedIds.includes(member.id);
               return (
@@ -153,7 +166,7 @@ export default function MemberMultiSelect({
                   className="fb-v2-option"
                   onMouseDown={(event) => event.preventDefault()}
                   onMouseEnter={() => setActiveIndex(index)}
-                  onClick={() => toggle(member.id)}
+                  onClick={() => toggle(member)}
                 >
                   <span className="fb-v2-option-check" aria-hidden="true">
                     {selected && <Check size={12} />}
@@ -166,16 +179,16 @@ export default function MemberMultiSelect({
         )}
       </div>
 
-      {selectedMembers.length > 0 && (
-        <ul aria-label="Selected members" className="fb-v2-chips">
-          {selectedMembers.map((member) => (
+      {selected.length > 0 && (
+        <ul aria-label={`Selected ${label.replace(/^Add /i, "")}`} className="fb-v2-chips">
+          {selected.map((member) => (
             <li key={member.id} className="fb-v2-chip">
               {member.name}
               <button
                 type="button"
                 aria-label={`Remove ${member.name}`}
                 className="fb-v2-chip-remove"
-                onClick={() => toggle(member.id)}
+                onClick={() => toggle(member)}
               >
                 <X size={12} />
               </button>

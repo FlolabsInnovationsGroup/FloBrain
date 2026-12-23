@@ -26,7 +26,7 @@ describe("api.request error normalization", () => {
 
     expect(result.error).toBe("Couldn't connect to FloBrain");
     expect(result.status).toBe(0);
-    expect(result.details).toBe("Network Error");
+    expect(result.fieldErrors).toBeUndefined();
   });
 
   it("preserves a meaningful backend-provided error message", async () => {
@@ -34,7 +34,7 @@ describe("api.request error normalization", () => {
       message: "Request failed with status code 503",
       response: {
         status: 503,
-        data: { error: "Dashboard service is unavailable" },
+        data: { detail: "Dashboard service is unavailable" },
       },
     });
 
@@ -57,5 +57,35 @@ describe("api.request error normalization", () => {
 
     expect(result.error).toBe("Couldn't connect to FloBrain");
     expect(result.status).toBe(500);
+  });
+
+  it("returns the first field error as the message and the field map", async () => {
+    mockRequest.mockRejectedValue({
+      message: "Request failed with status code 400",
+      response: {
+        status: 400,
+        data: { email: ["Email is already registered."], password: ["Too short."] },
+      },
+    });
+
+    const result = await api.getDashboardHealth();
+
+    expect(result.error).toBe("Email: Email is already registered.");
+    expect(result.fieldErrors).toEqual({
+      email: "Email is already registered.",
+      password: "Too short.",
+    });
+    expect(result.status).toBe(400);
+  });
+
+  it("uses the non-field error without a prefix", async () => {
+    mockRequest.mockRejectedValue({
+      response: { status: 401, data: { detail: "Invalid email or password." } },
+    });
+
+    const result = await api.getDashboardHealth();
+
+    expect(result.error).toBe("Invalid email or password.");
+    expect(result.fieldErrors).toBeUndefined();
   });
 });

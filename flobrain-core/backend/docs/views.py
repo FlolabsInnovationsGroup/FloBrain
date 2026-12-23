@@ -1,3 +1,6 @@
+import mimetypes
+
+from django.http import FileResponse
 from django.shortcuts import get_object_or_404
 from rest_framework import status
 from rest_framework.parsers import MultiPartParser, FormParser
@@ -193,3 +196,34 @@ class AttachmentDetailView(APIView):
         attachment.file.delete(save=False)
         attachment.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class AttachmentDownloadView(APIView):
+    """GET /api/docs/attachments/{id}/download/  — owner-only file download."""
+
+    def get(self, request, attachment_id):
+        user = get_user_from_request(request)
+        if not user:
+            return Response({"detail": "Authentication required."}, status=status.HTTP_401_UNAUTHORIZED)
+
+        # 404 for other people's attachments too, so ids aren't confirmed.
+        attachment = get_object_or_404(DocumentAttachment, id=attachment_id, uploaded_by=user)
+        if not attachment.file:
+            return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
+        try:
+            handle = attachment.file.open("rb")
+        except FileNotFoundError:
+            return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
+
+        content_type = mimetypes.guess_type(attachment.name)[0] or "application/octet-stream"
+        response = FileResponse(
+            handle,
+            as_attachment=True,
+            filename=attachment.name,
+            content_type=content_type,
+        )
+        # Always a download, never rendered as a page on our origin.
+        response["X-Content-Type-Options"] = "nosniff"
+        response["Content-Security-Policy"] = "default-src 'none'; sandbox"
+        response["Cache-Control"] = "private, no-store"
+        return response

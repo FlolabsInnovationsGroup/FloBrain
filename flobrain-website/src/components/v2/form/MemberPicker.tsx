@@ -11,10 +11,29 @@ type MemberPickerProps = {
   options: readonly TaskOption[];
   selectedIds: readonly string[];
   onChange: (ids: string[]) => void;
+  /**
+   * Server-side search: called with the typed text, and `options` are taken
+   * as already matching it (the text filter is skipped).
+   */
+  onSearchChange?: (query: string) => void;
+  /** Selected people that may not be in the current `options` page (chip labels). */
+  selectedOptions?: readonly TaskOption[];
+  loading?: boolean;
+  /** Shown in the list instead of options, e.g. when the search failed. */
+  errorText?: string;
 };
 
 /** Searchable multi-select with an A-Z filter and removable chips. */
-export function MemberPicker({ label, options, selectedIds, onChange }: MemberPickerProps) {
+export function MemberPicker({
+  label,
+  options,
+  selectedIds,
+  onChange,
+  onSearchChange,
+  selectedOptions,
+  loading = false,
+  errorText,
+}: MemberPickerProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [letter, setLetter] = useState<string | null>(null);
@@ -28,14 +47,22 @@ export function MemberPicker({ label, options, selectedIds, onChange }: MemberPi
   );
 
   const visible = useMemo(() => {
-    const needle = query.trim().toLowerCase();
+    const needle = onSearchChange ? "" : query.trim().toLowerCase();
     return options.filter((option) => {
       if (letter && option.label.charAt(0).toUpperCase() !== letter) return false;
       return !needle || option.label.toLowerCase().includes(needle);
     });
-  }, [options, query, letter]);
+  }, [options, query, letter, onSearchChange]);
 
-  const selected = options.filter((option) => selectedIds.includes(option.id));
+  const selected = useMemo(() => {
+    const byId = new Map<string, TaskOption>();
+    for (const option of selectedOptions ?? []) byId.set(option.id, option);
+    for (const option of options) byId.set(option.id, option);
+    return selectedIds.flatMap((id) => {
+      const option = byId.get(id);
+      return option ? [option] : [];
+    });
+  }, [options, selectedOptions, selectedIds]);
 
   useEffect(() => {
     if (!open) return;
@@ -103,6 +130,7 @@ export function MemberPicker({ label, options, selectedIds, onChange }: MemberPi
           onFocus={() => setOpen(true)}
           onChange={(event) => {
             setQuery(event.target.value);
+            onSearchChange?.(event.target.value);
             setOpen(true);
           }}
         />
@@ -119,7 +147,13 @@ export function MemberPicker({ label, options, selectedIds, onChange }: MemberPi
       </div>
 
       <div id={listId} className="fb-v2-task-listbox" hidden={!open}>
-        {visible.length === 0 ? (
+        {errorText ? (
+          <p className="fb-v2-task-listbox-empty" role="alert">
+            {errorText}
+          </p>
+        ) : loading && visible.length === 0 ? (
+          <p className="fb-v2-task-listbox-empty">Searching…</p>
+        ) : visible.length === 0 ? (
           <p className="fb-v2-task-listbox-empty">No members match.</p>
         ) : (
           <ul>

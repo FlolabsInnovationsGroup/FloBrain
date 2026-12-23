@@ -17,8 +17,8 @@ import {
   type CreateProjectField,
   type CreateProjectFormState,
 } from "@/lib/projects";
-import { TASK_PRIORITY_OPTIONS, todayISO } from "@/lib/tasks";
-import type { ProjectStatusApi } from "@/lib/v2-api";
+import { PROJECT_PRIORITY_OPTIONS, todayISO } from "@/lib/tasks";
+import type { ProjectStatusApi } from "@/lib/api/projects";
 import type { TaskOption } from "@/types/task";
 
 // Shared form styles (.fb-v2-task-*). Create Project's own styles are in globals.css.
@@ -34,6 +34,18 @@ type CreateProjectFormProps = {
   /** True while teams and people are still loading. */
   optionsLoading?: boolean;
   submitting?: boolean;
+  /**
+   * Called when the team changes. People must belong to the project's team,
+   * so the manager and members are cleared and the parent reloads `people`.
+   */
+  onTeamChange?: (teamId: string) => void;
+  /** Member picker options when they differ from `options.people` (server search). */
+  memberOptions?: readonly TaskOption[];
+  /** Server-side member search (see MemberPicker). */
+  onPeopleSearch?: (query: string) => void;
+  peopleLoading?: boolean;
+  /** Message in the member list, e.g. "Choose a team first". */
+  peopleMessage?: string;
   /** Called with valid form values. The form itself never saves anything. */
   onSubmit: (form: CreateProjectFormState) => void;
   onCancel: () => void;
@@ -43,11 +55,38 @@ export function CreateProjectForm({
   options,
   optionsLoading = false,
   submitting = false,
+  onTeamChange,
+  memberOptions,
+  onPeopleSearch,
+  peopleLoading = false,
+  peopleMessage,
   onSubmit,
   onCancel,
 }: CreateProjectFormProps) {
   const [form, setForm] = useState<CreateProjectFormState>(emptyCreateProjectForm);
   const [errors, setErrors] = useState<CreateProjectErrors>({});
+  // Labels of chosen members, kept when a new search replaces `options.people`.
+  const [chosenPeople, setChosenPeople] = useState<TaskOption[]>([]);
+
+  function changeMembers(ids: string[]) {
+    const known = new Map([...chosenPeople, ...options.people, ...(memberOptions ?? [])].map((person) => [person.id, person]));
+    setChosenPeople(
+      ids.flatMap((id) => {
+        const person = known.get(id);
+        return person ? [person] : [];
+      }),
+    );
+    update("memberIds", ids);
+  }
+
+  function changeTeam(teamId: string) {
+    update("teamId", teamId);
+    if (onTeamChange) {
+      setForm((previous) => ({ ...previous, projectManagerId: "", memberIds: [] }));
+      setChosenPeople([]);
+      onTeamChange(teamId);
+    }
+  }
 
   function update<K extends keyof CreateProjectFormState>(
     field: K,
@@ -102,7 +141,7 @@ export function CreateProjectForm({
             {...control("teamId")}
             className="fb-v2-task-input"
             value={form.teamId}
-            onChange={(event) => update("teamId", event.target.value)}
+            onChange={(event) => changeTeam(event.target.value)}
           >
             <option value="">{loadingLabel ?? "e.g. Wearable Team 1"}</option>
             {options.teams.map((team) => (
@@ -174,7 +213,7 @@ export function CreateProjectForm({
           name="priority"
           legend="Priority"
           value={form.priority}
-          options={TASK_PRIORITY_OPTIONS}
+          options={PROJECT_PRIORITY_OPTIONS}
           onChange={(value) => update("priority", value)}
         />
 
@@ -203,9 +242,13 @@ export function CreateProjectForm({
 
       <MemberPicker
         label="Add members"
-        options={options.people}
+        options={memberOptions ?? options.people}
         selectedIds={form.memberIds}
-        onChange={(ids) => update("memberIds", ids)}
+        selectedOptions={chosenPeople}
+        onChange={changeMembers}
+        onSearchChange={onPeopleSearch}
+        loading={peopleLoading}
+        errorText={peopleMessage}
       />
 
       <div className="fb-v2-task-actions">

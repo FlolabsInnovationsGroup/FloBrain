@@ -58,11 +58,7 @@ export default function AccountSecuritySettings() {
     setErrorMessage(null);
     const res = await api.changePassword(passwords.current, passwords.new);
     if (res.error) {
-      const msg =
-        res.details && typeof res.details === "object" && "current_password" in res.details
-          ? ((res.details.current_password as string[])?.[0] ?? res.error)
-          : res.error;
-      setErrorMessage(msg);
+      setErrorMessage(res.fieldErrors?.current_password ?? res.error);
       setStatus("error");
       return;
     }

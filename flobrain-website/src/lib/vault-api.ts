@@ -1,13 +1,20 @@
 /**
- * FloVault service layer.
+ * FloVault service layer (backend: flobrain-core/backend/vault/views.py).
  *
- * The page talks only to the functions below. They return mock data today,
- * shaped like the expected API (see `src/types/vault.ts`). To connect the
- * backend, replace each mock body with the `apiClient` call written above it;
- * the mappers and the page stay as they are.
+ *   GET    /api/vault/files/?q=&keyword=&file_type=&team=&project=&version=&status=&ordering=
+ *   POST   /api/vault/files/                 multipart upload → pending approval (or WIP)
+ *   POST   /api/vault/files/duplicates/
+ *   GET    /api/vault/files/{id}/            {file, versions, related}
+ *   PATCH  /api/vault/files/{id}/            {is_starred}
+ *   DELETE /api/vault/files/{id}/            team leads / admins (403 otherwise)
+ *   GET    /api/vault/files/{id}/download/   authenticated blob download
+ *   GET    /api/vault/filters/
+ *   GET    /api/vault/approvals/
+ *   POST   /api/vault/approvals/{id}/        {decision, note}
  */
 
-import { VAULT_MOCK_FILES, VAULT_MOCK_FILTERS, mockVersions } from "./vault-mock";
+import { apiClient } from "./axios";
+import { downloadFile } from "./api/common";
 import type {
   VaultApprovalListApi,
   VaultApprovals,
@@ -26,6 +33,24 @@ import type {
   VaultUploadMode,
   VaultUploadResultApi,
 } from "@/types/vault";
+
+/** Backend limits (vault/views.py). */
+export const VAULT_LIMITS = {
+  fileBytes: 50 * 1024 * 1024,
+  fileName: 255,
+  description: 2000,
+  reviewNote: 2000,
+  tag: 50,
+  maxTags: 20,
+  param: 200,
+} as const;
+
+/** Extensions the backend accepts (flobrain ALLOWED_UPLOADS + zip + fig). */
+export const VAULT_EXTENSIONS = [
+  "pdf", "docx", "txt", "md", "csv", "xlsx", "pptx", "zip", "fig", "png", "jpg", "jpeg", "gif", "webp",
+] as const;
+
+const VERSION_RE = /^v?\d{1,4}(\.\d{1,4}){0,3}$/i;
 
 export const vaultKeys = {
   all: ["vault"] as const,
@@ -64,6 +89,7 @@ export function mapVaultFile(file: VaultFileApi): VaultFile {
     keywords: file.keywords,
     description: file.description,
     downloadUrl: file.download_url,
+    linkUrl: file.link_url ?? null,
     canRemove: file.can_remove,
     supersededBy: file.superseded_by,
     reviewNote: file.review_note ?? null,
@@ -90,195 +116,113 @@ function mapFilterOptions(options: VaultFilterOptionsApi): VaultFilterOptions {
   };
 }
 
-// ─── Mock backend (remove when the API exists) ────────────────────────────────
+// ─── Validation ───────────────────────────────────────────────────────────────
 
-const MOCK_LATENCY_MS = 350;
-const STOP_WORDS = new Set([
-  "a",
-  "an",
-  "and",
-  "the",
-  "for",
-  "of",
-  "or",
-  "to",
-  "in",
-  "on",
-  "find",
-  "locate",
-  "newest",
-  "latest",
-  "show",
-  "me",
-  "all",
-  "page",
-  "file",
-  "files",
-]);
-
-function wait<T>(value: T): Promise<T> {
-  return new Promise((resolve) => setTimeout(() => resolve(value), MOCK_LATENCY_MS));
+function extensionLower(name: string): string {
+  const dot = name.lastIndexOf(".");
+  return dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
 }
 
-export function searchTerms(text: string): string[] {
-  return text
-    .toLowerCase()
-    .split(/[^a-z0-9/]+/)
-    .filter((word) => word.length > 1 && !STOP_WORDS.has(word));
+/** Client-side checks matching the backend; returns a message or null. */
+export function validateVaultDraft(draft: VaultUploadDraft): string | null {
+  if (!draft.file) return "Choose a file to upload.";
+  const ext = extensionLower(draft.file.name);
+  if (!(VAULT_EXTENSIONS as readonly string[]).includes(ext)) {
+    return `This file type is not allowed. Allowed: ${VAULT_EXTENSIONS.join(", ")}.`;
+  }
+  if (draft.file.size === 0) return "The file is empty.";
+  if (draft.file.size > VAULT_LIMITS.fileBytes) return "The file is larger than 50 MB.";
+  if (!draft.fileName.trim()) return "Add a file name.";
+  if (draft.fileName.length > VAULT_LIMITS.fileName) return `The file name must be at most ${VAULT_LIMITS.fileName} characters.`;
+  if (!VERSION_RE.test(draft.version.trim())) return "Use a version like v1, v2.3 or 1.0.";
+  if (draft.description.length > VAULT_LIMITS.description)
+    return `The description must be at most ${VAULT_LIMITS.description} characters.`;
+  for (const list of [draft.tags, draft.keywords]) {
+    if (list.length > VAULT_LIMITS.maxTags) return `Use at most ${VAULT_LIMITS.maxTags} tags and keywords each.`;
+    if (list.some((value) => value.length > VAULT_LIMITS.tag)) return `Tags and keywords must be at most ${VAULT_LIMITS.tag} characters.`;
+  }
+  return null;
 }
 
-function haystack(file: VaultFileApi): string {
-  return [
-    file.title,
-    file.file_name,
-    file.project,
-    file.team,
-    file.description,
-    ...file.tags,
-    ...file.keywords,
-  ]
-    .join(" ")
-    .toLowerCase();
+function toQuery(params: VaultSearchParams): Record<string, string> {
+  const out: Record<string, string> = { ordering: "-updated_at" };
+  const pairs: Array<[string, string]> = [
+    ["q", params.query],
+    ["keyword", params.keyword],
+    ["file_type", params.fileType],
+    ["team", params.team],
+    ["project", params.project],
+    ["version", params.version],
+    ["status", params.status],
+  ];
+  for (const [key, value] of pairs) {
+    const trimmed = value.trim().slice(0, VAULT_LIMITS.param);
+    if (trimmed) out[key] = trimmed;
+  }
+  return out;
 }
 
-function matchesVersion(fileVersion: string, wanted: string): boolean {
-  return fileVersion === wanted || fileVersion.startsWith(`${wanted}.`);
-}
-
-export function filterMockFiles(files: VaultFileApi[], params: VaultSearchParams): VaultFileApi[] {
-  const queryTerms = searchTerms(params.query);
-  const keywordTerms = searchTerms(params.keyword);
-
-  return files.filter((file) => {
-    if (file.status === "pending") return false;
-    const text = haystack(file);
-    if (queryTerms.length > 0 && !queryTerms.some((term) => text.includes(term))) return false;
-    if (keywordTerms.length > 0 && !keywordTerms.every((term) => text.includes(term))) return false;
-    if (params.fileType && file.file_type !== params.fileType) return false;
-    if (params.team && file.team !== params.team) return false;
-    if (params.project && file.project !== params.project) return false;
-    if (params.version && !matchesVersion(file.version, params.version)) return false;
-    if (params.status && file.status !== params.status) return false;
-    return true;
-  });
-}
-
-/** Shares a meaningful title word with the upload, in the same project. */
-export function findMockDuplicates(files: VaultFileApi[], draft: VaultUploadDraft): VaultFileApi[] {
-  const draftTerms = new Set(searchTerms(draft.fileName).filter((term) => !/^v\d/.test(term)));
-  if (draftTerms.size === 0) return [];
-
-  return files
-    .filter((file) => file.project === draft.project && file.status !== "pending")
-    .map((file) => ({
-      file,
-      shared: searchTerms(file.title).filter((term) => draftTerms.has(term)).length,
-    }))
-    .filter(({ shared }) => shared > 0)
-    .sort((a, b) => b.shared - a.shared)
-    .slice(0, 3)
-    .map(({ file }) => file);
-}
-
-function byNewest(a: VaultFileApi, b: VaultFileApi): number {
-  return b.updated_at.localeCompare(a.updated_at);
-}
+const filePath = (id: string, suffix = "") => `/api/vault/files/${encodeURIComponent(id)}/${suffix}`;
 
 // ─── Public service ───────────────────────────────────────────────────────────
 
-/** `GET /api/vault/files/?ordering=-updated_at` */
 export async function fetchRecentVaultFiles(): Promise<VaultFile[]> {
-  // const { data } = await apiClient.get<VaultFileListApi>("/api/vault/files/", { params: { ordering: "-updated_at" } });
-  const inVault = VAULT_MOCK_FILES.filter((file) => file.status !== "pending");
-  const data: VaultFileListApi = await wait({
-    count: inVault.length,
-    results: inVault.sort(byNewest),
+  const { data } = await apiClient.get<VaultFileListApi>("/api/vault/files/", {
+    params: { ordering: "-updated_at" },
   });
   return data.results.map(mapVaultFile);
 }
 
-/** `GET /api/vault/files/?q=&keyword=&file_type=&team=&project=&version=&status=` */
 export async function searchVaultFiles(params: VaultSearchParams): Promise<VaultFile[]> {
-  // const { data } = await apiClient.get<VaultFileListApi>("/api/vault/files/", { params: toQuery(params) });
-  const results = filterMockFiles(VAULT_MOCK_FILES, params);
-  const data: VaultFileListApi = await wait({ count: results.length, results });
+  const { data } = await apiClient.get<VaultFileListApi>("/api/vault/files/", { params: toQuery(params) });
   return data.results.map(mapVaultFile);
 }
 
-/** `GET /api/vault/filters/` */
 export async function fetchVaultFilterOptions(): Promise<VaultFilterOptions> {
-  // const { data } = await apiClient.get<VaultFilterOptionsApi>("/api/vault/filters/");
-  const data: VaultFilterOptionsApi = await wait(VAULT_MOCK_FILTERS);
+  const { data } = await apiClient.get<VaultFilterOptionsApi>("/api/vault/filters/");
   return mapFilterOptions(data);
 }
 
-/** `POST /api/vault/files/duplicates/` with `{ file_name, project, team }` */
 export async function checkVaultDuplicates(draft: VaultUploadDraft): Promise<VaultFile[]> {
-  // const { data } = await apiClient.post<VaultDuplicateCheckApi>("/api/vault/files/duplicates/", { file_name: draft.fileName, project: draft.project, team: draft.team });
-  const data: VaultDuplicateCheckApi = await wait({
-    matches: findMockDuplicates(VAULT_MOCK_FILES, draft),
+  const { data } = await apiClient.post<VaultDuplicateCheckApi>("/api/vault/files/duplicates/", {
+    file_name: draft.fileName.trim(),
+    project: draft.project,
+    team: draft.team,
   });
   return data.matches.map(mapVaultFile);
 }
 
 /**
- * `POST /api/vault/files/` (multipart: file + metadata). The file is created
- * as pending approval. `mode: "new_version"` with `replaces` adds a version.
+ * Multipart upload. Created as pending approval, or WIP when `draft.wip`.
+ * `mode: "new_version"` with `replaces` adds a version to that document.
  */
 export async function requestVaultUpload(
   draft: VaultUploadDraft,
   mode: VaultUploadMode,
   replaces?: string
 ): Promise<VaultUploadResultApi> {
-  // const form = new FormData(); ... return (await apiClient.post<VaultUploadResultApi>("/api/vault/files/", form)).data;
-  const now = new Date().toISOString();
-  const extension = draft.originalFileName.includes(".")
-    ? draft.originalFileName.slice(draft.originalFileName.lastIndexOf("."))
-    : "";
-  const id = `upload-${Date.now()}`;
-  VAULT_MOCK_FILES.push({
-    id,
-    title: draft.fileName,
-    file_name: `${draft.fileName}${extension}`,
-    file_type: extension ? extension.slice(1).toUpperCase() : "File",
-    team: draft.team,
-    project: draft.project,
-    version: draft.version,
-    status: "pending",
-    size_bytes: draft.sizeBytes,
-    is_starred: false,
-    uploaded_by: "You",
-    document_owner: "You",
-    uploaded_at: now,
-    updated_at: now,
-    tags: draft.tags,
-    keywords: draft.keywords,
-    description:
-      mode === "new_version" && replaces
-        ? `${draft.description} (New version of ${replaces}.)`.trim()
-        : draft.description,
-    download_url: null,
-    can_remove: false,
-    superseded_by: null,
-    review_note: null,
+  const problem = validateVaultDraft(draft);
+  if (problem) throw new Error(problem);
+  const form = new FormData();
+  form.append("file", draft.file as File);
+  form.append("file_name", draft.fileName.trim());
+  form.append("team", draft.team);
+  form.append("project", draft.project);
+  form.append("version", draft.version.trim());
+  form.append("wip", draft.wip ? "true" : "false");
+  form.append("description", draft.description);
+  form.append("mode", mode);
+  if (mode === "new_version" && replaces) form.append("replaces", replaces);
+  form.append("tags", JSON.stringify(draft.tags));
+  form.append("keywords", JSON.stringify(draft.keywords));
+  const { data } = await apiClient.post<VaultUploadResultApi>("/api/vault/files/", form, {
+    headers: { "Content-Type": "multipart/form-data" },
   });
-  return wait({ id, status: "pending_approval" });
+  return data;
 }
 
-/** `GET /api/vault/files/:id/` */
 export async function fetchVaultFile(id: string): Promise<VaultFileDetail> {
-  // const { data } = await apiClient.get<VaultFileDetailApi>(`/api/vault/files/${id}/`);
-  const file = VAULT_MOCK_FILES.find((item) => item.id === id);
-  if (!file) throw new Error(`Vault file ${id} not found`);
-  const tags = new Set(file.tags);
-  const related = VAULT_MOCK_FILES.filter(
-    (item) =>
-      item.id !== file.id &&
-      item.status !== "pending" &&
-      item.project === file.project &&
-      (item.team === file.team || item.tags.some((tag) => tags.has(tag)))
-  ).slice(0, 3);
-  const data: VaultFileDetailApi = await wait({ file, versions: mockVersions(file), related });
+  const { data } = await apiClient.get<VaultFileDetailApi>(filePath(id));
   return {
     file: mapVaultFile(data.file),
     versions: data.versions.map(mapVersion),
@@ -286,41 +230,28 @@ export async function fetchVaultFile(id: string): Promise<VaultFileDetail> {
   };
 }
 
-/** `GET /api/vault/approvals/` */
 export async function fetchVaultApprovals(): Promise<VaultApprovals> {
-  // const { data } = await apiClient.get<VaultApprovalListApi>("/api/vault/approvals/");
-  const pending = VAULT_MOCK_FILES.filter((file) => file.status === "pending").sort(byNewest);
-  const data: VaultApprovalListApi = await wait({
-    can_review: true,
-    count: pending.length,
-    results: pending,
-  });
+  const { data } = await apiClient.get<VaultApprovalListApi>("/api/vault/approvals/");
   return { canReview: data.can_review, files: data.results.map(mapVaultFile) };
 }
 
-/**
- * `POST /api/vault/approvals/:id/` with `{ decision, note }`. Approving makes
- * the file the trusted copy; requesting changes sends it back as WIP.
- */
-export async function reviewVaultUpload(
-  id: string,
-  decision: VaultReviewDecision,
-  note: string
-): Promise<void> {
-  // await apiClient.post(`/api/vault/approvals/${id}/`, { decision, note });
-  const file = VAULT_MOCK_FILES.find((item) => item.id === id);
-  if (file) {
-    file.status = decision === "approve" ? "approved" : "wip";
-    file.review_note = decision === "request_changes" ? note : null;
-    file.updated_at = new Date().toISOString();
-  }
-  await wait(undefined);
+/** Approving makes the file the trusted copy; requesting changes sends it back as WIP. */
+export async function reviewVaultUpload(id: string, decision: VaultReviewDecision, note: string): Promise<void> {
+  await apiClient.post(`/api/vault/approvals/${encodeURIComponent(id)}/`, {
+    decision,
+    note: note.slice(0, VAULT_LIMITS.reviewNote),
+  });
 }
 
-/** `PATCH /api/vault/files/:id/` with `{ is_starred }` */
 export async function setVaultFileStarred(id: string, starred: boolean): Promise<void> {
-  // await apiClient.patch(`/api/vault/files/${id}/`, { is_starred: starred });
-  const file = VAULT_MOCK_FILES.find((item) => item.id === id);
-  if (file) file.is_starred = starred;
-  await wait(undefined);
+  await apiClient.patch(filePath(id), { is_starred: starred });
+}
+
+/** Team leads and admins only; the backend answers 403 otherwise. */
+export async function deleteVaultFile(id: string): Promise<void> {
+  await apiClient.delete(filePath(id));
+}
+
+export async function downloadVaultFile(file: Pick<VaultFile, "id" | "fileName">): Promise<void> {
+  await downloadFile(filePath(file.id, "download/"), file.fileName || "download");
 }

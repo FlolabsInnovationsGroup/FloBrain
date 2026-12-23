@@ -18,6 +18,7 @@ from .sorter import content_hash_for
 from .tier_1 import evict_from_active_buffer
 from .tier_2 import delete_vectors, index_node
 from .tier_3 import delete_from_cold_storage, migrate_to_cold_storage
+from flobrain.api_errors import bad_request, not_found, server_error, unauthorized, validation_error
 
 def _parse_date_range(date_range: str):
     """Return (start, end) datetime or (None, None) for 'All Time'."""
@@ -82,10 +83,7 @@ class MemoryGraphView(APIView):
     def get(self, request):
         user = get_user_from_request(request)
         if not user:
-            return Response(
-                {"error": "Authentication required", "details": "Valid Bearer token required"},
-                status=401,
-            )
+            return unauthorized()
 
         search = (request.query_params.get("search") or "").strip()
         date_range = request.query_params.get("date_range") or "All Time"
@@ -169,7 +167,7 @@ class MemoryNodeDetailView(APIView):
     def get(self, request, pk):
         user = get_user_from_request(request)
         if not user:
-            return Response({"error": "Authentication required"}, status=401)
+            return unauthorized()
         
         owner_id = str(user.id)
         try:
@@ -204,17 +202,17 @@ class MemoryNodeDetailView(APIView):
                 }
             })
         except MemoryNode.DoesNotExist:
-            return Response({"error": "Node not found"}, status=404)
+            return not_found("Node not found")
 
     def patch(self, request, pk):
         user = get_user_from_request(request)
         if not user:
-            return Response({"error": "Authentication required"}, status=401)
+            return unauthorized()
 
         try:
             node = MemoryNode.objects.get(id=pk, owner_id=str(user.id))
         except MemoryNode.DoesNotExist:
-            return Response({"error": "Node not found"}, status=404)
+            return not_found("Node not found")
 
         allowed_fields = {"name", "memory_type", "relevance", "content", "is_excluded"}
         updates = {}
@@ -223,23 +221,17 @@ class MemoryNodeDetailView(APIView):
                 updates[field] = request.data[field]
 
         if not updates:
-            return Response({"error": "No editable fields provided"}, status=400)
+            return bad_request("No editable fields provided.")
 
         # Exclusion is a reversible flag; recall honours it through the SQL eligibility join
         if "is_excluded" in updates and not isinstance(updates["is_excluded"], bool):
-            return Response(
-                {"error": "Validation failed", "details": {"is_excluded": "Must be true or false"}},
-                status=400,
-            )
+            return validation_error({"is_excluded": "Must be true or false"})
 
         content_changed = False
         if "content" in updates:
             content = updates["content"]
             if not isinstance(content, str) or not content.strip() or len(content) > MAX_CONTENT_CHARS:
-                return Response(
-                    {"error": "Validation failed", "details": {"content": "Must be 1-%d characters" % MAX_CONTENT_CHARS}},
-                    status=400,
-                )
+                return validation_error({"content": "Must be 1-%d characters" % MAX_CONTENT_CHARS})
             content_changed = content != node.content
             if content_changed:
                 updates["content_hash"] = content_hash_for(content)
@@ -279,12 +271,12 @@ class MemoryNodeDetailView(APIView):
     def delete(self, request, pk):
         user = get_user_from_request(request)
         if not user:
-            return Response({"error": "Authentication required"}, status=401)
+            return unauthorized()
 
         try:
             node = MemoryNode.objects.get(id=pk, owner_id=str(user.id))
         except MemoryNode.DoesNotExist:
-            return Response({"error": "Node not found"}, status=404)
+            return not_found("Node not found")
 
         node_id = node.id
         vault_uri = (node.metadata or {}).get("vault_uri")
@@ -314,19 +306,17 @@ class MemorySaveView(APIView):
     def post(self, request):
         user = get_user_from_request(request)
         if not user:
-            return Response({"error": "Auth required"}, status=401)
+            return unauthorized()
 
         serializer = MemorySaveSerializer(data=request.data)
         if not serializer.is_valid():
-            return Response(
-                {"error": "Validation failed", "details": serializer.errors}, status=400
-            )
+            return validation_error(serializer.errors)
         owner_id = str(user.id)
         data = serializer.validated_data
 
         supersedes = data.get("supersedes")
         if supersedes and not MemoryNode.objects.filter(id=supersedes, owner_id=owner_id).exists():
-            return Response({"error": "Node not found"}, status=404)
+            return not_found("Node not found")
 
         try:
             from .services import save_memory
@@ -344,4 +334,4 @@ class MemorySaveView(APIView):
             })
         except Exception:
             logger.exception("MemorySaveView failed for user %s", user.id)
-            return Response({"error": "Failed to save memory node"}, status=500)
+            return server_error("Failed to save memory node.")
