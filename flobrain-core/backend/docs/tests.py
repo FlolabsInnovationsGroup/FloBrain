@@ -1,3 +1,4 @@
+from unittest.mock import patch
 """Docs attachments are private: uploads are size-checked and only the owner can download."""
 import shutil
 import tempfile
@@ -92,3 +93,83 @@ class AttachmentPrivacyTests(TestCase):
         )
         self.assertEqual(response.status_code, 201)
         self.assertEqual(response.json()["name"], "passwd.txt")
+
+class DocumentAskAITests(AttachmentPrivacyTests):
+    ASK_URL = "/api/docs/attachments/ask/"
+
+    def ask_ai(self, attachment_id=None, question="Summarize this document"):
+        data = {"question": question}
+
+        if attachment_id is not None:
+            data["attachment_id"] = attachment_id
+
+        return self.client.post(self.ASK_URL, data, format="json")
+
+    def test_ask_ai_requires_authentication(self):
+        response = self.ask_ai(attachment_id=1)
+        self.assertEqual(response.status_code, 401)
+
+    def test_ask_ai_requires_attachment_id_and_question(self):
+        self.auth(self.owner)
+
+        response = self.ask_ai()
+        self.assertEqual(response.status_code, 400)
+
+        response = self.client.post(
+            self.ASK_URL,
+            {"attachment_id": 1},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400)
+
+    def test_other_user_cannot_ask_ai_about_attachment(self):
+        self.auth(self.owner)
+        attachment_id = self.upload(
+            name="notes.txt",
+            content=b"Private document content",
+        ).json()["id"]
+
+        self.auth(self.other)
+        response = self.ask_ai(attachment_id=attachment_id)
+
+        self.assertEqual(response.status_code, 404)
+
+    @patch("docs.views.MultimodalLLMAdapter.generate")
+    def test_owner_can_ask_ai_about_attachment(self, mock_generate):
+        self.auth(self.owner)
+
+        attachment_id = self.upload(
+            name="notes.txt",
+            content=b"This document is about project planning.",
+        ).json()["id"]
+
+        mock_generate.return_value.generated_response = "This document discusses project planning."
+        mock_generate.return_value.model = "test-model"
+        mock_generate.return_value.total_tokens = 20
+        mock_generate.return_value.provider_request_id = "test-request"
+
+        response = self.ask_ai(attachment_id=attachment_id)
+
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertEqual(body["answer"], "This document discusses project planning.")
+        self.assertEqual(body["attachment_id"], attachment_id)
+        mock_generate.assert_called_once()
+
+    @patch("docs.views.MultimodalLLMAdapter.generate")
+    def test_ai_provider_error_returns_502(self, mock_generate):
+        self.auth(self.owner)
+
+        attachment_id = self.upload(
+            name="notes.txt",
+            content=b"Some document text.",
+        ).json()["id"]
+
+        mock_generate.return_value.generated_response = "Error: provider unavailable"
+        mock_generate.return_value.model = "test-model"
+        mock_generate.return_value.total_tokens = 0
+        mock_generate.return_value.provider_request_id = None
+
+        response = self.ask_ai(attachment_id=attachment_id)
+
+        self.assertEqual(response.status_code, 502)

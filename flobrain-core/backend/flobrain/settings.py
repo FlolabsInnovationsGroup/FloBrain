@@ -488,12 +488,21 @@ CELERY_BEAT_SCHEDULE = {
         "task": "time_tracking.tasks.sync_pending_time_entries",
         "schedule": int(os.environ.get("KIMAI_SYNC_INTERVAL_SECONDS", "120")),
     },
-    # Removes chat attachments uploaded but never sent (older than 24h).
+
+        # Removes chat attachments uploaded but never sent (older than 24h).
     "chat-attachment-cleanup": {
         "task": "chat.tasks.cleanup_orphan_chat_attachments",
         "schedule": 60 * 60,
     },
+
+    # Sends calendar event reminders every minute.
+    "calendar-reminder-sweep": {
+        "task": "calendar_app.tasks.send_calendar_reminders",
+        "schedule": 60,
+    },
 }
+
+
 
 if NOTION_API_TOKEN:
     CELERY_BEAT_SCHEDULE |= {
