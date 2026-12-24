@@ -135,6 +135,20 @@ class InternListTests(Base):
         self.auth(self.lead)
         self.assertEqual(self.client.get(self.URL).json()[0]["project"], "Active one")
 
+    def test_project_membership_takes_precedence_over_task_project(self):
+        task_project = Project.objects.create(name="Task project", team=self.team, created_by=self.lead)
+        member_project = Project.objects.create(name="Member project", team=self.team, created_by=self.lead)
+        member_project.members.add(self.intern)
+        board = Board.objects.create(name="B", board_type=Board.BOARD_TYPE_TEAM, team=self.team)
+        Task.objects.create(
+            title="Assigned work", board=board, created_by=self.lead,
+            assigned_to=self.intern, project=task_project,
+        )
+        self.auth(self.lead)
+        row = self.client.get(self.URL).json()[0]
+        self.assertEqual(row["project"], "Member project")
+        self.assertEqual(row["project_id"], member_project.id)
+
     def test_scoped_to_my_teams_but_admin_sees_all(self):
         other_intern = make_user("otherintern")
         TeamMember.objects.create(team=self.other_team, user=other_intern, role="intern")
