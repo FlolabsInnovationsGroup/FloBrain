@@ -118,6 +118,7 @@ export type InternDashboardApi = {
   teams: { id: number; name: string; my_role: string; lead: string; member_count: number }[];
   learning: {
     masterclasses_assigned: number;
+    masterclasses_not_started: number;
     masterclasses_completed: number;
     masterclasses_in_progress: number;
     masterclasses_progress: number;

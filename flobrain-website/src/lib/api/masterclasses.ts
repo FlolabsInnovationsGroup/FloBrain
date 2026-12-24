@@ -6,16 +6,20 @@
  *   GET   /api/masterclasses/{id}/
  *   POST  /api/masterclasses/{id}/assign/   leads/admins: {user_ids, due_date?}
  *   PATCH /api/masterclasses/{id}/progress/ {status, progress}
+ *
+ * Status values are "not_started" | "in_progress" | "completed". The backend
+ * pins progress to 0 for not_started and 100 for completed, and rejects 100
+ * while in_progress.
  */
 
 import { apiClient } from "../axios";
 import type { Paginated } from "./common";
 
-export type MasterclassStatus = "not started" | "in progress" | "completed";
+export type MasterclassStatus = "not_started" | "in_progress" | "completed";
 
 export const MASTERCLASS_STATUSES: { value: MasterclassStatus; label: string }[] = [
-  { value: "not started", label: "Not started" },
-  { value: "in progress", label: "In progress" },
+  { value: "not_started", label: "Not started" },
+  { value: "in_progress", label: "In progress" },
   { value: "completed", label: "Completed" },
 ];
 
@@ -67,6 +71,20 @@ export const masterclassKeys = {
 
 const path = (id: string, suffix = "") => `/api/masterclasses/${encodeURIComponent(id)}/${suffix}`;
 
+/**
+ * Statuses used to be stored as "not started" / "in progress" (with spaces).
+ * Map any spelling onto the current wire values so a row written before the
+ * rename, or served by a backend that has not migrated yet, still renders.
+ */
+export function normalizeStatus(value: string | null | undefined): MasterclassStatus {
+  const normalized = (value ?? "").trim().toLowerCase().replace(/[\s-]+/g, "_");
+  return normalized === "in_progress" || normalized === "completed" ? normalized : "not_started";
+}
+
+function normalizeAssignment(item: MasterclassAssignmentApi): MasterclassAssignmentApi {
+  return { ...item, status: normalizeStatus(item.status) };
+}
+
 export async function fetchMasterclasses(query: MasterclassQuery = {}): Promise<Paginated<MasterclassApi>> {
   const params: Record<string, string | number> = {};
   const search = query.search?.trim();
@@ -79,7 +97,7 @@ export async function fetchMasterclasses(query: MasterclassQuery = {}): Promise<
 
 export async function fetchAssignedMasterclasses(): Promise<AssignedMasterclassesApi> {
   const { data } = await apiClient.get<AssignedMasterclassesApi>("/api/masterclasses/assigned-to-me/");
-  return data;
+  return { ...data, results: (data.results ?? []).map(normalizeAssignment) };
 }
 
 export async function fetchMasterclass(id: string): Promise<MasterclassApi> {
@@ -97,15 +115,16 @@ export async function assignMasterclass(
   const body: AssignMasterclassPayload = { user_ids };
   if (payload.due_date) body.due_date = payload.due_date;
   const { data } = await apiClient.post<AssignMasterclassResultApi>(path(id, "assign/"), body);
-  return data;
+  return { ...data, assignments: (data.assignments ?? []).map(normalizeAssignment) };
 }
 
 /** Keeps status and progress consistent the way the backend requires. */
 export function normalizeProgress(status: MasterclassStatus, progress: number): { status: MasterclassStatus; progress: number } {
   const clamped = Math.min(100, Math.max(0, Math.round(Number.isFinite(progress) ? progress : 0)));
   if (status === "completed") return { status, progress: 100 };
-  if (status === "not started") return { status, progress: 0 };
-  return { status, progress: clamped };
+  if (status === "not_started") return { status, progress: 0 };
+  // 100% is what "completed" is for; the backend rejects it while in progress.
+  return { status, progress: Math.min(99, clamped) };
 }
 
 export async function updateMasterclassProgress(
@@ -117,7 +136,7 @@ export async function updateMasterclassProgress(
     path(id, "progress/"),
     normalizeProgress(status, progress)
   );
-  return data;
+  return normalizeAssignment(data);
 }
 
 /** Only http(s) links are rendered as anchors. */

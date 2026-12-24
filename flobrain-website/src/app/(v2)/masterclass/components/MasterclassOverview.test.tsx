@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { AxiosError, AxiosHeaders } from "axios";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { leadershipKeys } from "@/lib/api/leadership";
 import type { MasterclassAssignmentApi } from "@/lib/api/masterclasses";
 import { MasterclassOverview } from "./MasterclassOverview";
 
@@ -34,7 +35,7 @@ function assignment(id: string, name: string, extra: Partial<MasterclassAssignme
     masterclass: { notion_id: id, name, url: `https://www.notion.so/${id}` },
     assigned_by_name: null,
     due_date: null,
-    status: "not started",
+    status: "not_started",
     progress: 0,
     completed_at: null,
     ...extra,
@@ -51,8 +52,7 @@ function forbidden() {
   });
 }
 
-function renderPage() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function renderPage(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   return render(
     <QueryClientProvider client={client}>
       <MasterclassOverview />
@@ -65,7 +65,7 @@ beforeEach(() => {
   api.fetchAssignedMasterclasses.mockResolvedValue({
     count: 2,
     results: [
-      assignment("b", "Workflow Orchestration", { status: "in progress", progress: 40, assigned_by_name: "Lead" }),
+      assignment("b", "Workflow Orchestration", { status: "in_progress", progress: 40, assigned_by_name: "Lead" }),
       assignment("a", "AI Foundations"),
     ],
   });
@@ -104,6 +104,41 @@ describe("MasterclassOverview", { timeout: 30000 }, () => {
     const row = screen.getByLabelText("Status of AI Foundations").closest("tr")!;
     fireEvent.click(within(row).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(api.updateMasterclassProgress).toHaveBeenCalledWith("a", "completed", 100));
+  });
+
+  it("refreshes the intern dashboard after a progress save", async () => {
+    api.updateMasterclassProgress.mockResolvedValue(assignment("a", "AI Foundations", { status: "completed", progress: 100 }));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    renderPage(client);
+    fireEvent.change(await screen.findByLabelText("Status of AI Foundations"), { target: { value: "completed" } });
+    const row = screen.getByLabelText("Status of AI Foundations").closest("tr")!;
+    fireEvent.click(within(row).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: leadershipKeys.internDashboard }));
+  });
+
+  it("does not send 100% while a masterclass is in progress", async () => {
+    api.updateMasterclassProgress.mockResolvedValue(
+      assignment("b", "Workflow Orchestration", { status: "in_progress", progress: 99 })
+    );
+    renderPage();
+    const progress = await screen.findByLabelText("Progress of Workflow Orchestration in percent");
+    const row = progress.closest("tr")!;
+    const save = within(row).getByRole("button", { name: "Save" });
+
+    fireEvent.change(progress, { target: { value: "100" } });
+    expect(within(row).getByText("Mark the masterclass completed to record 100% progress.")).toBeInTheDocument();
+    expect(save).toBeDisabled();
+
+    // Completed pins 100; going back to in progress drops to the highest value the backend accepts.
+    const status = screen.getByLabelText("Status of Workflow Orchestration");
+    fireEvent.change(status, { target: { value: "completed" } });
+    expect(progress).toHaveValue(100);
+    fireEvent.change(status, { target: { value: "in_progress" } });
+    expect(progress).toHaveValue(99);
+    expect(save).toBeEnabled();
+    fireEvent.click(save);
+    await waitFor(() => expect(api.updateMasterclassProgress).toHaveBeenCalledWith("b", "in_progress", 99));
   });
 
   it("shows the empty and error states", async () => {

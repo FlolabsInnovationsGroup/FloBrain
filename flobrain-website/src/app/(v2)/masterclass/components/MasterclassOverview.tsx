@@ -19,6 +19,7 @@ import {
   type MasterclassStatus,
 } from "@/lib/api/masterclasses";
 import { apiErrorMessage, apiErrorStatus } from "@/lib/api/common";
+import { leadershipKeys } from "@/lib/api/leadership";
 import { fetchUserDirectory, usersKeys } from "@/lib/api/users";
 import { formatIsoDate } from "@/lib/v2-api";
 
@@ -205,12 +206,17 @@ function AssignedRow({ row }: { row: MasterclassAssignmentApi }) {
       setStatus(updated.status);
       setProgress(String(updated.progress));
       void queryClient.invalidateQueries({ queryKey: masterclassKeys.assigned });
+      // Keep the intern dashboard's learning card in step with this page.
+      void queryClient.invalidateQueries({ queryKey: leadershipKeys.internDashboard });
     },
     onError: (err) => setError(apiErrorMessage(err, "Couldn't save your progress.")),
   });
 
   const numeric = Number(progress);
-  const progressValid = progress.trim() !== "" && Number.isInteger(numeric) && numeric >= 0 && numeric <= 100;
+  // The backend rejects 100% while in progress: that is what "completed" is for.
+  const maxProgress = status === "in_progress" ? 99 : 100;
+  const progressValid =
+    progress.trim() !== "" && Number.isInteger(numeric) && numeric >= 0 && numeric <= maxProgress;
   const normalized = normalizeProgress(status, progressValid ? numeric : 0);
   const dirty = normalized.status !== row.status || normalized.progress !== row.progress;
   const name = row.masterclass.name || "Untitled masterclass";
@@ -234,7 +240,8 @@ function AssignedRow({ row }: { row: MasterclassAssignmentApi }) {
             const next = event.target.value as MasterclassStatus;
             setStatus(next);
             if (next === "completed") setProgress("100");
-            if (next === "not started") setProgress("0");
+            if (next === "not_started") setProgress("0");
+            if (next === "in_progress" && Number(progress) >= 100) setProgress("99");
           }}
           className={fieldClass}
         >
@@ -250,13 +257,13 @@ function AssignedRow({ row }: { row: MasterclassAssignmentApi }) {
           <input
             type="number"
             min={0}
-            max={100}
+            max={maxProgress}
             step={1}
             inputMode="numeric"
             aria-label={`Progress of ${name} in percent`}
             aria-invalid={!progressValid || undefined}
             value={progress}
-            disabled={save.isPending || status !== "in progress"}
+            disabled={save.isPending || status !== "in_progress"}
             onChange={(event) => setProgress(event.target.value)}
             className={`${fieldClass} w-20`}
           />
@@ -274,7 +281,11 @@ function AssignedRow({ row }: { row: MasterclassAssignmentApi }) {
             {error}
           </p>
         ) : !progressValid ? (
-          <p className="mt-1 text-[12px] text-[var(--fb-v2-error)]">Use a whole number from 0 to 100.</p>
+          <p className="mt-1 text-[12px] text-[var(--fb-v2-error)]">
+            {status === "in_progress" && numeric === 100
+              ? "Mark the masterclass completed to record 100% progress."
+              : `Use a whole number from 0 to ${maxProgress}.`}
+          </p>
         ) : null}
       </td>
       <td className="px-4 py-2 text-[var(--fb-v2-text-muted)]">{row.due_date ? formatIsoDate(row.due_date) : "—"}</td>

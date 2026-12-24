@@ -3,8 +3,10 @@
 Read-only mirror of the Notion data FloBrain V2 needs (Floffice workspace):
 Teams, Team Members, Tasks and Masterclasses.
 
-Dashboards query these tables instead of calling Notion per request. The mirror
-is refreshed by notion_sync.sync (Celery beat or manage.py sync_notion).
+Dashboards query these tables instead of calling Notion per request: Notion
+allows about 3 requests/second per integration, and a mirror keeps the V2
+endpoints fast and available when Notion is slow or down. The mirror is
+refreshed by ``notion_sync.sync`` (Celery beat or ``manage.py sync_notion``).
 
 People are matched to FloBrain users by email (case-insensitive).
 """
@@ -162,6 +164,10 @@ class NotionMasterclass(models.Model):
     notion_id = models.CharField(max_length=36, primary_key=True)
     name = models.CharField(max_length=500, blank=True, default="")
     url = models.URLField(max_length=500, blank=True, default="")
+    # Set when the page is trashed/archived in Notion or missing from a full
+    # sync. Unlike the other mirrors, masterclass rows are never deleted:
+    # MasterclassAssignment rows (user progress) point at them.
+    archived = models.BooleanField(default=False, db_index=True)
     last_edited_time = models.DateTimeField(null=True, blank=True)
     synced_at = models.DateTimeField(auto_now=True)
 

@@ -5,9 +5,24 @@ from users.models import User
 
 
 class MasterclassAssignment(models.Model):
-    STATUS_NOT_STARTED = "not started"
-    STATUS_IN_PROGRESS = "in progress"
+    """One user's assignment to (and progress on) a Notion masterclass.
+
+    A masterclass linked in Notion to the user's team counts as assigned even
+    without a row here; a row is created the first time the user records
+    progress, or when a lead/admin assigns it explicitly (with a due date).
+    """
+
+    # Wire values match the API spec (not_started / in_progress / completed).
+    # Migration 0003 rewrote rows stored with the earlier spaced spelling.
+    STATUS_NOT_STARTED = "not_started"
+    STATUS_IN_PROGRESS = "in_progress"
     STATUS_COMPLETED = "completed"
+
+    # Earlier spelling, still accepted on input so old clients keep working.
+    LEGACY_STATUS_ALIASES = {
+        "not started": STATUS_NOT_STARTED,
+        "in progress": STATUS_IN_PROGRESS,
+    }
 
     STATUS_CHOICES = [
         (STATUS_NOT_STARTED, "Not Started"),
@@ -21,9 +36,12 @@ class MasterclassAssignment(models.Model):
         related_name="masterclass_assignments",
     )
 
+    # PROTECT, not CASCADE: this row holds the user's own progress, which
+    # must outlive the Notion mirror. The sync archives masterclasses that
+    # disappear from Notion instead of deleting them (notion_sync.sync).
     masterclass = models.ForeignKey(
         "notion_sync.NotionMasterclass",
-        on_delete=models.CASCADE,
+        on_delete=models.PROTECT,
         related_name="assignments",
     )
 

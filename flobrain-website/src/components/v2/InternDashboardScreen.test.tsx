@@ -30,6 +30,7 @@ const DATA: InternDashboardApi = {
   teams: [{ id: 6, name: "Frontend", my_role: "intern", lead: "Maria", member_count: 5 }],
   learning: {
     masterclasses_assigned: 3,
+    masterclasses_not_started: 1,
     masterclasses_completed: 1,
     masterclasses_in_progress: 1,
     masterclasses_progress: 40,

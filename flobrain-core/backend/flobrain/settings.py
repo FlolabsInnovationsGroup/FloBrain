@@ -475,9 +475,11 @@ NOTION_TEAMS_DATA_SOURCE_ID = os.environ.get(
 )
 NOTION_HTTP_TIMEOUT_SECONDS = float(os.environ.get("NOTION_HTTP_TIMEOUT_SECONDS", "15"))
 NOTION_SYNC_INTERVAL_MINUTES = int(os.environ.get("NOTION_SYNC_INTERVAL_MINUTES", "10"))
-NOTION_MASTERCLASSES_DATA_SOURCE_ID = os.getenv(
-    "NOTION_MASTERCLASSES_DATA_SOURCE_ID",
-    "",
+# Floffice "MasterClasses" data source (same pattern as the three above).
+# Its "Teams" relation points at the Teams data source above. Set the env var
+# to an empty string to skip the masterclass sync.
+NOTION_MASTERCLASSES_DATA_SOURCE_ID = os.environ.get(
+    "NOTION_MASTERCLASSES_DATA_SOURCE_ID", "286a1576-9551-80bb-90e5-000b9044b30b"
 )
 
 CELERY_BEAT_SCHEDULE = {

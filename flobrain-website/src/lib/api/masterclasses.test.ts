@@ -25,6 +25,7 @@ import {
   fetchMasterclass,
   fetchMasterclasses,
   normalizeProgress,
+  normalizeStatus,
   safeHttpUrl,
   updateMasterclassProgress,
 } from "./masterclasses";
@@ -49,11 +50,34 @@ describe("masterclasses api", () => {
 
   it("keeps status and progress consistent", async () => {
     expect(normalizeProgress("completed", 40)).toEqual({ status: "completed", progress: 100 });
-    expect(normalizeProgress("not started", 40)).toEqual({ status: "not started", progress: 0 });
-    expect(normalizeProgress("in progress", 140)).toEqual({ status: "in progress", progress: 100 });
+    expect(normalizeProgress("not_started", 40)).toEqual({ status: "not_started", progress: 0 });
+    expect(normalizeProgress("in_progress", 40)).toEqual({ status: "in_progress", progress: 40 });
+    // The backend rejects 100% while in progress, so it is capped below it.
+    expect(normalizeProgress("in_progress", 140)).toEqual({ status: "in_progress", progress: 99 });
     http.patch.mockResolvedValue({ data: {} });
     await updateMasterclassProgress("m1", "completed", 10);
     expect(http.patch).toHaveBeenCalledWith("/api/masterclasses/m1/progress/", { status: "completed", progress: 100 });
+  });
+
+  it("maps legacy status spellings onto the current values", async () => {
+    expect(normalizeStatus("not started")).toBe("not_started");
+    expect(normalizeStatus("In Progress")).toBe("in_progress");
+    expect(normalizeStatus("in_progress")).toBe("in_progress");
+    expect(normalizeStatus("completed")).toBe("completed");
+    expect(normalizeStatus("something else")).toBe("not_started");
+    expect(normalizeStatus(undefined)).toBe("not_started");
+
+    http.get.mockResolvedValue({
+      data: { count: 2, results: [{ status: "in progress", progress: 40 }, { status: "not_started", progress: 0 }] },
+    });
+    const assigned = await fetchAssignedMasterclasses();
+    expect(assigned.count).toBe(2);
+    expect(assigned.results.map((row) => row.status)).toEqual(["in_progress", "not_started"]);
+
+    http.patch.mockResolvedValue({ data: { status: "in progress", progress: 40 } });
+    const updated = await updateMasterclassProgress("m1", "in_progress", 40);
+    expect(http.patch).toHaveBeenCalledWith("/api/masterclasses/m1/progress/", { status: "in_progress", progress: 40 });
+    expect(updated.status).toBe("in_progress");
   });
 
   it("only allows http(s) links", () => {
