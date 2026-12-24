@@ -4,10 +4,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isAxiosError } from "axios";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
-import type { BrainChatDetailApi, BrainMessageApi } from "@/lib/api";
+import type { BrainChatApi, BrainChatDetailApi, BrainMessageApi } from "@/lib/api";
 import {
   createChat,
+  deleteAiChat,
   fetchChat,
+  fetchChats,
+  renameAiChat,
   sendChatMessage,
   submitMessageFeedback,
   v2Keys,
@@ -28,6 +31,9 @@ export type ChatSessionState = {
   /** Set when the last send failed; `retry` sends the same text again. */
   sendError: string | null;
   send: (text: string) => void;
+  sendWithModel?: (text: string, model: string) => void;
+  rename?: (title: string) => Promise<void>;
+  deleteChat?: () => Promise<void>;
   retry: () => void;
   /** Submit or update feedback for an assistant message. */
   feedback?: (messageId: string, rating: "up" | "down") => Promise<void>;
@@ -38,16 +44,11 @@ const TITLE_LENGTH = 60;
 export function chatTitleFrom(text: string): string {
   const line = text.trim().split("\n")[0] ?? "";
 
-  return line.length > TITLE_LENGTH
-    ? `${line.slice(0, TITLE_LENGTH - 1)}…`
-    : line || "New chat";
+  return line.length > TITLE_LENGTH ? `${line.slice(0, TITLE_LENGTH - 1)}…` : line || "New chat";
 }
 
-export function apiMessageToChatMessage(
-  message: BrainMessageApi,
-): ChatMessage {
-  const author =
-    (message.type ?? message.role) === "user" ? "user" : "assistant";
+export function apiMessageToChatMessage(message: BrainMessageApi): ChatMessage {
+  const author = (message.type ?? message.role) === "user" ? "user" : "assistant";
   const sentAt = message.timestamp ?? new Date().toISOString();
 
   if (author === "user") {
@@ -90,6 +91,8 @@ export function useChatSession(chatId?: number): ChatSessionState {
   const router = useRouter();
   const queryClient = useQueryClient();
   const [pendingText, setPendingText] = useState<string | null>(null);
+  const [titleOverride, setTitleOverride] = useState<string | null>(null);
+  const lastSubmission = useRef<{ text: string; model: string } | null>(null);
 
   // Reused on retry so a failed send after create doesn't make a second chat.
   const createdId = useRef<number | null>(null);
@@ -99,9 +102,14 @@ export function useChatSession(chatId?: number): ChatSessionState {
     queryFn: () => fetchChat(chatId as number),
     enabled: chatId !== undefined,
   });
+  const chatsQuery = useQuery({
+    queryKey: v2Keys.chats,
+    queryFn: fetchChats,
+    enabled: chatId !== undefined,
+  });
 
-  const mutation = useMutation<BrainChatDetailApi, unknown, string>({
-    mutationFn: async (text) => {
+  const mutation = useMutation<BrainChatDetailApi, unknown, { text: string; model: string }>({
+    mutationFn: async ({ text, model }) => {
       let id = chatId ?? createdId.current;
 
       if (id == null) {
@@ -110,9 +118,9 @@ export function useChatSession(chatId?: number): ChatSessionState {
         createdId.current = id;
       }
 
-      return sendChatMessage(id, text);
+      return model === "auto" ? sendChatMessage(id, text) : sendChatMessage(id, text, model);
     },
-    onMutate: (text) => setPendingText(text),
+    onMutate: ({ text }) => setPendingText(text),
     onSuccess: (chat) => {
       queryClient.setQueryData(v2Keys.chat(chat.id), chat);
       void queryClient.invalidateQueries({ queryKey: v2Keys.chats });
@@ -124,15 +132,51 @@ export function useChatSession(chatId?: number): ChatSessionState {
     },
   });
 
+  async function rename(title: string) {
+    if (chatId === undefined) return;
+    try {
+      const updated = await renameAiChat(chatId, title);
+      setTitleOverride(updated.title);
+      queryClient.setQueryData(v2Keys.chat(chatId), updated);
+      void queryClient.invalidateQueries({ queryKey: v2Keys.chats });
+    } catch (mutationError) {
+      // Some backend failures happen after the write commits (for example,
+      // while serializing the chat response). Confirm the persisted state via
+      // the lightweight list endpoint before reporting a failure to the user.
+      const chats = await fetchChats();
+      const persistedChat = chats.find((chat) => chat.id === chatId);
+      if (persistedChat?.title !== title) throw mutationError;
+
+      setTitleOverride(persistedChat.title);
+      queryClient.setQueryData(v2Keys.chats, chats);
+      queryClient.setQueryData<BrainChatDetailApi>(v2Keys.chat(chatId), (current) =>
+        current
+          ? { ...current, title: persistedChat.title, timestamp: persistedChat.timestamp }
+          : current
+      );
+    }
+  }
+
+  async function deleteChat() {
+    if (chatId === undefined) return;
+    try {
+      await deleteAiChat(chatId);
+    } catch (mutationError) {
+      const chats = await fetchChats();
+      if (chats.some((chat) => chat.id === chatId)) throw mutationError;
+      queryClient.setQueryData(v2Keys.chats, chats);
+    }
+    queryClient.removeQueries({ queryKey: v2Keys.chat(chatId) });
+    void queryClient.invalidateQueries({ queryKey: v2Keys.chats });
+    router.replace("/ai-buddies");
+  }
+
   /**
    * Submit feedback for an assistant message.
    * API message IDs use the "msg-123" format, while the backend endpoint
    * expects the numeric database ID (123).
    */
-  async function feedback(
-    messageId: string,
-    rating: "up" | "down",
-  ): Promise<void> {
+  async function feedback(messageId: string, rating: "up" | "down"): Promise<void> {
     const match = /^msg-([1-9]\d*)$/.exec(messageId);
 
     if (!match) {
@@ -164,15 +208,27 @@ export function useChatSession(chatId?: number): ChatSessionState {
 
   return {
     messages,
-    title: chatQuery.data?.title,
+    title:
+      titleOverride ??
+      chatQuery.data?.title ??
+      chatsQuery.data?.find((chat: BrainChatApi) => chat.id === chatId)?.title,
     loading: chatQuery.isLoading,
     loadError: chatQuery.error ? chatErrorMessage(chatQuery.error) : null,
     pending: mutation.isPending,
     sendError: mutation.isError ? chatErrorMessage(mutation.error) : null,
-    send: (text) => mutation.mutate(text),
+    send: (text) => {
+      lastSubmission.current = { text, model: "auto" };
+      mutation.mutate(lastSubmission.current);
+    },
+    sendWithModel: (text, model) => {
+      lastSubmission.current = { text, model };
+      mutation.mutate(lastSubmission.current);
+    },
+    rename,
+    deleteChat,
     retry: () => {
-      if (pendingText) {
-        mutation.mutate(pendingText);
+      if (pendingText && lastSubmission.current) {
+        mutation.mutate(lastSubmission.current);
       }
     },
     feedback,

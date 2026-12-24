@@ -12,6 +12,8 @@ export function SavedChatScreen({ chatId }: { chatId: number }) {
       title={session.title || "Chat"}
       subtitle="Chat · Saved automatically"
       session={session}
+      modelPicker
+      allowChatActions
     />
   );
 }

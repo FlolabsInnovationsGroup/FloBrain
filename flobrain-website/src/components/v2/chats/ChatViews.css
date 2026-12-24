@@ -214,6 +214,43 @@
   border-bottom: 1px solid var(--fb-v2-chat-border);
 }
 
+.fb-v2-chat-header-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.fb-v2-chat-title-edit {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.fb-v2-chat-title-edit input {
+  min-width: 12rem;
+  height: 2rem;
+  padding: 0 0.5rem;
+  border: 1px solid var(--fb-v2-chat-border);
+  border-radius: 0.5rem;
+  background: var(--fb-v2-chat-inset);
+  color: var(--fb-v2-chat-text);
+  font: inherit;
+}
+
+.fb-v2-chat-title-edit button {
+  display: inline-flex;
+  width: 2rem;
+  height: 2rem;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 0.5rem;
+  background: transparent;
+  color: var(--fb-v2-chat-text);
+  cursor: pointer;
+}
+
 .fb-v2-chat-title {
   margin: 0;
   font-size: 1rem;

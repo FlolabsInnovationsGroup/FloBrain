@@ -26,6 +26,9 @@ type ChatScreenProps = {
   session: ChatSessionState;
   /** Live chats can't take audio yet; mock screens can. */
   acceptsAudio?: boolean;
+  /** Load model choices from the live registry for AI chats. */
+  modelPicker?: boolean;
+  allowChatActions?: boolean;
   /** Shown while the thread is empty; receives `send` so cards can start the chat. */
   renderWelcome?: (send: (text: string) => void) => ReactNode;
 };
@@ -39,6 +42,8 @@ export function ChatScreen({
   initialPrompt,
   session,
   acceptsAudio = false,
+  modelPicker = false,
+  allowChatActions = false,
   renderWelcome,
 }: ChatScreenProps) {
   const router = useRouter();
@@ -51,6 +56,9 @@ export function ChatScreen({
     pending,
     sendError,
     send,
+    sendWithModel,
+    rename,
+    deleteChat,
     retry,
     feedback,
   } = session;
@@ -64,7 +72,8 @@ export function ChatScreen({
     }
 
     setNotice(null);
-    send(submissionText(submission));
+    if (sendWithModel) sendWithModel(submissionText(submission), submission.model);
+    else send(submissionText(submission));
   }
 
   let body: ReactNode;
@@ -84,12 +93,7 @@ export function ChatScreen({
     );
   } else if (started) {
     body = (
-      <ChatThread
-        messages={messages}
-        pending={pending}
-        onFollowUp={send}
-        onFeedback={feedback}
-      />
+      <ChatThread messages={messages} pending={pending} onFollowUp={send} onFeedback={feedback} />
     );
   } else {
     body = renderWelcome?.(send);
@@ -97,7 +101,13 @@ export function ChatScreen({
 
   return (
     <div className="fb-v2-chat">
-      <ChatHeader title={title} subtitle={subtitle} workspace={workspace} />
+      <ChatHeader
+        title={title}
+        subtitle={subtitle}
+        workspace={workspace}
+        onRename={allowChatActions ? rename : undefined}
+        onDelete={allowChatActions ? deleteChat : undefined}
+      />
 
       <div
         className={
@@ -112,9 +122,7 @@ export function ChatScreen({
           <div className="fb-v2-chat-error-row" role="alert">
             <AlertCircle size={20} strokeWidth={1.75} aria-hidden="true" />
             <div className="fb-v2-chat-error-body">
-              <p className="fb-v2-chat-error-title">
-                FloBrain couldn&apos;t answer this time
-              </p>
+              <p className="fb-v2-chat-error-title">FloBrain couldn&apos;t answer this time</p>
               <p className="fb-v2-chat-error-text">{sendError}</p>
               <button type="button" className="fb-v2-chat-btn" onClick={retry}>
                 <RotateCw size={14} aria-hidden="true" />
@@ -135,6 +143,7 @@ export function ChatScreen({
         placeholder={composerPlaceholder}
         initialValue={initialPrompt}
         disabled={pending || loading}
+        modelPicker={modelPicker}
         onSend={handleSend}
         onAttach={() => router.push("/ai-buddies/document")}
       />

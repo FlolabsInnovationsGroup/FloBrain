@@ -30,6 +30,7 @@ export function NewChatScreen({ initialPrompt }: { initialPrompt?: string }) {
       subtitle="Your personal AI workspace"
       initialPrompt={initialPrompt}
       session={session}
+      modelPicker
       renderWelcome={(send) => (
         <>
           <p className="fb-v2-chat-kicker">A little clarity, every day</p>

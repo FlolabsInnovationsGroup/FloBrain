@@ -2,6 +2,8 @@
 
 import { useId, useState, type FormEvent, type KeyboardEvent } from "react";
 import { ArrowUp, Mic, Paperclip, Square } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { fetchModelNames } from "@/lib/api/models";
 import { mockModelOptions } from "./mockChats";
 
 export type ComposerSubmission =
@@ -20,6 +22,7 @@ type ChatComposerProps = {
   onAttach?: () => void;
   /** Called when the user tries to send an attached document without a prompt. */
   onMissingPrompt?: () => void;
+  modelPicker?: boolean;
 };
 
 export function ChatComposer({
@@ -31,12 +34,25 @@ export function ChatComposer({
   onSend,
   onAttach,
   onMissingPrompt,
+  modelPicker = false,
 }: ChatComposerProps) {
   const [text, setText] = useState(initialValue);
   const [model, setModel] = useState(mockModelOptions[0].value);
   const [recording, setRecording] = useState(false);
   const inputId = useId();
   const modelId = useId();
+  const modelsQuery = useQuery({
+    queryKey: ["model-registry", "names"],
+    queryFn: fetchModelNames,
+    enabled: modelPicker,
+    staleTime: 5 * 60 * 1000,
+  });
+  const modelOptions = modelPicker
+    ? [
+        "auto",
+        ...(modelsQuery.data ?? []).filter((name) => name.trim() && name.toLowerCase() !== "auto"),
+      ]
+    : mockModelOptions.map((option) => option.value);
 
   const trimmed = text.trim();
   const canSend = !disabled && (recording || trimmed.length > 0 || hasAttachment);
@@ -126,9 +142,15 @@ export function ChatComposer({
             value={model}
             onChange={(event) => setModel(event.target.value)}
           >
-            {mockModelOptions.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
+            {modelOptions.map((option) => (
+              <option key={option} value={option}>
+                {option === "auto"
+                  ? modelsQuery.isError && modelPicker
+                    ? "Auto · models unavailable"
+                    : modelsQuery.isLoading && modelPicker
+                      ? "Auto · loading models"
+                      : "Auto"
+                  : option}
               </option>
             ))}
           </select>

@@ -118,16 +118,12 @@ export async function fetchInterns(): Promise<InternApi[]> {
 // ─── Tasks API ────────────────────────────────────────────────────────────────
 
 export async function fetchTasksAssignedToMe(): Promise<AssignedTaskApi[]> {
-  const r = await apiClient.get<AssignedTaskApi[]>(
-    "/api/tasks/assigned-to-me/",
-  );
+  const r = await apiClient.get<AssignedTaskApi[]>("/api/tasks/assigned-to-me/");
   return r.data;
 }
 
 export async function fetchTasksCreatedByMe(): Promise<AssignedTaskApi[]> {
-  const r = await apiClient.get<AssignedTaskApi[]>(
-    "/api/tasks/created-by-me/",
-  );
+  const r = await apiClient.get<AssignedTaskApi[]>("/api/tasks/created-by-me/");
   return r.data;
 }
 
@@ -199,13 +195,31 @@ export async function createChat(title: string): Promise<BrainChatDetailApi> {
   return r.data;
 }
 
+export async function renameAiChat(
+  id: string | number,
+  title: string
+): Promise<BrainChatDetailApi> {
+  const r = await apiClient.patch<BrainChatDetailApi>(`/api/brain/chats/${id}/`, { title });
+  return r.data;
+}
+
+export async function deleteAiChat(id: string | number): Promise<void> {
+  await apiClient.delete(`/api/brain/chats/${id}/`);
+}
+
 export async function sendChatMessage(
   id: string | number,
-  text: string
+  text: string,
+  model?: string
 ): Promise<BrainChatDetailApi> {
-  const r = await apiClient.post<BrainChatDetailApi>(`/api/brain/chats/${id}/send/`, {
+  const payload: { text: string; image: string; model?: string } = {
     text,
     image: "",
+  };
+  if (model && model !== "auto") payload.model = model;
+
+  const r = await apiClient.post<BrainChatDetailApi>(`/api/brain/chats/${id}/send/`, {
+    ...payload,
   });
   return r.data;
 }
@@ -230,11 +244,11 @@ export type MessageFeedbackApi = {
 
 export async function submitMessageFeedback(
   messageId: number,
-  payload: MessageFeedbackPayload,
+  payload: MessageFeedbackPayload
 ): Promise<MessageFeedbackApi> {
   const r = await apiClient.post<MessageFeedbackApi>(
     `/api/brain/messages/${messageId}/feedback/`,
-    payload,
+    payload
   );
   return r.data;
 }
