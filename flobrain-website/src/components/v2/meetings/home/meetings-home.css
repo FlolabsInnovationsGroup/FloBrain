@@ -1,0 +1,628 @@
+/* Meetings list (945-4542) and Recordings (947-5422). */
+
+.fb-meeting--home {
+  overflow: hidden;
+}
+
+.fb-meeting--home .fb-meeting-lobby-shell {
+  height: 100%;
+  min-height: 0;
+}
+
+.fb-meeting--home .fb-meeting-lobby-body {
+  grid-template-columns: 196px minmax(0, 1fr);
+  min-height: 0;
+  overflow: hidden;
+}
+
+.fb-meeting--home .fb-meeting-sidebar,
+.fb-meeting--home .fb-meeting-home-main {
+  min-height: 0;
+}
+
+.fb-meeting--home .fb-meeting-upcoming-card {
+  height: auto;
+  min-height: 68px;
+  padding: 6px 8px;
+  gap: 2px;
+}
+
+.fb-meeting--home .fb-meeting-upcoming-time,
+.fb-meeting--home.fb-meeting--waiting .fb-meeting-upcoming-time {
+  height: auto;
+  font-size: 8px;
+  line-height: 11px;
+}
+
+.fb-meeting--home .fb-meeting-upcoming-title {
+  font-size: 10px;
+  line-height: 13px;
+}
+
+.fb-meeting--home .fb-meeting-upcoming-tag,
+.fb-meeting--home .fb-meeting-upcoming-recurrence,
+.fb-meeting--home .fb-meeting-upcoming-link,
+.fb-meeting--home .fb-meeting-copy,
+.fb-meeting--home .fb-meeting-lobby-recording-title,
+.fb-meeting--home .fb-meeting-lobby-recording-meta,
+.fb-meeting--home .fb-meeting-view-all,
+.fb-meeting--home .fb-meeting-lobby-back {
+  font-size: 8px;
+}
+
+.fb-meeting--home .fb-meeting-lobby-recording {
+  min-height: 36px;
+  padding: 6px 7px;
+}
+
+.fb-meeting--home .fb-meeting-lobby-recording-play {
+  width: 16px;
+  height: 16px;
+}
+
+.fb-meeting-home-header {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 8px 16px;
+}
+
+.fb-meeting-home-tabs {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 16px;
+  background: #2f2f2f;
+}
+
+.fb-meeting-home-tab {
+  min-width: 92px;
+  padding: 6px 14px;
+  border-radius: 13px;
+  color: #d4d4d4;
+  font-size: 11px;
+  font-weight: 600;
+  text-align: center;
+  text-decoration: none;
+}
+
+.fb-meeting-home-tab--on {
+  background: #f3f3f3;
+  color: #1a1a1a;
+}
+
+.fb-meeting-home-date {
+  position: absolute;
+  right: 22px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #dedede;
+  font-size: 10px;
+}
+
+.fb-meeting-home-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 210px;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 10px;
+  min-width: 0;
+  min-height: 0;
+  margin: 0 12px 0 2px;
+  padding: 10px;
+  border-radius: 12px;
+  background: #4a4a4a;
+}
+
+.fb-meeting-home-toolbar {
+  grid-column: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.fb-meeting-home-toolbar--recordings {
+  flex-wrap: wrap;
+}
+
+.fb-meeting-home-toolbar--recordings .fb-meeting-home-search {
+  flex: 1 1 140px;
+  min-width: 120px;
+}
+
+.fb-meeting-home-toolbar--recordings .fb-meeting-home-filters {
+  flex-wrap: wrap;
+}
+
+.fb-meeting-home-chip {
+  white-space: nowrap;
+}
+
+.fb-meeting-home-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.fb-meeting-home-chip,
+.fb-meeting-home-view button,
+.fb-meeting-home-remind,
+.fb-meeting-home-detail-actions button {
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 12px;
+  background: #ececec;
+  color: #222;
+  font-size: 9px;
+  font-weight: 600;
+}
+
+.fb-meeting-home-chip--on,
+.fb-meeting-home-view-btn--on {
+  background: #1f1f1f;
+  color: #fff;
+}
+
+.fb-meeting-home-view {
+  display: inline-flex;
+  margin-left: auto;
+  padding: 2px;
+  border-radius: 12px;
+  background: #3a3a3a;
+}
+
+.fb-meeting-home-view button {
+  background: transparent;
+  color: #eee;
+}
+
+.fb-meeting-home-list {
+  grid-column: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  overflow: auto;
+}
+
+.fb-meeting-home-list--more .fb-meeting-home-row {
+  min-height: 72px;
+}
+
+.fb-meeting-home-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 58px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #f4f4f4;
+  color: #1a1a1a;
+}
+
+.fb-meeting-home-row--selected {
+  outline: 2px solid #2962ff;
+}
+
+.fb-meeting-home-row-main {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  text-align: left;
+}
+
+.fb-meeting-home-time {
+  flex: 0 0 42px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.fb-meeting-home-copy {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.fb-meeting-home-title {
+  display: block;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.fb-meeting-home-meta,
+.fb-meeting-home-host,
+.fb-meeting-home-detail-meta,
+.fb-meeting-home-window {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #666;
+  font-size: 9px;
+}
+
+.fb-meeting-home-link,
+.fb-meeting-home-selected-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: #2e65f5;
+}
+
+.fb-meeting-home-tag {
+  font-weight: 700;
+}
+
+.fb-meeting-home-avatars {
+  display: inline-flex;
+  align-items: center;
+}
+
+.fb-meeting-home-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  margin-left: -4px;
+  border: 1.5px solid #fff;
+  border-radius: 50%;
+  background: #cfcfcf;
+  color: #222;
+  font-size: 6px;
+  font-weight: 700;
+}
+
+.fb-meeting-home-avatar:first-child {
+  margin-left: 0;
+}
+
+.fb-meeting-home-more {
+  margin-left: 6px;
+  color: #666;
+  font-size: 9px;
+}
+
+.fb-meeting-home-join-now,
+.fb-meeting-home-join,
+.fb-meeting--home .fb-meeting-lobby-btn--primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+}
+
+.fb-meeting-home-join-now {
+  min-width: 72px;
+  height: 26px;
+  padding: 0 12px;
+  border-radius: 13px;
+  background: #1a1a1a;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.fb-meeting-home-aside {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 10px;
+  border-radius: 8px;
+  background: #f7f7f7;
+  color: #1a1a1a;
+}
+
+.fb-meeting-home-calendar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.fb-meeting-home-calendar-week,
+.fb-meeting-home-calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+  margin-top: 6px;
+  text-align: center;
+  font-size: 8px;
+}
+
+.fb-meeting-home-calendar-day {
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
+  border-radius: 50%;
+}
+
+.fb-meeting-home-calendar-day--selected {
+  background: #1a1a1a;
+  color: #fff;
+}
+
+.fb-meeting-home-calendar-dots {
+  display: flex;
+  gap: 1px;
+  margin-top: 1px;
+}
+
+.fb-meeting-home-calendar-dot {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+}
+
+.fb-meeting-home-team-filters {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 10px;
+}
+
+.fb-meeting-home-team-filters label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.fb-meeting-home-team-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.fb-meeting-home-selected {
+  margin-top: auto;
+  padding: 10px;
+  border-radius: 8px;
+  background: #1f2937;
+  color: #fff;
+}
+
+.fb-meeting-home-selected-kicker {
+  color: #cbd5e1;
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.fb-meeting-home-selected h2,
+.fb-meeting-home-recording-detail h2 {
+  margin-top: 4px;
+  font-size: 12px;
+}
+
+.fb-meeting-home-selected-meta {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+  font-size: 9px;
+}
+
+.fb-meeting-home-selected-link {
+  margin-top: 4px;
+  font-size: 9px;
+}
+
+.fb-meeting-home-join {
+  width: 100%;
+  height: 28px;
+  margin-top: 8px;
+  border-radius: 14px;
+  background: #2962ff;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.fb-meeting-home-search {
+  flex: 1 1 180px;
+}
+
+.fb-meeting-home-search input,
+.fb-meeting-home-select select {
+  width: 100%;
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 13px;
+  background: #f4f4f4;
+  color: #222;
+  font-size: 10px;
+}
+
+.fb-meeting-home-select select {
+  width: auto;
+}
+
+.fb-meeting-home-clear {
+  margin-left: auto;
+  color: #d4d4d4;
+  font-size: 9px;
+  font-weight: 600;
+}
+
+.fb-meeting-home-clear:disabled {
+  opacity: 0.45;
+}
+
+.fb-meeting-home-table-wrap {
+  grid-column: 1;
+  min-height: 0;
+  overflow: auto;
+  border-radius: 8px;
+  background: transparent;
+}
+
+.fb-meeting-home-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0 8px;
+  color: #1a1a1a;
+  font-size: 10px;
+}
+
+.fb-meeting-home-table th {
+  padding: 4px 8px;
+  color: #d0d0d0;
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-align: left;
+  text-transform: uppercase;
+}
+
+.fb-meeting-home-table td {
+  padding: 8px;
+  background: #f7f7f7;
+  vertical-align: middle;
+}
+
+.fb-meeting-home-table td:first-child {
+  border-radius: 8px 0 0 8px;
+}
+
+.fb-meeting-home-table td:last-child {
+  border-radius: 0 8px 8px 0;
+}
+
+.fb-meeting-home-table-row--selected td {
+  background: #eef3ff;
+}
+
+.fb-meeting-home-recording-cell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+}
+
+.fb-meeting-home-play,
+.fb-meeting-home-preview-play {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #1a1a1a;
+  color: #fff;
+}
+
+.fb-meeting-home-duration-badge {
+  margin-left: auto;
+  padding: 2px 6px;
+  border-radius: 8px;
+  background: #e5e7eb;
+  font-size: 8px;
+}
+
+.fb-meeting-home-more-btn {
+  color: #666;
+  font-size: 14px;
+}
+
+.fb-meeting-home-recording-preview {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 92px;
+  margin: 8px 0;
+  border-radius: 8px;
+  background: #d9d9d9;
+  color: #333;
+  font-size: 10px;
+}
+
+.fb-meeting-home-preview-play {
+  width: 36px;
+  height: 36px;
+}
+
+.fb-meeting-home-preview-duration {
+  position: absolute;
+  right: 8px;
+  bottom: 6px;
+  padding: 1px 5px;
+  border-radius: 6px;
+  background: rgba(26, 26, 26, 0.75);
+  color: #fff;
+  font-size: 8px;
+}
+
+.fb-meeting-home-summary-label {
+  margin-top: 8px;
+  color: #777;
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.fb-meeting-home-summary {
+  margin-top: 4px;
+  color: #444;
+  font-size: 9px;
+  line-height: 13px;
+}
+
+.fb-meeting-home-detail-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 10px;
+}
+
+.fb-meeting-home-empty {
+  padding: 18px 8px;
+  color: #e8e8e8;
+  font-size: 11px;
+  text-align: center;
+}
+
+.fb-meeting--home .fb-meeting-view-all,
+.fb-meeting--home .fb-meeting-lobby-recording-play,
+.fb-meeting-home-tab,
+.fb-meeting-home-join-now,
+.fb-meeting-home-join {
+  text-decoration: none;
+}
+
+.fb-meeting--home a:focus-visible,
+.fb-meeting--home button:focus-visible,
+.fb-meeting--home input:focus-visible,
+.fb-meeting--home select:focus-visible {
+  outline: 2px solid #9dbcff;
+  outline-offset: 2px;
+}
+
+@media (max-width: 980px) {
+  .fb-meeting-home-main {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .fb-meeting-home-aside {
+    grid-column: 1;
+    grid-row: auto;
+  }
+}
