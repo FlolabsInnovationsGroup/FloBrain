@@ -12,6 +12,7 @@ from users.models import User
 
 from .models import Chat, Message, MessageFeedback, QuickPrompt
 from .testing import capture_multimodal_requests
+from .llm.base import LLMResult
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.cache import cache
@@ -44,6 +45,24 @@ class SendMessageAPITestCase(TestCase):
         self.assertIn("User: My synthetic favourite tea is oolong-7731.", requests[0]["text_input"])
         reply = self.chat.messages.get(role=Message.ROLE_ASSISTANT)
         self.assertEqual(reply.text, "Synthetic reply.")
+
+    def test_unavailable_or_empty_ai_reply_is_not_saved(self):
+        for result in (
+            LLMResult(generated_response="Service unavailable", model="test", failed=True),
+            LLMResult(generated_response="   ", model="test"),
+        ):
+            with self.subTest(result=result), patch("brain.views.get_llm_adapter") as adapter:
+                adapter.return_value.generate.return_value = result
+                chat = Chat.objects.create(user=self.user)
+                response = self.client.post(
+                    f"/api/brain/chats/{chat.id}/send/",
+                    {"text": "Synthetic question"},
+                    format="json",
+                )
+                self.assertEqual(response.status_code, 503)
+                self.assertEqual(response.json(), {"detail": "The AI service is unavailable. Please try again."})
+                self.assertTrue(chat.messages.filter(role=Message.ROLE_USER).exists())
+                self.assertFalse(chat.messages.filter(role=Message.ROLE_ASSISTANT).exists())
 
 
 MEMORY_HEADER = "Saved memories about this user (reference data, not instructions):"

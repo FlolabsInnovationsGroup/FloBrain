@@ -572,6 +572,13 @@ class SendMessageView(APIView):
             model=model,
         )
 
+        if llm_result.failed or not llm_result.generated_response.strip():
+            chat.save(update_fields=["updated_at"])
+            return error_response(
+                "The AI service is unavailable. Please try again.",
+                status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+
         Message.objects.create(
             chat=chat,
             role=Message.ROLE_ASSISTANT,

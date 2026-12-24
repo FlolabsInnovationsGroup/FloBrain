@@ -116,6 +116,7 @@ class MultimodalLLMAdapter:
             logger.error("MULTIMODAL_SERVICE_URL is not configured")
             return LLMResult(
                 generated_response="Error: multimodal service URL is not configured.",
+                failed=True,
                 model=model or "unknown",
                 file_type="text",
             )
@@ -148,6 +149,7 @@ class MultimodalLLMAdapter:
             logger.error("Refusing to send MULTIMODAL_API_KEY over plain HTTP to %s", url)
             return LLMResult(
                 generated_response="Error: the AI service connection is not secure.",
+                failed=True,
                 model=model or "unknown",
                 file_type="text",
             )
@@ -156,6 +158,7 @@ class MultimodalLLMAdapter:
             logger.error("Multimodal service HTTP %s at %s: %s", exc.code, url, body_text)
             return LLMResult(
                 generated_response=f"Error from multimodal service: HTTP {exc.code}",
+                failed=True,
                 model=model or "unknown",
                 file_type="text",
             )
@@ -163,13 +166,14 @@ class MultimodalLLMAdapter:
             logger.error("Multimodal service unreachable at %s: %s", url, getattr(exc, "reason", exc))
             return LLMResult(
                 generated_response="Error: multimodal AI service is unavailable.",
+                failed=True,
                 model=model or "unknown",
                 file_type="text",
             )
 
         return LLMResult(
-            generated_response=(data.get("result") or "").strip()
-                or "Error: empty response from multimodal service.",
+            generated_response=(data.get("result") or "").strip(),
+            failed=not (data.get("result") or "").strip(),
             model=data.get("model") or model or "unknown",
             file_type=data.get("file_type") or "text",
             total_tokens=int(data.get("total_tokens") or 0),
@@ -203,6 +207,7 @@ class MultimodalLLMAdapter:
             logger.error("No platform OpenAI credential configured for credentialed LLM path")
             return LLMResult(
                 generated_response="Error: AI provider not configured.",
+                failed=True,
                 model=model or "unknown",
                 file_type="text",
             )
@@ -212,6 +217,7 @@ class MultimodalLLMAdapter:
             logger.error("Platform credential %s has no active version", cred.id)
             return LLMResult(
                 generated_response="Error: AI provider credential is not active.",
+                failed=True,
                 model=model or "unknown",
                 file_type="text",
             )
@@ -235,6 +241,7 @@ class MultimodalLLMAdapter:
             logger.error("Token issue failed: %s", exc)
             return LLMResult(
                 generated_response="Error: AI provider not configured.",
+                failed=True,
                 model=resolved_model,
                 file_type="text",
             )
@@ -256,6 +263,7 @@ class MultimodalLLMAdapter:
             logger.error("Refusing to send a request token over plain HTTP to %s", url)
             return LLMResult(
                 generated_response="Error: the AI service connection is not secure.",
+                failed=True,
                 model=resolved_model,
                 file_type="text",
             )
@@ -264,6 +272,7 @@ class MultimodalLLMAdapter:
             logger.error("Credentialed multimodal HTTP %s at %s: %s", exc.code, url, body_text)
             return LLMResult(
                 generated_response=f"Error from AI provider: HTTP {exc.code}",
+                failed=True,
                 model=resolved_model,
                 file_type="text",
             )
@@ -271,13 +280,14 @@ class MultimodalLLMAdapter:
             logger.error("Credentialed multimodal unreachable at %s: %s", url, getattr(exc, "reason", exc))
             return LLMResult(
                 generated_response="Error: AI service is unavailable.",
+                failed=True,
                 model=resolved_model,
                 file_type="text",
             )
 
         return LLMResult(
-            generated_response=(data.get("result") or "").strip()
-                or "Error: empty response from AI service.",
+            generated_response=(data.get("result") or "").strip(),
+            failed=not (data.get("result") or "").strip(),
             model=data.get("model") or resolved_model,
             file_type=data.get("file_type") or "text",
             total_tokens=int(data.get("total_tokens") or 0) if data.get("total_tokens") is not None else 0,
