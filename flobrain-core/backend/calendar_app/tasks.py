@@ -1,3 +1,4 @@
+
 """Celery tasks for sending calendar event reminders."""
 
 import logging
@@ -8,6 +9,9 @@ from django.conf import settings
 from django.core.mail import send_mail
 from django.db import transaction
 from django.utils import timezone
+
+from notifications.services import notify
+from users.models import User
 
 from .models import CalendarEvent, CalendarReminderLog, MeetingAttendee
 from .recurrence import occurrences
@@ -43,7 +47,12 @@ def _reminder_recipients(event):
     return sorted(emails)
 
 
-def _send_event_reminder(event, occurrence_start, reminder_minutes, recipient):
+def _send_event_reminder(
+    event,
+    occurrence_start,
+    reminder_minutes,
+    recipient,
+):
     """Send a reminder once, protecting against overlapping task runs."""
 
     with transaction.atomic():
@@ -92,6 +101,34 @@ def _send_event_reminder(event, occurrence_start, reminder_minutes, recipient):
         )
 
         return True
+
+
+def _create_calendar_reminder_notification(event, recipient):
+    """Create a notification for a reminder recipient without breaking reminders."""
+    try:
+        reminder_user = User.objects.filter(
+            email__iexact=recipient
+        ).first()
+
+        if not reminder_user:
+            return
+
+        notify(
+            user=reminder_user,
+            type="calendar_reminder",
+            title="Calendar reminder",
+            message=f'Your event "{event.title}" is coming up.',
+            link=f"/calendar/events/{event.id}",
+        )
+
+    except Exception:
+        logger.exception(
+            "Could not create calendar reminder notification",
+            extra={
+                "event_id": event.id,
+                "recipient": recipient,
+            },
+        )
 
 
 @shared_task(ignore_result=True)
@@ -147,12 +184,19 @@ def send_calendar_reminders():
 
                     for recipient in recipients:
                         try:
-                            _send_event_reminder(
+                            sent = _send_event_reminder(
                                 event,
                                 occurrence_start,
                                 reminder_minutes,
                                 recipient,
                             )
+
+                            if sent:
+                                _create_calendar_reminder_notification(
+                                    event,
+                                    recipient,
+                                )
+
                         except Exception:
                             logger.exception(
                                 "Calendar reminder failed",
