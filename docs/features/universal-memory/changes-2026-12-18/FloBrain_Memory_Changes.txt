@@ -1,0 +1,488 @@
+
+
+===== PAGE 1 =====
+F L O B R A I N  M E M O R Y  ·  T H E  C H A N G E S  ·  1 8  D E C  2 0 2 6 1 / 14
+Memory: the changes
+Three major changes first. Then every other change, each with one line of description.
+MAJOR CHANGE 1
+Dynamic variables per query
+No fixed tokens or result counts. A memory
+orchestrator sets them for every question.
+T O D A Y 5 results · 800 tokens · 6,000 of history
+A F T E R set per question, up to the model's window
+MAJOR CHANGE 2
+Hybrid RAG with multi-query
+and AI rerank
+The question becomes several queries. Each is
+searched by meaning and by keywords. An AI
+reranker orders the results.
+T O D A Y one query · fixed 0.6 / 0.4 mix · top 5
+A F T E R several queries · merged by rank · AI-ranked
+MAJOR CHANGE 3
+Multi-index RAG with a
+router
+Four indexes in Postgres replace ChromaDB. A
+router picks which ones to search for each
+question.
+T O D A Y one ChromaDB folder on one machine
+A F T E R four indexes in Postgres, picked by a router
+38 other changes
+search, writing, reading, chat
+history, privacy, the team's plan
+pages 5 to 10
+OKF and RAG
+how they fit, and eight suggestions
+for the files
+pages 11 and 12
+6 + 6 order and decisions
+six steps of work, six decisions for
+you
+page 13
+52 on one checklist
+every change, one line each
+page 14
+R E M E M B E R Three major changes: dynamic limits, hybrid multi-query search, four indexes with a router.
+
+===== PAGE 2 =====
+F L O B R A I N  M E M O R Y  ·  T H E  C H A N G E S  ·  1 8  D E C  2 0 2 6 2 / 14
+1 · Dynamic variables per query MAJOR CHANGE
+No fixed tokens or result counts. A memory orchestrator sets them for every question.
+shortened TO D AY ' S  C O D E
+# flobrain/settings.py · lines 357 to 369
+MEMORY_RETRIEVAL_LIMIT      = "5"     # results per question
+MEMORY_MIN_RELEVANCE        = "0.2"   # relevance floor
+MEMORY_LEXICAL_CORPUS_LIMIT = "500"   # keywords: newest 500 only
+MEMORY_CONTEXT_TOKEN_BUDGET = "800"   # memory in the prompt
+CHAT_HISTORY_TOKEN_BUDGET   = "6000"  # chat history
+# memory/tier_2.py · lines 211 and 229
+n_results = limit * 3                 # candidates
+score = 0.6 * vector + 0.4 * lexical  # fixed weights
+# chat/tasks.py · line 85
+.order_by("-created_at", "-id")[:20]  # rooms: last 20 messages
+Easy questions carry extra text. Hard ones are cut short.
+Changing a number means changing the code.
+A F T E R :  T H E  O R C H E S T R ATO R  S E T S  E V E R Y  N U M B E R
+Question Memory orchestrator
+queries: 1 to 5
+indexes: which ones
+results: as needed
+history: as needed
+weights: per question
+Enough? If not, it rewrites the
+question and searches again.
+At most 3 rounds.
+Ceiling: the model's context window, minus room for the answer.
+The public website chat keeps a hard cap.
+S K E TC H
+def build_context(question, model):
+ceiling = model.context_window - ANSWER_ROOM
+for round in range(MAX_ROUNDS):           # 3
+plan = decide(question)   # queries, indexes, counts
+found = search(plan)
+if enough(question, found): return fit(found, ceiling)
+R E M E M B E R Every limit becomes a decision made per question. The only ceiling is the model's window.
+
+===== PAGE 3 =====
+F L O B R A I N  M E M O R Y  ·  T H E  C H A N G E S  ·  1 8  D E C  2 0 2 6 3 / 14
+2 · Hybrid RAG with multi-query and AI rerank MAJOR CHANGE
+The question becomes several queries. Each is searched by meaning and by keywords. An AI reranker orders the results.
+TO D AY :  O N E  Q U E R Y,  F I X E D  M I X
+Your message 1 query meaning + word overlap 0.6 / 0.4 mix top 5
+A F T E R :  S E V E R A L  Q U E R I E S ,  T W O  S E A R C H E S ,  O N E  A I - R A N K E D  L I S T
+Question AI rewrites it
+3 to 5 queries
+E A C H  Q U E R Y,  T W O  S E A R C H E S
+by meaning
+vectors
+by keywords
+ranked full-text
+Merge by rank
+one list from all queries
+AI reranker
+scores question + result
+Enough?
+no: search again
+Context
+with its sources
+G U A R D S at most 5 queries rerank only the top 40 cost and time measured
+S K E TC H
+queries = rewrite(question, n=4)   # multi-query
+lists = []
+for q in queries:
+lists.append(vector_search(q, k=40))
+lists.append(keyword_search(q, k=40))
+merged = rrf(lists)                # merge by rank
+top = rerank(question, merged[:40])   # AI reranker
+if not enough(question, top):
+# the orchestrator rewrites the question
+# and searches again, up to 3 rounds
+...
+Numbers are starting values, tuned on the question set.
+R E M E M B E R One question, several queries, two kinds of search, one AI-ranked list.
+
+===== PAGE 4 =====
+F L O B R A I N  M E M O R Y  ·  T H E  C H A N G E S  ·  1 8  D E C  2 0 2 6 4 / 14
+3 · Multi-index RAG with a router MAJOR CHANGE
+Four indexes in Postgres replace ChromaDB. A router picks which ones to search for each question.
+TO D AY :  T W O  S TO R E S
+Postgres · the text
+ChromaDB folder · the vectors
+one disk, one machine
+Can drift. A new machine starts empty.
+Memory only: no company knowledge.
+D E C I D E
+The memory team chose on 14 Dec to
+keep ChromaDB (their ADR-005). An
+older record says Qdrant. This change
+needs that decision reopened.
+Recommended: pgvector, inside the
+Postgres we already run.
+A F T E R :  O N E  D ATA B A S E ,  F O U R  I N D E X E S ,  O N E  R O U T E R
+Question Router
+which indexes?
+first step of the
+orchestrator
+P O S TG R E S  ·  p g ve c to r  +  f u l l - te x t
+Memories
+user · room · team · opt-in · data class
+OKF knowledge
+folder · type · tags · data class
+Chat history
+chat · date · summaries
+Documents
+file · owner · attachments
+Merge + AI rerank
+Context
+S K E TC H
+def route(question, chat):          # the router: which indexes to search
+picks = ["memories"]
+if about_company(question):  picks.append("knowledge")   # OKF files
+if refers_to_past(question): picks.append("history")
+if chat.attachments:         picks.append("documents")
+return picks                   # each index keeps its own filters
+R E M E M B E R One database, four indexes, one router. ChromaDB goes once the question set passes.
+
+===== PAGE 5 =====
+F L O B R A I N  M E M O R Y  ·  T H E  C H A N G E S  ·  1 8  D E C  2 0 2 6 5 / 14
+Search and storage
+Six changes that make search find the right thing.
+4 Keyword search over every memory
+Today keywords only see each user's newest 500 memories. A ranked
+full-text index covers all of them.
+5 Topics on memories
+A memory has a type but no subject. Add a category from a fixed
+list, and filter by it before ranking.
+6 Filter first, then search
+Narrow by user, room, team, opt-in and data class before any
+search runs.
+7 One question set
+30 to 50 real questions with known answers. Both stores must
+pass. Report recall and speed.
+8 A clean move off ChromaDB
+A Postgres image with pgvector, new columns, rewritten search,
+index and delete, one re-index. Remove Chroma only if results
+hold.
+9 Define hybrid in the team's plan
+Their plan names a hybrid mode but never defines it. Agree the
+ranking, the merge by rank, the threshold and the reranker.
+suggestion
+R E M E M B E R Nothing is removed until the question set shows the new search is at least as good.
+
+===== PAGE 6 =====
+F L O B R A I N  M E M O R Y  ·  T H E  C H A N G E S  ·  1 8  D E C  2 0 2 6 6 / 14
+Writing memories
+How things get into memory, and how they leave.
+10 Chat writes to memory
+Today chat adds nothing unless you press save. Capture from
+chats: opt-in, through extraction and your review. The team has
+it last, with no date.
+11 AI compression that keeps details
+Every original message stays. AI writes short memories linked to
+the originals, in the background. Search the short ones, open the
+original for detail.
+12 Images and old chats leave the database
+Messages and images are stored whole in the database. Move images
+and old chats to file storage.
+13 Buddies write by proposal
+A buddy proposes a memory with its evidence, and the user
+approves. The team's model fits. It needs a date.
+14 One memory, not two
+The team builds a new store beside the old one. Chat must read
+only the new one, old memories move once, and the old app
+retires.
+15 Delete means every copy
+Deleting removes the memory, its vectors, its summaries and its
+originals, in every layer.
+R E M E M B E R Nothing becomes a memory without its source and your review.
+
+===== PAGE 7 =====
+F L O B R A I N  M E M O R Y  ·  T H E  C H A N G E S  ·  1 8  D E C  2 0 2 6 7 / 14
+Reading memories
+Who reads memory, and through which door.
+16 One door out: the Context Gateway
+Every reader gets one package: the memories with their scores and
+evidence, what was left out and why, and a token estimate.
+17 Pin the gateway interface now
+Buddy teams build against it in January. The request names the
+buddy and the purpose. Expose it over HTTP: buddies are separate
+services.
+suggestion
+18 Rooms and the website use memory too
+Today only the main chat reads memory. The room bot becomes a
+second reader. The website chat searches company knowledge only,
+never personal memory.
+19 Answers show their sources
+Retrieval already returns the evidence. Show it under the answer
+in chat.
+20 Retrieval before imports
+Team order today: core, imports, then retrieval, about 12 Feb.
+Swap the last two and buddies get memory about 22 Jan.
+21 Fix the model service first
+Replies are cut at 256 tokens, and a failure returns the input as
+a success. Both break memory extraction.
+suggestion
+R E M E M B E R One gateway serves the main chat, the room bot and every buddy.
+
+===== PAGE 8 =====
+F L O B R A I N  M E M O R Y  ·  T H E  C H A N G E S  ·  1 8  D E C  2 0 2 6 8 / 14
+Chat history
+How much of the conversation goes to the model.
+22 Stop reloading the whole chat
+Every send reads all messages from the database, then keeps 6,000
+tokens. Load the newest first and stop at the ceiling.
+23 Recent, summarised, recalled
+Keep recent turns as they are, summarise older ones, and pull
+back old turns only when the question needs them.
+24 Search inside large attachments
+One big file can go far past the limit, because the newest
+message is always kept whole. Index it and send only the matching
+parts.
+25 Rooms get a real budget
+Group rooms send the last 20 messages with no token count. Use
+the same orchestrator as the main chat.
+26 Ceilings from the model and the plan
+The upper limit is the model's context window minus room for the
+answer, and the user's plan.
+27 The website chat keeps a hard cap
+No fixed limits inside FloBrain. The anonymous website chat keeps
+one, to cap cost.
+R E M E M B E R History follows the same rule as memory: decided per question, not fixed in code.
+
+===== PAGE 9 =====
+F L O B R A I N  M E M O R Y  ·  T H E  C H A N G E S  ·  1 8  D E C  2 0 2 6 9 / 14
+Privacy and access
+Which buddy may read which memory.
+28 A data class on every memory
+D0 public to D3 regulated. Each buddy has a ceiling, and the
+gateway returns nothing above it. The team's sensitivity flag
+stays, for handling.
+29 Off until you opt in, per buddy
+A buddy reads no memory until the user switches it on for that
+buddy.
+30 Signing in is not memory access
+One FloBrain sign-in for every buddy does not give a buddy access
+to memory.
+31 A partition per buddy
+Record which buddy proposed each memory, so they can be listed,
+exported or erased together.
+32 Team and room scope
+Team means the organization: the lead sees all, a member reads
+and proposes, an intern reads. Room scope is still missing.
+33 A sensitive-data check before imports
+Whole chat archives go to an external model behind one yes or no
+flag. Add a check for secrets and health terms, or a consent
+step.
+suggestion
+R E M E M B E R A buddy sees a memory only if the user opted in and the memory is at or below its ceiling.
+
+===== PAGE 10 =====
+F L O B R A I N  M E M O R Y  ·  T H E  C H A N G E S  ·  1 8  D E C  2 0 2 6 10 / 14
+Clean-up, tests and the team's plan
+Smaller items, and what is already right.
+34 Remove vectors on account deletion
+When the index arrives, deleting an account must also remove its
+vectors. The team's plan leaves that to a later stage.
+suggestion 35 Retire dead memory code
+Four unused modules and a wrong default owner sit in the old app.
+Fold the test code's two extra memory apps into the one service.
+36 Missing sources and sign-off
+The team's contracts rest on six files nobody has. Four decisions
+were made by the lead alone: get them confirmed.
+suggestion 37 Four tests to add
+Compression keeps needed detail. No buddy gets memory above its
+ceiling. Search cost is measured. CI runs on Postgres.
+38 Owners to name
+No owner yet for the orchestrator and router, company knowledge
+(OKF), the chat-history fixes and the model-service fixes.
+39 What memory needs from others
+A worker and Redis in production. Real errors and longer replies
+from the model service. A replacement for the chat model in use.
+suggestion
+40 Imports keep evidence, not archives
+Imported archives are deleted when the job ends; only the quoted
+evidence stays. Compression starts after the store move.
+good to go 41 Keep what is right
+Evidence on every memory, review before saving, 15 negative
+security tests. Their first stage can start as planned.
+good to go
+R E M E M B E R The team's first stage is good to go. The asks are about order, the store and the gateway.
+
+===== PAGE 11 =====
+F L O B R A I N  M E M O R Y  ·  T H E  C H A N G E S  ·  1 8  D E C  2 0 2 6 11 / 14
+OKF and RAG: two shelves, one search
+OKF files hold what the company wrote. Memory holds what you told FloBrain. One search covers both.
+42 Two shelves
+What you told FloBrain lives in Postgres. What the company wrote lives in OKF
+files: plain Markdown with labels on top.
+43 Index the OKF files
+Each heading becomes a chunk. Folder, type and tags become filters. Meaning and
+keywords are both indexed.
+44 One search over both
+The router picks the shelves, results merge by rank, the reranker orders them,
+and answers cite the file and heading.
+knowledge/hr/leave-policy.md E X A M P L E
+---
+type: policy
+title: Leave policy
+tags: [hr, leave]
+team: all
+owner: hr-lead           # suggestion
+data_class: D1           # suggestion
+review_by: 2027-06-30    # suggestion
+---
+# Leave policy
+## Who can take leave
+Each intern may take ...
+## How to ask
+Send the request to ...
+labels on top become filters · each ## heading is one chunk
+R E M E M B E R A knowledge file is a normal page with labels on top. The labels become filters.
+
+===== PAGE 12 =====
+F L O B R A I N  M E M O R Y  ·  T H E  C H A N G E S  ·  1 8  D E C  2 0 2 6 12 / 14
+OKF files: eight suggestions
+Small rules that make the files easy to search and safe to share.
+45 One topic per file
+Short files with one subject are found more reliably than long
+mixed ones.
+suggestion 46 Headings are chunk boundaries
+Write each section so it can be read on its own.
+suggestion
+47 Labels on top
+Type, title, tags and team. They become filters before any
+ranking.
+suggestion 48 An owner and a review date
+Stale files are flagged, not silently trusted.
+suggestion
+49 A data class on every file
+The same ceiling rule as memory decides which buddy may read it.
+suggestion 50 Folders mean areas
+hr, eng, sales: the folder is a filter too.
+suggestion
+51 The files are the truth
+The index is rebuilt from the files. Change a file and it is
+re-indexed. Delete it and its rows go.
+suggestion 52 Answers cite the file
+Every answer that uses knowledge shows the file and the heading.
+suggestion
+R E M E M B E R Good files make good search: one topic, clear headings, labels on top.
+
+===== PAGE 13 =====
+F L O B R A I N  M E M O R Y  ·  T H E  C H A N G E S  ·  1 8  D E C  2 0 2 6 13 / 14
+Order of work, and what you decide
+Six steps, in this order. Six decisions that unblock them.
+O R D E R  O F  W O R K
+1 Fix the model
+service
+errors as errors, no 256
+cap
+2 Collect the
+question set
+30 to 50 real questions
+3 Four indexes
+in Postgres
+pgvector replaces
+ChromaDB
+4 Hybrid, multi-
+query, rerank
+the new search
+5 Index the
+OKF files
+company knowledge
+6 Orchestrator
+and router
+dynamic variables per
+query
+The memory team's own order: core by 8 Jan, then retrieval and the gateway, then imports. Buddies get memory about 22 Jan instead of 12 Feb.
+Y O U  D E C I D E
+Replace ChromaDB with pgvector
+Reopen the team's decision of 14 Dec. An older record says Qdrant.
+One read path
+Chat reads only the new store. Set a date to retire the old app.
+Retrieval before imports
+Swap two stages of the team's plan.
+Chat capture, early
+Opt-in capture from chats right after the 8 Jan gate.
+Name the owners
+Orchestrator and router, OKF knowledge, chat-history fixes.
+Data-class ceilings
+Approve the rule for which buddy may read which memory.
+R E M E M B E R Search quality is proven on the question set before ChromaDB is removed.
+
+===== PAGE 14 =====
+F L O B R A I N  M E M O R Y  ·  T H E  C H A N G E S  ·  1 8  D E C  2 0 2 6 14 / 14
+Checklist: every memory change
+Red: major change. Blue dot: our suggestion. Green dot: already right. The rest are changes you asked for.
+1 Dynamic variables per query
+2 Hybrid RAG with multi-query and AI rerank
+3 Multi-index RAG with a router
+4 Keyword search over every memory
+5 Topics on memories
+6 Filter first, then search
+7 One question set
+8 A clean move off ChromaDB
+9 Define hybrid in the team's plan
+10 Chat writes to memory
+11 AI compression that keeps details
+12 Images and old chats leave the database
+13 Buddies write by proposal
+14 One memory, not two
+15 Delete means every copy
+16 One door out: the Context Gateway
+17 Pin the gateway interface now
+18 Rooms and the website use memory too
+19 Answers show their sources
+20 Retrieval before imports
+21 Fix the model service first
+22 Stop reloading the whole chat
+23 Recent, summarised, recalled
+24 Search inside large attachments
+25 Rooms get a real budget
+26 Ceilings from the model and the plan
+27 The website chat keeps a hard cap
+28 A data class on every memory
+29 Off until you opt in, per buddy
+30 Signing in is not memory access
+31 A partition per buddy
+32 Team and room scope
+33 A sensitive-data check before imports
+34 Remove vectors on account deletion
+35 Retire dead memory code
+36 Missing sources and sign-off
+37 Four tests to add
+38 Owners to name
+39 What memory needs from others
+40 Imports keep evidence, not archives
+41 Keep what is right
+42 Two shelves
+43 Index the OKF files
+44 One search over both
+45 One topic per file
+46 Headings are chunk boundaries
+47 Labels on top
+48 An owner and a review date
+49 A data class on every file
+50 Folders mean areas
+51 The files are the truth
+52 Answers cite the file
+R E M E M B E R 52 items: 3 major changes, 38 others, 11 for OKF.

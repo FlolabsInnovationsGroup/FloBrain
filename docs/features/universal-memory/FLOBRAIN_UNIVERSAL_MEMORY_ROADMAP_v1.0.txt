@@ -1,0 +1,2079 @@
+
+
+===== PAGE 1 =====
+FLOBRAIN UNIVERSAL MEMORY 
+Backend Implementation Roadmap and Task Breakdown 
+Document: Universal Memory – Backend Engineering Implementation Plan 
+Version: 1.0 
+Reference architecture: FloBrain Universal Memory PRD v1.2 
+Implementation environment: Existing FloBrain Django 5.2 / Django REST Framework 
+backend (subject to repository verification) 
+Primary team: Backend Engineering 
+Supporting teams: AI/ML, Security & Privacy, DevOps/Infrastructure, Frontend, QA 
+Implementation approach: Incremental development, contract-first implementation, short 
+build–test–evaluate–fix cycles. 
+ 
+1. Purpose and Scope 
+This document converts the FloBrain Universal Memory architecture into smaller, assignable 
+backend engineering tasks. 
+The objective is to give the backend team a concrete implementation plan that explains: 
+● What functionality must be developed. 
+● Which backend components need to be created or extended. 
+● What each assigned developer is responsible for. 
+● How components should communicate. 
+● Which tasks depend on other tasks. 
+● What should be delivered before moving to the next stage. 
+● How to verify that the implementation works correctly. 
+The Universal Memory system is intended to provide FloBrain with a persistent, user-controlled 
+memory layer that can collect, organize, store, retrieve, and exchange information across 
+different AI models and authorized applications. 
+The backend must remain the authoritative source of memory. External AI providers should not 
+become the owners of FloBrain's memory records. 
+ 
+1.1 What the backend team owns 
+The backend team is responsible for: 
+
+===== PAGE 2 =====
+1. Memory data models and database persistence. 
+2. Memory ingestion and import orchestration. 
+3. File validation and archive processing. 
+4. Provider-specific import adapters. 
+5. AI extraction pipeline integration. 
+6. Candidate memory management and approval workflows. 
+7. Canonical memory storage and versioning. 
+8. Deduplication and conflict reconciliation. 
+9. Memory retrieval and context assembly. 
+10. Personal and organizational authorization. 
+11. Memory export and external API access. 
+12. MCP integration. 
+13. Retention, deletion, and privacy enforcement. 
+14. Background processing, monitoring, and reliability. 
+The backend team does not own the frontend screens, browser extension interface, or AI model 
+training. However, it must expose the APIs, contracts, and processing capabilities those 
+components require. 
+1.2 Architectural principles 
+The implementation must follow these principles: 
+A. Existing infrastructure first 
+Use the existing FloBrain Django application, authentication system, database, permissions, 
+model orchestration, background processing, and observability infrastructure wherever 
+appropriate. 
+Do not introduce a separate application, database, queue, or authentication system without an 
+approved architecture decision. 
+B. One shared memory domain 
+Personal and organizational memory must use the same underlying memory domain services 
+but have separate authorization boundaries. 
+● Personal API: /api/v2/me/memory/ 
+● Organization API: /api/v2/orgs/{org_id}/memory/ 
+Organization access must verify current membership and applicable object-level grants. 
+C. Evidence-based memory 
+Every extracted memory must be traceable to its source. The system must distinguish explicit 
+user statements, inferred information, assistant-generated suggestions, and unverified imported 
+summaries. 
+
+===== PAGE 3 =====
+D. Human-controlled persistence 
+Extracted candidates must not automatically become trusted canonical memories where user 
+review or policy approval is required. 
+E. Privacy before model processing 
+Sensitive information must be classified before it is sent to an external extraction provider. 
+Private-only data must not silently leave its authorized processing environment. 
+F. Reversible implementation 
+Use additive migrations, feature flags, versioned APIs, and backward-compatible changes 
+wherever possible. 
+G. Real verification 
+A task is not complete because its endpoint returns HTTP 200 or its model has been created. It 
+must pass the relevant integration, authorization, security, and end-to-end tests. 
+ 
+2. Overall Implementation Sequence 
+The implementation is divided into nine stages. 
+Stag
+e Name Main outcome 
+S0 Repository assessment and architecture preparation Verified existing system and approved contracts 
+S1 Core memory foundation Working paste-to-memory vertical slice 
+S2 ChatGPT archive ingestion Validated ChatGPT conversation import 
+S3 Claude and Gemini ingestion Additional provider adapters 
+S4 Memory retrieval and FloBrain integration Authorized retrieval through Flo Router and Buddies 
+S5 Memory intelligence and reconciliation Deduplication, conflicts, provenance and versioning 
+S6 Memory exchange APIs and MCP Authorized external memory access 
+S7 Storage, privacy and enterprise boundaries Hosting flexibility and stronger data controls 
+S8 Browser capture and scheduled ingestion Opt-in future conversation ingestion 
+The stages are not nine independent projects. Later stages build on the contracts, data 
+structures, and services implemented earlier. 
+
+===== PAGE 4 =====
+Recommended delivery strategy: Complete one functional vertical slice in S1 before building 
+multiple provider adapters or integrating every external consumer. 
+A working initial memory system is more valuable than several import interfaces that do not yet 
+persist, retrieve, or protect memory correctly. 
+ 
+3. S0 — Repository Assessment and 
+Architecture Preparation 
+Objective 
+Before writing the memory implementation, the backend team must establish exactly what 
+already exists in FloBrain. 
+This stage prevents developers from creating duplicate authentication, memory, storage, or 
+orchestration components. 
+It also establishes the technical contracts that every later task must follow. 
+Task S0.1 — Inspect the Existing Django Backend 
+Responsible: Backend Developer 1 / Backend Technical Lead 
+Objective: Identify the existing backend components that the Universal Memory system can 
+reuse. 
+Detailed work 
+1. Inspect the current FloBrain backend repository and identify: 
+○ Django project configuration. 
+○ Installed Django applications. 
+○ Existing REST Framework configuration. 
+○ Authentication and JWT implementation. 
+○ User and organization models. 
+○ Organization membership and role management. 
+○ Existing permission classes. 
+○ Database configuration. 
+○ Existing memory-related models and services. 
+○ Existing AI orchestration and model-provider integrations. 
+○ Background job infrastructure. 
+○ Logging and monitoring implementation. 
+
+===== PAGE 5 =====
+2. Search for existing functionality that overlaps with Universal Memory. 
+For example: 
+○ Conversation persistence. 
+○ User context storage. 
+○ Agent memory. 
+○ Vector search. 
+○ Embedding generation. 
+○ Knowledge-base or document ingestion. 
+○ File upload handling. 
+○ Organization-level storage. 
+3. Trace an existing request from the API endpoint to the database and back. 
+4. Identify whether the backend already has reusable services for: 
+○ File uploads. 
+○ Asynchronous tasks. 
+○ Model calls. 
+○ Event logging. 
+○ Search. 
+○ Data export. 
+5. Compare the existing implementation with the Universal Memory PRD v1.2. 
+6. Classify every relevant component as: 
+○ Implemented. 
+○ Partially implemented. 
+○ Missing. 
+○ Needs modification. 
+○ Requires an architecture decision. 
+Deliverables 
+● Backend repository inventory. 
+● Existing architecture diagram. 
+● List of reusable components. 
+● Gap analysis between the existing backend and the memory architecture. 
+● List of files and modules likely to require modification. 
+Acceptance criteria 
+● The team can identify where the memory functionality should live in the existing 
+backend. 
+● Existing authentication and organization permissions are documented. 
+● No duplicate service is proposed without justification. 
+● All architectural assumptions are supported by repository evidence. 
+Task S0.2 — Review and Pin Memory Contracts 
+Responsible: Backend Technical Lead + API Developer 
+Objective: Establish the official contracts that developers must implement. 
+
+===== PAGE 6 =====
+Detailed work 
+Review the existing Universal Memory engineering package: 
+1. FloBrain_Universal_Memory_PRD_v1.2 
+2. FloBrain_Memory_OpenAPI.yaml 
+3. FloBrain_Memory_Reference_Schema.sql 
+4. Provider_Capability_Registry.json 
+5. FloBrain_Memory_Backlog.json 
+6. FloBrain_Memory_Test_Catalog.json 
+The team must inspect the actual files rather than assume that the reference schema matches 
+the current database. 
+For the OpenAPI specification: 
+● Identify every endpoint. 
+● Identify request and response structures. 
+● Identify required authentication. 
+● Identify personal and organizational route differences. 
+● Identify required permission scopes. 
+● Identify pagination and filtering behavior. 
+● Identify expected error responses. 
+● Identify idempotency and optimistic concurrency requirements. 
+For the SQL reference schema: 
+● Compare each proposed table with existing Django models. 
+● Identify foreign-key relationships. 
+● Identify indexes and uniqueness requirements. 
+● Identify event and version history structures. 
+● Identify deletion and retention requirements. 
+● Identify potential migration conflicts. 
+For the provider registry: 
+● Identify the currently documented import methods. 
+● Record supported file formats. 
+● Record provider-specific limitations. 
+● Separate verified capabilities from experimental capabilities. 
+For the test catalog: 
+● Map every requirement to its corresponding test. 
+● Identify tests that are already implemented. 
+● Identify tests marked as planned or missing. 
+● Establish which tests must block merging. 
+
+===== PAGE 7 =====
+None 
+Deliverables 
+● Contract compatibility report. 
+● Approved API contract version. 
+● Database schema mapping. 
+● Updated implementation dependency map. 
+● Architecture Decision Records (ADRs) for unresolved design questions. 
+Acceptance criteria 
+● Backend developers use one agreed API contract. 
+● The database design has been compared with the actual existing database. 
+● Conflicting requirements have documented decisions. 
+● No developer independently changes shared authentication or canonical schema 
+contracts. 
+Task S0.3 — Establish the Backend Module Boundaries 
+Responsible: Backend Technical Lead + Backend Developers 
+Objective: Define where the memory functionality will be implemented inside the existing 
+backend. 
+Detailed work 
+Propose module boundaries based on the existing Django project structure. 
+The following is a logical separation, not a requirement to create exactly these Django 
+applications: 
+flobrain/ 
+│ 
+├── memory/ 
+│   ├── models/ 
+│   │   ├── memory.py 
+│   │   ├── memory_space.py 
+│   │   ├── evidence.py 
+│   │   ├── candidate.py 
+│   │   ├── import_job.py 
+│   │   └── memory_event.py 
+│   │ 
+│   ├── api/ 
+│   │   ├── personal/ 
+
+===== PAGE 8 =====
+│   │   ├── organizations/ 
+│   │   └── serializers/ 
+│   │ 
+│   ├── services/ 
+│   │   ├── ingestion.py 
+│   │   ├── extraction.py 
+│   │   ├── review.py 
+│   │   ├── storage.py 
+│   │   ├── retrieval.py 
+│   │   ├── reconciliation.py 
+│   │   └── export.py 
+│   │ 
+│   ├── adapters/ 
+│   │   ├── base.py 
+│   │   ├── generic.py 
+│   │   ├── chatgpt.py 
+│   │   ├── claude.py 
+│   │   └── gemini.py 
+│   │ 
+│   ├── policies/ 
+│   ├── tasks/ 
+│   ├── events/ 
+│   └── tests/ 
+Developers must adapt this structure to existing FloBrain conventions. 
+Define which module owns: 
+● Database writes. 
+● Authorization decisions. 
+● Provider parsing. 
+● Extraction requests. 
+● Candidate approval. 
+● Canonical memory updates. 
+● Retrieval filtering. 
+● Audit events. 
+Avoid having multiple modules independently write to canonical memory records. 
+Deliverables 
+● Approved module structure. 
+
+===== PAGE 9 =====
+● Service responsibility document. 
+● Import dependency rules. 
+● Initial development tickets. 
+Acceptance criteria 
+Every memory operation has a clear owning service, and developers can implement separate 
+tasks without creating competing sources of truth. 
+ 
+4. S1 — Core Memory Foundation 
+Objective 
+Build the first complete working memory implementation. 
+This is the most important stage because every later stage depends on it. 
+The first version should allow a user to submit a memory summary or selected text, process it, 
+generate structured memory candidates, review them, save approved memories, retrieve them, 
+and export them. 
+Do not begin with complete archive imports. First prove that the core memory lifecycle works. 
+Task S1.1 — Implement Memory Database Models 
+Responsible: Backend Developer 1 
+Dependencies: S0.1, S0.2 and S0.3. 
+Detailed work 
+Implement the database structures required for the initial memory lifecycle. 
+The implementation should cover the following logical entities: 
+1. Memory Space 
+Represents the authorization boundary in which memory records exist. 
+Examples: 
+● A private user memory space. 
+● An organization memory space. 
+● A project-specific memory space where supported by the approved contract. 
+
+===== PAGE 10 =====
+Each space must have an identifiable owner and an associated access policy. 
+2. Canonical Memory 
+Represents a durable structured piece of information. 
+The model must support the approved logical memory contract, including: 
+● UUID. 
+● Owner and memory-space relationship. 
+● Kind. 
+● Subject. 
+● Predicate. 
+● Value. 
+● Language. 
+● Status. 
+● Sensitivity. 
+● Verification status. 
+● Confidence. 
+● Validity dates. 
+● Observation timestamp. 
+● Creation and update timestamps. 
+● Version. 
+● Evidence references. 
+● Tags. 
+● Retention or expiry information. 
+● Policy reference. 
+The backend must assign ownership, sensitivity, and permissions. These must not be trusted 
+from client-submitted fields. 
+3. Source Evidence 
+Stores references to the original material supporting a memory. 
+It should preserve: 
+● Source provider. 
+● Source record identifier. 
+● Source conversation or message identifier. 
+● Relevant text offsets or evidence spans. 
+● Source timestamp, when available. 
+● Evidence retention state. 
+4. Memory Candidate 
+Stores extracted information that has not yet been committed to canonical memory. 
+It should include: 
+
+===== PAGE 11 =====
+● Candidate identifier. 
+● Associated import job. 
+● Extracted claim. 
+● Claim status. 
+● Confidence. 
+● Evidence references. 
+● Recommended action. 
+● Review requirement. 
+● Potential conflicts. 
+5. Import Job 
+Tracks the processing lifecycle of submitted material. 
+It should contain: 
+● Job identifier. 
+● Owner. 
+● Destination memory space. 
+● Source provider. 
+● Processing policy. 
+● Current state. 
+● Progress information. 
+● Error information. 
+● Processing timestamps. 
+● Retry information. 
+6. Memory Event 
+Records significant changes to memory. 
+Examples: 
+● Memory created. 
+● Memory approved. 
+● Memory edited. 
+● Memory superseded. 
+● Memory revoked. 
+● Memory deleted. 
+● Access permission changed. 
+Important implementation requirements 
+● Use UUID identifiers where specified by the contract. 
+● Use UTC timestamps. 
+● Add appropriate database indexes. 
+● Add uniqueness constraints where the contract requires them. 
+● Use foreign keys with deliberate deletion behavior. 
+● Preserve version history. 
+
+===== PAGE 12 =====
+● Ensure all queries are scoped to authorized memory spaces. 
+The SQL reference is a design input, not permission to execute its schema directly against 
+production. 
+Deliverables 
+● Django models. 
+● Additive database migrations. 
+● Model validation. 
+● Database indexes and constraints. 
+● Model-level tests. 
+● Migration verification report. 
+Acceptance criteria 
+● The models can represent the approved canonical memory structure. 
+● Personal and organization records remain separated. 
+● Invalid ownership relationships cannot be created through normal application writes. 
+● Existing application migrations continue to work. 
+● Tests verify creation, updates, relationships, constraints, and deletion behavior. 
+Task S1.2 — Implement Personal and Organization 
+Memory Authorization 
+Responsible: Backend Developer 2 + Backend Technical Lead 
+Dependencies: S1.1 and the approved S0 authorization decisions. 
+Detailed work 
+Implement authorization around the two memory scopes. 
+Personal memory 
+Implement the /api/v2/me/memory/ route family. 
+The backend must: 
+1. Obtain the authenticated user from the existing authentication context. 
+2. Resolve the user's personal memory space. 
+3. Restrict all list, retrieve, update, and delete operations to that space. 
+4. Prevent clients from supplying a different owner identifier. 
+5. Reject access to another user's memory even if its UUID is known. 
+Organization memory 
+
+===== PAGE 13 =====
+None 
+Implement the /api/v2/orgs/{org_id}/memory/ route family. 
+The backend must: 
+1. Resolve the organization. 
+2. Verify that the authenticated user is currently a member. 
+3. Check the user's role and applicable object-level grants. 
+4. Enforce permissions for reading, proposing, approving, editing, and deleting memories. 
+5. Re-check permissions on sensitive operations rather than relying on permissions cached 
+when a job was created. 
+Shared service design 
+Both route families should call the same memory domain services. 
+For example: 
+Personal API ─────┐ 
+                  ├── Memory Domain Service 
+Organization API ─┘ 
+The API layer determines the authorization context. The shared service performs the requested 
+operation within that context. 
+Do not duplicate the memory creation and retrieval logic between personal and organization 
+APIs. 
+Deliverables 
+● Personal and organization permission services. 
+● DRF permission classes or existing equivalent. 
+● Scope-aware querysets. 
+● Authorization tests. 
+Acceptance criteria 
+● Personal users cannot read organization memory without authorization. 
+● Organization members cannot access unrelated organizations. 
+● Users cannot change ownership by modifying request bodies. 
+● Background jobs cannot bypass the original scope. 
+● Access revocation takes effect on subsequent operations. 
+Task S1.3 — Implement the Memory Import API and Job 
+Lifecycle 
+
+===== PAGE 14 =====
+None 
+Responsible: Backend Developer 3 
+Dependencies: S1.1 and S1.2. 
+Detailed work 
+Create the initial API endpoints for submitting memory material. 
+Support the first import methods: 
+● Quick memory-summary paste. 
+● Selected text or Markdown. 
+● Manual memory creation. 
+The API must: 
+1. Authenticate the user. 
+2. Resolve the destination memory space. 
+3. Validate the submitted content. 
+4. Record the source and import method. 
+5. Record the selected processing policy. 
+6. Create an import job. 
+7. Return a stable job identifier. 
+8. Dispatch processing through the existing background-task infrastructure. 
+Implement the job lifecycle using the PRD states: 
+created 
+   ↓ 
+validating 
+   ↓ 
+parsing 
+   ↓ 
+extracting 
+   ↓ 
+reconciling 
+   ↓ 
+review_required 
+   ↓ 
+committing 
+   ↓ 
+completed 
+Also support: 
+
+===== PAGE 15 =====
+● partially_completed 
+● failed 
+● cancelled 
+The exact allowed transitions must be defined and validated server-side. 
+Every transition should be: 
+● Ownership-checked. 
+● Idempotent. 
+● Auditable. 
+● Safe to retry. 
+● Associated with a timestamp. 
+A job must not be marked completed simply because extraction finished. Candidate approval 
+and canonical commit counts must be reported separately. 
+Deliverables 
+● Import API endpoints. 
+● Import job model integration. 
+● Background task dispatch. 
+● State-transition service. 
+● Job status API. 
+● Retry and cancellation handling. 
+Acceptance criteria 
+● A user can submit material and receive a job ID. 
+● A user cannot inspect another user's job. 
+● Duplicate requests with the same idempotency key do not create duplicate jobs. 
+● Invalid state transitions are rejected. 
+● Failed jobs can be retried safely where permitted. 
+Task S1.4 — Implement the Extraction Service 
+Responsible: Backend Developer 4 + AI/ML Engineer 
+Dependencies: S1.3 and approved extraction contracts. 
+Detailed work 
+Develop the backend service that converts submitted text into structured memory candidates. 
+The backend developer owns: 
+● Extraction service integration. 
+● Input and output validation. 
+
+===== PAGE 16 =====
+● Provider/model routing through approved infrastructure. 
+● Timeout and retry handling. 
+● Evidence validation. 
+● Candidate persistence. 
+The AI/ML collaborator owns or supports: 
+● Extraction prompts. 
+● Extraction schema quality. 
+● Model selection and evaluation. 
+● False-positive analysis. 
+● Golden evaluation datasets. 
+The extraction pipeline should: 
+1. Receive normalized source material. 
+2. Divide large inputs into manageable chunks. 
+3. Preserve source identifiers and message boundaries. 
+4. Submit eligible chunks to an approved extraction model. 
+5. Request structured output matching the candidate schema. 
+6. Validate the returned JSON against the agreed schema. 
+7. Reject malformed or incomplete responses. 
+8. Verify that evidence references point to actual source content. 
+9. Store extracted candidates. 
+10. Associate every candidate with its import job. 
+The extraction logic should identify different kinds of information, such as: 
+● User preferences. 
+● Decisions. 
+● Goals. 
+● Projects. 
+● Facts. 
+● Relationships. 
+● Constraints. 
+● Skills and expertise. 
+● Relevant ongoing activities. 
+The system must distinguish explicit claims from inferred claims. 
+For example, if an imported conversation contains an AI assistant suggesting a particular 
+technology, that suggestion must not automatically become a user decision. 
+Deliverables 
+● Extraction service. 
+● Chunking and normalization logic. 
+● Structured extraction schema validation. 
+● Candidate persistence. 
+
+===== PAGE 17 =====
+● Model error handling. 
+● Extraction evaluation tests. 
+Acceptance criteria 
+● Extraction produces valid structured candidates. 
+● Every candidate has traceable evidence. 
+● Assistant-generated suggestions are not automatically treated as explicit user facts. 
+● Invalid model output cannot be committed. 
+● Extraction failures do not corrupt the import job. 
+● The team measures false-memory promotion, not just extraction volume. 
+Task S1.5 — Implement Candidate Review and Approval 
+Services 
+Responsible: Backend Developer 3 
+Dependencies: S1.1, S1.3 and S1.4. 
+Detailed work 
+Implement the backend operations that allow extracted candidates to be reviewed before 
+becoming canonical memories. 
+The backend should expose operations for: 
+● Listing candidates. 
+● Viewing candidate details. 
+● Approving candidates. 
+● Editing candidate values. 
+● Rejecting candidates. 
+● Skipping candidates. 
+● Deferring review. 
+For every approval request: 
+1. Verify that the candidate belongs to the authenticated user's authorized import job. 
+2. Verify that the job is in a reviewable state. 
+3. Validate the candidate. 
+4. Re-check sensitive-data policy. 
+5. Verify evidence references. 
+6. Apply any required conflict checks. 
+7. Commit the approved memory transactionally. 
+8. Record the resulting canonical memory identifier. 
+9. Record an audit event. 
+Support batch approvals, but process them with explicit per-candidate outcomes. 
+
+===== PAGE 18 =====
+The backend must return separate counts for: 
+● Approved. 
+● Applied. 
+● Skipped. 
+● Rejected. 
+● Conflicted. 
+● Failed. 
+Deliverables 
+● Candidate review API. 
+● Approval and rejection services. 
+● Transactional commit implementation. 
+● Audit events. 
+● Batch-operation support. 
+Acceptance criteria 
+● Unapproved candidates do not become active canonical memories. 
+● Unauthorized users cannot approve candidates. 
+● Approval is idempotent. 
+● Concurrent approvals do not create duplicate canonical records. 
+● Partial batch failures are reported accurately. 
+Task S1.6 — Implement Basic Memory Retrieval and 
+Export 
+Responsible: Backend Developer 2 + Backend Developer 3 
+Dependencies: S1.1, S1.2 and S1.5. 
+Detailed work 
+Implement basic memory listing, detail retrieval, and export. 
+For initial retrieval, support: 
+● Listing memories in an authorized space. 
+● Filtering by kind. 
+● Filtering by status. 
+● Filtering by tags. 
+● Searching relevant text fields. 
+● Pagination. 
+● Retrieving evidence and provenance where authorized. 
+For export, support a portable format based on the approved contract. 
+
+===== PAGE 19 =====
+None 
+At minimum, the export should preserve: 
+● Memory identifiers. 
+● Memory contents. 
+● Memory type. 
+● Status. 
+● Timestamps. 
+● Version information. 
+● Evidence references or manifest entries. 
+● Source attribution. 
+● Export scope. 
+The export operation must respect authorization and retention policies. 
+Deliverables 
+● Memory list API. 
+● Memory detail API. 
+● Basic filtering and search. 
+● JSON export service. 
+● Export tests. 
+Acceptance criteria 
+A user can create, approve, retrieve, and export a memory without requiring a provider-specific 
+archive import. 
+S1 exit gate: A real end-to-end test must demonstrate: 
+Submit text 
+   ↓ 
+Create import job 
+   ↓ 
+Extract candidates 
+   ↓ 
+Review candidates 
+   ↓ 
+Approve memory 
+   ↓ 
+Store canonical record 
+   ↓ 
+Retrieve memory 
+   ↓ 
+
+===== PAGE 20 =====
+Export memory 
+This complete flow must work against the real backend and database. 
+ 
+5. S2 — ChatGPT Archive Ingestion 
+Objective 
+Enable users to import their ChatGPT conversation archives into FloBrain. 
+The backend must process the official user-provided export format without assuming that 
+ChatGPT provides a supported native memory-write API. 
+Task S2.1 — Implement Secure Archive Upload and 
+Quarantine 
+Responsible: Backend Developer 1 
+Dependencies: S1 import-job infrastructure. 
+Detailed work 
+Extend the import API to accept official archive uploads. 
+Implement: 
+1. Upload size limits. 
+2. Allowed file type validation. 
+3. File signature validation. 
+4. Secure temporary storage. 
+5. Archive integrity checks. 
+6. Malware scanning where supported by existing infrastructure. 
+7. Archive entry-count limits. 
+8. Decompressed-size limits. 
+9. Maximum nesting and compression-ratio limits. 
+10. Path traversal protection. 
+11. Processing time limits. 
+Archives must be unpacked in an isolated processing environment. 
+Do not extract arbitrary archive paths directly into the application filesystem. 
+
+===== PAGE 21 =====
+Raw archives should remain in quarantine until validation succeeds. 
+The backend must also record whether raw archive retention is enabled or disabled according 
+to the user's processing policy. 
+Deliverables 
+● Secure archive upload service. 
+● Quarantine handling. 
+● Archive validation. 
+● Upload failure reporting. 
+● Security tests. 
+Acceptance criteria 
+● Invalid and suspicious archives fail safely. 
+● Archive bombs and path traversal attempts are rejected. 
+● Untrusted archive content cannot execute application code. 
+● Uploads are associated with the correct user and memory space. 
+Task S2.2 — Develop the ChatGPT Import Adapter 
+Responsible: Backend Developer 2 / Adapter Engineer 
+Dependencies: S2.1 and normalized source-record contract. 
+Detailed work 
+Implement a versioned ChatGPT adapter. 
+The adapter must: 
+1. Detect supported archive signatures. 
+2. Locate expected conversation export files. 
+3. Parse conversations.json and supported numbered variants based on validated 
+fixtures. 
+4. Extract conversation identifiers. 
+5. Extract message identifiers. 
+6. Preserve timestamps. 
+7. Preserve message roles. 
+8. Preserve message ordering. 
+9. Preserve conversation titles and metadata where available. 
+10. Handle nested or branching conversation structures. 
+11. Handle missing optional fields. 
+12. Produce normalized source records. 
+The adapter must not assume every export has the same schema. 
+
+===== PAGE 22 =====
+Unsupported or malformed archive structures should produce a clear diagnostic instead of 
+silently dropping data. 
+Deliverables 
+● ChatGPT adapter. 
+● Versioned parser. 
+● Normalized conversation output. 
+● Parser diagnostics. 
+● Realistic fixture dataset. 
+Acceptance criteria 
+● Supported archive fixtures parse correctly. 
+● Conversation ordering is preserved. 
+● User and assistant messages remain distinguishable. 
+● Unsupported formats fail clearly. 
+● Parser tests cover malformed and incomplete archives. 
+Task S2.3 — Implement Resumable Batch Processing 
+Responsible: Backend Developer 3 
+Dependencies: S2.2 and existing background-task infrastructure. 
+Detailed work 
+Large archives may contain thousands of conversations. Processing everything in one 
+synchronous API request is unacceptable. 
+Implement checkpointed processing. 
+The backend should: 
+1. Enumerate conversations from the validated archive. 
+2. Divide processing into batches. 
+3. Track the last successfully processed record. 
+4. Save processing checkpoints. 
+5. Resume from the last valid checkpoint after worker failure. 
+6. Prevent duplicate conversation processing. 
+7. Track successful, skipped, and failed records. 
+8. Expose job progress through the existing streaming or polling mechanism. 
+Each processing operation must be idempotent. 
+Deliverables 
+● Batch processing service. 
+
+===== PAGE 23 =====
+● Checkpoint storage. 
+● Retry mechanism. 
+● Progress reporting. 
+● Partial-failure handling. 
+Acceptance criteria 
+● A failed batch does not require restarting the entire archive. 
+● Successfully processed records are not duplicated on retry. 
+● Job progress is accurate. 
+● Partial imports are reported explicitly. 
+Task S2.4 — Connect ChatGPT Imports to the Extraction 
+Pipeline 
+Responsible: Backend Developer 4 + AI/ML Engineer 
+Dependencies: S2.2, S2.3 and S1.4. 
+Detailed work 
+Connect normalized ChatGPT conversations to the existing extraction service. 
+The pipeline should: 
+1. Receive normalized conversations. 
+2. Apply source-level and message-level filtering. 
+3. Exclude irrelevant or user-selected conversations. 
+4. Apply sensitive-data classification. 
+5. Chunk large conversations. 
+6. Extract candidate memories. 
+7. Preserve message-level evidence. 
+8. Group candidates by import job. 
+9. Send candidates into the review workflow. 
+The extraction system must not treat all conversation content as facts about the user. 
+For example: 
+● User statement: possible explicit memory. 
+● Assistant recommendation: not a confirmed user decision. 
+● Quoted third-party statement: attributed to the original speaker. 
+● Hypothetical scenario: not a real-world user fact. 
+Deliverables 
+● ChatGPT-to-extraction pipeline. 
+
+===== PAGE 24 =====
+● Message-level provenance. 
+● Filtering logic. 
+● Extraction regression tests. 
+Acceptance criteria 
+A ChatGPT archive can be imported, processed, reviewed, and committed without losing source 
+attribution or mixing assistant-generated suggestions with confirmed user information. 
+ 
+6. S3 — Claude and Gemini Ingestion 
+Objective 
+Expand the import system to support additional AI providers without duplicating the entire 
+ingestion pipeline. 
+Task S3.1 — Establish a Reusable Provider Adapter 
+Interface 
+Responsible: Backend Technical Lead + Adapter Engineer 
+Dependencies: S2 adapter implementation. 
+Detailed work 
+Define a common interface that every provider adapter must implement. 
+The logical adapter contract should support: 
+● Provider identification. 
+● Adapter version. 
+● Supported file formats. 
+● Format detection. 
+● Archive validation. 
+● Source-record enumeration. 
+● Normalized record generation. 
+● Processing checkpoints. 
+● Capability reporting. 
+For example: 
+
+===== PAGE 25 =====
+None 
+class BaseMemoryAdapter: 
+ 
+    def detect(self, archive): 
+        pass 
+ 
+    def validate(self, manifest): 
+        pass 
+ 
+    def enumerate_records(self, manifest, checkpoint=None): 
+        pass 
+ 
+    def capabilities(self): 
+        pass 
+The example illustrates the responsibilities; the actual method signatures must follow the agreed 
+backend implementation. 
+Provider-specific parsing must remain isolated from extraction and canonical storage. 
+Deliverables 
+● Base adapter interface. 
+● Adapter registration mechanism. 
+● Adapter version management. 
+● Adapter contract tests. 
+Acceptance criteria 
+A new provider can be integrated without modifying the canonical memory models or rewriting 
+the extraction pipeline. 
+Task S3.2 — Implement the Claude Adapter 
+Responsible: Backend Developer 2 / Adapter Engineer 
+Detailed work 
+Implement parsing for validated Claude export formats. 
+The adapter must: 
+1. Support documented manual memory-summary input. 
+2. Support conversation export formats confirmed by real fixtures. 
+
+===== PAGE 26 =====
+3. Detect supported export structures. 
+4. Preserve message roles and timestamps. 
+5. Normalize conversations. 
+6. Handle missing metadata. 
+7. Report unsupported formats. 
+8. Preserve source attribution. 
+Do not assume that every Claude plan or export version has identical functionality. 
+Deliverables 
+● Claude adapter. 
+● Validated archive fixtures. 
+● Parser tests. 
+● Capability registry entry. 
+Acceptance criteria 
+Validated Claude fixtures produce the expected normalized records and unsupported formats 
+fail without corrupting import jobs. 
+Task S3.3 — Implement the Gemini Adapter 
+Responsible: Backend Developer 3 / Adapter Engineer 
+Detailed work 
+Implement support for validated Gemini-related Google Takeout exports. 
+The adapter must: 
+1. Detect supported Takeout structures. 
+2. Identify relevant Gemini Apps activity records. 
+3. Parse supported conversation data. 
+4. Preserve available timestamps and message roles. 
+5. Handle unrelated Takeout files without treating them as memory. 
+6. Normalize the relevant content. 
+7. Produce clear diagnostics for unsupported data. 
+Gemini memory, Gems, and activity exports must not be assumed to be interchangeable. 
+Deliverables 
+● Gemini adapter. 
+● Takeout fixtures. 
+● Parser tests. 
+● Capability registry entry. 
+
+===== PAGE 27 =====
+Acceptance criteria 
+The adapter only imports supported and validated Gemini-related content. 
+Task S3.4 — Integrate the Provider Capability Registry 
+Responsible: Backend Developer 1 
+Detailed work 
+Create a server-side registry that records which import capabilities are available for each 
+provider. 
+The registry should distinguish: 
+● Supported. 
+● Beta. 
+● Not configured. 
+● Unavailable. 
+It should also record: 
+● Provider identifier. 
+● Adapter version. 
+● Supported formats. 
+● Supported import methods. 
+● Known limitations. 
+● Required configuration. 
+● Last successful fixture validation. 
+The backend should expose this information through an API so the frontend does not hardcode 
+provider capabilities. 
+Deliverables 
+● Provider registry. 
+● Capability lookup service. 
+● API endpoint. 
+● Registry validation tests. 
+Acceptance criteria 
+The frontend can accurately determine which provider import methods are currently supported, 
+without claiming unsupported native memory integrations. 
+ 
+
+===== PAGE 28 =====
+7. S4 — Memory Retrieval and FloBrain 
+Integration 
+Objective 
+Make stored memories useful inside FloBrain. 
+The memory repository should become available to authorized FloBrain components through a 
+controlled retrieval layer. 
+This stage integrates Universal Memory with Flo Router, Buddies, Rooms, and other existing 
+backend consumers. 
+Task S4.1 — Implement the Memory Retrieval Service 
+Responsible: Backend Developer 1 
+Dependencies: S1 canonical storage and S1 authorization. 
+Detailed work 
+Develop a shared retrieval service that accepts: 
+● Authenticated principal. 
+● Memory scope. 
+● Search query or retrieval intent. 
+● Authorized memory spaces. 
+● Maximum result count. 
+● Relevant filters. 
+● Token budget. 
+● Processing policy. 
+The retrieval service should: 
+1. Resolve the caller's identity. 
+2. Verify access to requested memory spaces. 
+3. Apply authorization filters before exposing memory content. 
+4. Retrieve relevant records. 
+5. Rank eligible results. 
+6. Apply status and sensitivity rules. 
+7. Enforce token and result limits. 
+8. Return memory records with source references. 
+9. Record which memories were disclosed. 
+Retrieval must not return every memory by default. 
+
+===== PAGE 29 =====
+The service should return only the minimum relevant information needed for the current task. 
+Deliverables 
+● Retrieval domain service. 
+● Search interface. 
+● Authorization-aware filtering. 
+● Result ranking. 
+● Retrieval tests. 
+Acceptance criteria 
+● Unauthorized memory never appears in retrieval results. 
+● Deleted or revoked memory is excluded. 
+● Results remain scoped to the requested context. 
+● Retrieval returns evidence references. 
+● Result limits and token budgets are enforced. 
+Task S4.2 — Implement Semantic Memory Search 
+Responsible: Backend Developer 2 + AI/ML Engineer 
+Detailed work 
+Extend basic text search with semantic retrieval. 
+First inspect whether FloBrain already has: 
+● An embedding service. 
+● A vector database. 
+● An existing semantic search implementation. 
+● An embedding model registry. 
+Reuse existing components where appropriate. 
+If a new vector index is required, obtain approval before introducing it. 
+The implementation should: 
+1. Generate embeddings for eligible memories. 
+2. Store vector references or embeddings using the approved storage design. 
+3. Generate query embeddings. 
+4. Retrieve candidate matches. 
+5. Apply authorization filters before content exposure. 
+6. Combine semantic relevance with applicable metadata filters. 
+7. Return ranked results. 
+8. Track retrieval quality and latency. 
+
+===== PAGE 30 =====
+Vector similarity must never be used as an authorization mechanism. 
+Deliverables 
+● Embedding integration. 
+● Memory indexing process. 
+● Semantic retrieval implementation. 
+● Index synchronization tests. 
+● Retrieval evaluation dataset. 
+Acceptance criteria 
+Semantic search retrieves relevant authorized memories and cannot expose content from 
+another user or organization. 
+Task S4.3 — Implement the Context Gateway 
+Responsible: Backend Technical Lead + Backend Developer 3 
+Detailed work 
+Create a gateway between Universal Memory and FloBrain's existing AI orchestration layer. 
+The gateway should be the controlled entry point for memory access by AI consumers. 
+Its responsibilities: 
+1. Receive memory-context requests from authorized FloBrain services. 
+2. Authenticate the calling service or agent. 
+3. Determine the user and organizational context. 
+4. Verify the purpose of the request. 
+5. Invoke the retrieval service. 
+6. Apply model-specific context policies. 
+7. Enforce token budgets. 
+8. Return a structured context package. 
+9. Record the disclosure event. 
+A context package should include: 
+● Request ID. 
+● Authorized scope. 
+● Selected memories. 
+● Memory IDs. 
+● Memory versions. 
+● Evidence references. 
+● Omitted count. 
+● Omission reasons. 
+● Token estimate. 
+
+===== PAGE 31 =====
+● Disclosure identifier. 
+The gateway must not accept arbitrary memory dumps supplied by an AI agent as authoritative 
+memory. 
+Deliverables 
+● Context Gateway service. 
+● Context package schema. 
+● Disclosure event handling. 
+● Token-budget enforcement. 
+● Integration tests. 
+Acceptance criteria 
+Every context request produces a scope-checked, bounded, auditable response. 
+Task S4.4 — Integrate Flo Router and Buddy Retrieval 
+Responsible: Backend Developer 3 + Flo Router/Buddy backend owner 
+Detailed work 
+Integrate the Context Gateway with the existing Flo Router and Buddy execution flow. 
+The integration should: 
+1. Identify the point where an agent prepares a model request. 
+2. Add a controlled memory-context request. 
+3. Pass the authenticated user and organization context. 
+4. Retrieve only relevant authorized memories. 
+5. Include the selected context in the model request. 
+6. Preserve evidence references internally. 
+7. Track which memory IDs were used for each model interaction. 
+8. Ensure model switching does not trigger a new archive import. 
+9. Ensure a provider never receives memories outside its processing policy. 
+The integration must be designed around existing Flo Router contracts, not by creating a 
+second model orchestration system. 
+Collaboration 
+● Flo Router team: model-request lifecycle and integration points. 
+● Buddy team: agent identity and memory-use behavior. 
+● AI/ML team: retrieval quality evaluation. 
+Deliverables 
+
+===== PAGE 32 =====
+● Flo Router integration. 
+● Buddy retrieval integration. 
+● Context disclosure logging. 
+● Cross-model integration tests. 
+Acceptance criteria 
+An authorized Buddy can use relevant memory through FloBrain without receiving unrestricted 
+access to the user's complete memory archive. 
+ 
+8. S5 — Memory Intelligence, 
+Deduplication and Reconciliation 
+Objective 
+Prevent the memory repository from becoming a collection of repeated, outdated, contradictory, 
+or unverified records. 
+This stage develops the intelligence required to maintain memory quality over time. 
+Task S5.1 — Implement Exact and Near-Duplicate 
+Detection 
+Responsible: Backend Developer 1 + AI/ML Engineer 
+Detailed work 
+Implement duplicate detection during memory import and manual memory creation. 
+Use a layered approach: 
+Layer 1: Exact duplicate detection 
+Compare normalized values and relevant identifying fields. 
+Layer 2: Structural matching 
+Compare: 
+● Kind. 
+● Subject. 
+● Predicate. 
+
+===== PAGE 33 =====
+● Normalized value. 
+● Relevant scope. 
+● Temporal context. 
+Layer 3: Semantic similarity 
+Use the approved embedding/search infrastructure to identify potentially equivalent claims. 
+The system must not automatically merge two records simply because they have similar 
+embeddings. 
+For example: 
+● "Prefers Python." 
+● "Uses Python for machine learning." 
+These may be related but do not necessarily represent the same memory. 
+The service should recommend an action: 
+● Add. 
+● Merge candidate. 
+● Skip duplicate. 
+● Review. 
+Deliverables 
+● Duplicate detection service. 
+● Similarity rules. 
+● Configurable thresholds. 
+● Duplicate evaluation dataset. 
+● Regression tests. 
+Acceptance criteria 
+Obvious duplicates are identified while distinct but related memories remain separate. 
+Task S5.2 — Implement Conflict Detection and Temporal 
+Reconciliation 
+Responsible: Backend Developer 2 + AI/ML Engineer 
+Detailed work 
+Develop logic for detecting contradictory memory candidates. 
+The service should compare new candidates against existing memories using: 
+
+===== PAGE 34 =====
+● Subject. 
+● Predicate. 
+● Value. 
+● Validity period. 
+● Observation timestamp. 
+● Source. 
+● Verification status. 
+For example: 
+An old memory states: 
+"Current project uses PostgreSQL." 
+A newer explicit statement says: 
+"Current project has migrated to MySQL." 
+The system must not silently overwrite the earlier record. 
+Instead, it should: 
+1. Identify the conflicting claims. 
+2. Retrieve their provenance. 
+3. Compare their timestamps. 
+4. Determine whether their validity periods overlap. 
+5. Recommend an appropriate reconciliation action. 
+6. Present the conflict for review where necessary. 
+7. Preserve the historical record. 
+Possible outcomes: 
+● Keep existing. 
+● Accept new. 
+● Keep both with separate validity periods. 
+● Mark old memory as superseded. 
+● Defer for human review. 
+Deliverables 
+● Conflict detection service. 
+● Temporal reconciliation logic. 
+● Conflict API. 
+● Evaluation cases. 
+Acceptance criteria 
+Contradictory information cannot silently overwrite existing canonical memory. 
+
+===== PAGE 35 =====
+Task S5.3 — Implement Provenance and Evidence 
+Management 
+Responsible: Backend Developer 3 
+Detailed work 
+Strengthen the relationship between canonical memories and their source evidence. 
+Every memory must retain its evidence references. 
+The service should support: 
+● Multiple evidence sources per memory. 
+● Source-specific attribution. 
+● Evidence timestamps. 
+● Evidence spans. 
+● Source retention state. 
+● Evidence removal when source content is deleted. 
+● Provenance retrieval. 
+The implementation must distinguish between a memory's confidence and its factual 
+correctness. 
+Confidence describes the extraction evidence and model assessment. It is not proof that a claim 
+is true. 
+Where source material is retained only temporarily, the backend must not promise that deleted 
+evidence can still be reconstructed. 
+Deliverables 
+● Evidence management service. 
+● Provenance retrieval API. 
+● Source-to-memory relationship handling. 
+● Evidence lifecycle tests. 
+Acceptance criteria 
+A memory can be traced to its source while that source remains legitimately available, and 
+evidence deletion cannot leave recoverable sensitive content in cached snippets or indexes. 
+Task S5.4 — Implement Memory Versioning and Change 
+History 
+Responsible: Backend Developer 1 + Backend Developer 3 
+
+===== PAGE 36 =====
+Detailed work 
+Implement version history for canonical memory updates. 
+Each update should: 
+1. Validate the current memory version. 
+2. Check the expected version supplied by the caller. 
+3. Create a new version or approved version-history entry. 
+4. Preserve the previous state. 
+5. Record the actor and timestamp. 
+6. Record the reason for the change where available. 
+7. Emit an audit event. 
+Use optimistic concurrency control. 
+If two users or services attempt to update the same memory based on an outdated version, the 
+second update should receive a conflict response rather than silently overwriting the first. 
+Deliverables 
+● Memory versioning service. 
+● Version history API. 
+● Optimistic concurrency handling. 
+● Audit history tests. 
+Acceptance criteria 
+● Old versions remain traceable. 
+● Stale updates are rejected. 
+● Concurrent updates do not silently overwrite one another. 
+● Authorized users can inspect relevant change history. 
+Task S5.5 — Implement Memory Lifecycle and Expiration 
+Responsible: Backend Developer 2 
+Detailed work 
+Implement lifecycle management for memories that are no longer current or valid. 
+Support the approved states, including: 
+● Active. 
+● Superseded. 
+● Archived. 
+● Revoked. 
+● Deleted. 
+
+===== PAGE 37 =====
+Implement: 
+● Validity date checks. 
+● Expiration rules. 
+● Retention policies. 
+● TTL processing where applicable. 
+● Cleanup of related indexes and caches. 
+● Audit events for lifecycle changes. 
+Do not treat expiration as physical deletion unless the retention policy requires it. 
+Deliverables 
+● Lifecycle service. 
+● Scheduled expiration processing. 
+● Retention enforcement. 
+● Lifecycle tests. 
+Acceptance criteria 
+Expired and superseded memories are handled according to policy and do not incorrectly 
+appear as current information. 
+ 
+9. S6 — Memory Exchange APIs and MCP 
+Objective 
+Allow authorized external applications and AI clients to interact with FloBrain Universal Memory 
+through controlled interfaces. 
+The external integration must not bypass the same authorization, privacy, and audit rules 
+applied to internal FloBrain services. 
+Task S6.1 — Implement External Memory API Scopes 
+Responsible: Backend Developer 1 
+Detailed work 
+Implement the authentication and permission model for external clients. 
+Support explicit permission scopes for: 
+
+===== PAGE 38 =====
+● Memory read. 
+● Memory search. 
+● Memory proposal. 
+● Memory update. 
+● Memory deletion. 
+External integrations should default to read-only access. 
+The backend must: 
+1. Authenticate external clients using the approved authorization mechanism. 
+2. Validate token issuer and audience. 
+3. Validate requested scopes. 
+4. Associate credentials with a user or organization. 
+5. Enforce expiration and revocation. 
+6. Apply per-client access limits. 
+7. Record external access events. 
+An external client must not be able to increase its permissions by requesting additional access 
+through an AI prompt or tool call. 
+Deliverables 
+● External client authentication. 
+● Scope validation. 
+● Token lifecycle handling. 
+● Revocation service. 
+● Security tests. 
+Acceptance criteria 
+An external client can access only the explicitly authorized memory scope and permissions. 
+Task S6.2 — Implement the MCP Server 
+Responsible: Backend Developer 2 + Integration Engineer 
+Detailed work 
+Implement a remote MCP server using a pinned, tested MCP SDK and protocol version. 
+The server should expose the approved logical tools: 
+Read operations 
+● memory.search 
+● memory.get 
+● memory.list 
+
+===== PAGE 39 =====
+● memory.context_preview 
+Write/proposal operations 
+● memory.propose 
+● memory.update 
+● memory.delete 
+The backend must map each tool to an existing memory domain service. 
+Do not duplicate memory business logic inside MCP handlers. 
+For every tool invocation: 
+1. Authenticate the client. 
+2. Validate the requested scope. 
+3. Validate tool arguments. 
+4. Apply authorization. 
+5. Execute the relevant memory service. 
+6. Return a structured response. 
+7. Record an audit event. 
+Write and delete operations must require separately authorized scopes and the applicable 
+approval process. 
+Deliverables 
+● MCP server. 
+● Tool definitions. 
+● Authentication integration. 
+● Tool-to-service mapping. 
+● MCP integration tests. 
+Acceptance criteria 
+Authorized MCP clients can retrieve and propose memory changes without bypassing the 
+canonical memory service. 
+Task S6.3 — Implement External Memory Write Review 
+Responsible: Backend Developer 3 
+Detailed work 
+External AI clients should not automatically become trusted memory writers. 
+Implement a proposal workflow where external clients can submit suggested memory updates. 
+
+===== PAGE 40 =====
+The backend should: 
+1. Authenticate the client. 
+2. Validate its proposal scope. 
+3. Validate the candidate schema. 
+4. Attach source and client provenance. 
+5. Check for sensitive information. 
+6. Run duplicate and conflict checks. 
+7. Create a review candidate. 
+8. Require approval according to the applicable policy. 
+9. Record the outcome. 
+The same candidate-review and approval infrastructure used by internal imports should be 
+reused. 
+Deliverables 
+● External proposal endpoint. 
+● Candidate integration. 
+● External provenance tracking. 
+● Approval workflow tests. 
+Acceptance criteria 
+External clients cannot bypass user-controlled approval and write directly to canonical memory 
+without the explicitly approved authorization policy. 
+Task S6.4 — Implement API Rate Limits and Operational 
+Controls 
+Responsible: Backend Developer 4 
+Detailed work 
+Add operational controls for external memory access. 
+Implement: 
+● Per-client rate limits. 
+● Request-size limits. 
+● Search-result limits. 
+● Token-budget limits. 
+● Abuse detection. 
+● Request timeouts. 
+● Idempotency keys. 
+● Error reporting. 
+● Request tracing. 
+
+===== PAGE 41 =====
+The backend should distinguish between ordinary user-facing requests and external integration 
+traffic. 
+Deliverables 
+● Rate-limiting configuration. 
+● API monitoring. 
+● Usage accounting. 
+● Abuse and security tests. 
+Acceptance criteria 
+External integrations cannot cause uncontrolled memory extraction, excessive retrieval, or 
+unrestricted API usage. 
+ 
+10. S7 — Storage, Privacy and Enterprise 
+Boundaries 
+Objective 
+Make the memory architecture suitable for different hosting and data-governance requirements. 
+This stage addresses data residency, customer-controlled storage, sensitive information, 
+deletion, and stronger enterprise isolation. 
+Task S7.1 — Implement Processing and Data-Residency 
+Policies 
+Responsible: Backend Technical Lead + Security/Privacy Engineer 
+Detailed work 
+Create a processing-policy service that determines where different memory operations are 
+allowed to execute. 
+The policy should consider: 
+● Memory scope. 
+● Data sensitivity. 
+● User consent. 
+● Organization policy. 
+
+===== PAGE 42 =====
+● Selected processing provider. 
+● Hosting region. 
+● Retention requirements. 
+Every import job must be associated with an explicit processing policy. 
+Background workers must not silently move records to another processing region. 
+Before invoking an external model, the backend must verify that the data is permitted to leave 
+its current processing boundary. 
+Deliverables 
+● Processing policy model/service. 
+● Policy validation. 
+● Model-processing eligibility checks. 
+● Policy enforcement tests. 
+Acceptance criteria 
+A private-only memory cannot silently be processed by an unauthorized external model. 
+Task S7.2 — Implement Sensitive-Data Classification and 
+DLP 
+Responsible: Backend Developer 4 + Security/Privacy Engineer 
+Detailed work 
+Implement a sensitive-data detection layer that runs before third-party extraction. 
+The system should detect and classify relevant categories of sensitive content, such as: 
+● Authentication credentials. 
+● API keys. 
+● Passwords. 
+● Personal identifiers. 
+● Financial information. 
+● Health information. 
+● Confidential organizational information. 
+● Third-party personal information. 
+The classification service should determine whether content can be: 
+● Processed normally. 
+● Redacted. 
+● Sent only to an approved private inference environment. 
+
+===== PAGE 43 =====
+● Excluded from extraction. 
+● Sent for additional review. 
+Sensitive candidates should not be automatically approved. 
+The system should also ensure that secrets are not exposed in application logs, error traces, or 
+model prompts unnecessarily. 
+Deliverables 
+● DLP classification service. 
+● Redaction pipeline. 
+● Processing-policy integration. 
+● Seeded-secret tests. 
+Acceptance criteria 
+Seeded credentials and sensitive data are handled according to policy and are not leaked 
+through logs or unauthorized model calls. 
+Task S7.3 — Implement Customer-Controlled Storage 
+Support 
+Responsible: Backend Developer 1 + DevOps/Infrastructure Engineer 
+Detailed work 
+Extend the storage abstraction to support approved customer-controlled storage configurations. 
+Potential storage categories: 
+● FloBrain-managed object storage. 
+● Customer-controlled object storage. 
+● Customer-controlled structured memory database. 
+● Approved customer-controlled vector index. 
+The implementation must separate: 
+1. Raw archive storage. 
+2. Normalized source-record storage. 
+3. Canonical memory storage. 
+4. Embedding/index storage. 
+5. Audit metadata. 
+The backend should resolve the configured storage destination through an approved storage 
+policy. 
+
+===== PAGE 44 =====
+Do not assume that moving raw files automatically moves the canonical database or vector 
+index. 
+Every component must have an explicit residency and ownership configuration. 
+Deliverables 
+● Storage abstraction. 
+● Storage configuration. 
+● Customer-storage integration. 
+● Storage health checks. 
+● Migration and compatibility tests. 
+Acceptance criteria 
+Memory data is stored only in its approved destination, and storage failures do not trigger silent 
+cross-region failover. 
+Task S7.4 — Implement Deletion and Erasure Workflows 
+Responsible: Backend Developer 2 + Security/Privacy Engineer 
+Detailed work 
+Implement deletion across the entire memory lifecycle. 
+A deletion request must identify all associated resources: 
+● Canonical memory records. 
+● Version history. 
+● Evidence references. 
+● Raw source material where applicable. 
+● Embeddings. 
+● Search indexes. 
+● Cached context. 
+● Related import artifacts. 
+● External integration access where applicable. 
+The backend must distinguish: 
+Immediate logical revocation 
+The deleted or revoked memory must immediately become unavailable to subsequent retrieval 
+operations. 
+Physical deletion 
+
+===== PAGE 45 =====
+The system must execute the relevant deletion process against databases, object storage, 
+indexes, and caches. 
+Deletion verification 
+The system must record the completion status and any outstanding legally required retention. 
+Deletion must not be considered complete merely because the primary database row was 
+removed. 
+Deliverables 
+● Deletion orchestration service. 
+● Tombstone/revocation mechanism. 
+● Index and cache invalidation. 
+● Physical deletion workers. 
+● Deletion verification report. 
+Acceptance criteria 
+A post-deletion retrieval test cannot return the deleted memory, its cached content, or its 
+embedding-derived content. 
+Task S7.5 — Implement Enterprise Isolation and 
+Organization Lifecycle Handling 
+Responsible: Backend Developer 3 + Backend Technical Lead 
+Detailed work 
+Strengthen organization memory boundaries. 
+The backend must: 
+1. Enforce organization membership checks. 
+2. Enforce object-level grants. 
+3. Distinguish personal memory from organization-owned memory. 
+4. Prevent unauthorized cross-organization retrieval. 
+5. Define behavior when a user leaves an organization. 
+6. Preserve organization-owned records where policy requires. 
+7. Remove access to records that were only personally authorized. 
+8. Record membership and permission changes. 
+9. Support explicit cross-scope memory copying where authorized. 
+The departure of an organization member must not automatically delete organization-owned 
+memories, nor should it leave personal memories accessible to the organization. 
+
+===== PAGE 46 =====
+Deliverables 
+● Organization isolation service. 
+● Membership lifecycle integration. 
+● Permission-revocation handling. 
+● Cross-tenant security tests. 
+Acceptance criteria 
+Users cannot access organizational or personal memories outside their current authorization, 
+including after membership changes. 
+ 
+11. S8 — Browser Capture and Scheduled 
+Ingestion 
+Objective 
+Extend the system beyond manual imports so users can selectively bring future conversations 
+and authorized source updates into FloBrain. 
+This is a later-stage capability. It must only be implemented after the core memory, security, and 
+authorization systems are stable. 
+The backend team owns the ingestion APIs, policies, and processing pipeline. The browser 
+extension itself belongs to the appropriate client/frontend team. 
+Task S8.1 — Implement Browser Capture Ingestion API 
+Responsible: Backend Developer 1 + Integration Engineer 
+Detailed work 
+Create the backend API that accepts conversation data from an authorized browser companion. 
+The API should: 
+1. Authenticate the extension or client. 
+2. Validate the user and memory-space scope. 
+3. Validate the source domain. 
+4. Check the site's explicit authorization grant. 
+5. Verify that capture is currently enabled. 
+6. Accept the selected conversation content. 
+
+===== PAGE 47 =====
+7. Record the source URL and conversation identifier where permitted. 
+8. Associate the capture with a processing policy. 
+9. Create an import job. 
+10. Send the content through the existing ingestion pipeline. 
+The backend must not assume that an authenticated extension is automatically authorized to 
+capture every website. 
+Deliverables 
+● Browser ingestion endpoint. 
+● Site authorization validation. 
+● Capture job handling. 
+● Integration tests. 
+Acceptance criteria 
+Only explicitly authorized browser capture requests are accepted. 
+Task S8.2 — Implement Capture Consent and Revocation 
+Responsible: Backend Developer 2 + Security/Privacy Engineer 
+Detailed work 
+Implement backend support for: 
+● Per-site grants. 
+● Capture enable/disable state. 
+● Pause/resume state. 
+● Conversation exclusions. 
+● Consent timestamps. 
+● Revocation. 
+● Grant expiration. 
+When a grant is revoked, the backend must reject future capture requests for that scope. 
+The extension must receive accurate authorization status from the backend. 
+The backend must not silently continue processing queued captures after consent has been 
+revoked. 
+Deliverables 
+● Consent/grant model. 
+● Authorization API. 
+● Revocation service. 
+● Consent audit events. 
+
+===== PAGE 48 =====
+● Security tests. 
+Acceptance criteria 
+Revoked capture permissions block subsequent ingestion and prevent unauthorized queued 
+jobs from proceeding. 
+Task S8.3 — Implement Scheduled Re-import 
+Responsible: Backend Developer 3 
+Detailed work 
+Implement scheduled re-import for supported user-authorized sources. 
+This feature should initially support periodic re-import of new user-provided exports where a 
+reliable source integration does not exist. 
+The scheduler should: 
+1. Track the authorized import schedule. 
+2. Track the source and associated account alias. 
+3. Create scheduled import jobs. 
+4. Avoid running overlapping jobs for the same source. 
+5. Support cancellation. 
+6. Record the last successful import. 
+7. Detect previously imported records. 
+8. Reuse existing deduplication logic. 
+9. Report failures. 
+10. Respect consent, retention, and processing policies. 
+Do not claim live synchronization when the source only supports manual export and re-import. 
+Deliverables 
+● Scheduling service. 
+● Scheduled job model. 
+● Deduplication integration. 
+● Retry and cancellation support. 
+● Scheduling tests. 
+Acceptance criteria 
+Repeated imports do not create duplicate canonical memories and cannot run after the relevant 
+authorization has been revoked. 
+Task S8.4 — Implement Native FloBrain Memory Capture 
+
+===== PAGE 49 =====
+Responsible: Backend Developer 4 + Flo Router team 
+Detailed work 
+Extend memory capture to supported conversations occurring within FloBrain itself. 
+The backend should: 
+1. Identify eligible FloBrain conversation events. 
+2. Apply user and organization memory policies. 
+3. Exclude conversations or categories that should not be retained. 
+4. Create memory-processing jobs. 
+5. Extract candidate information. 
+6. Preserve conversation provenance. 
+7. Route candidates through the configured review or approval policy. 
+8. Commit authorized memories. 
+9. Avoid creating a memory for every message indiscriminately. 
+The implementation should support policy-controlled automatic capture, not unrestricted 
+permanent retention of every conversation. 
+Deliverables 
+● Native conversation capture integration. 
+● Event subscription or hook. 
+● Capture policy enforcement. 
+● Extraction pipeline integration. 
+● End-to-end tests. 
+Acceptance criteria 
+Eligible FloBrain conversations can generate memory candidates while excluded conversations 
+remain excluded and all resulting memories retain their source attribution. 
+ 
+12. Backend Team Allocation 
+The following is a suggested division of work. Actual assignments should depend on the team's 
+size and existing ownership. 
+Role Main ownership 
+Backend Technical Lead Architecture, contracts, integration decisions, code review 
+Backend Developer 1 Database models, memory storage, schema and lifecycle 
+Backend Developer 2 Authorization, security, provider adapters, privacy 
+Backend Developer 3 Import jobs, APIs, candidate review, MCP 
+
+===== PAGE 50 =====
+Backend Developer 4 Extraction integration, indexing, background processing 
+AI/ML Engineer Extraction quality, prompts, embeddings, retrieval evaluation 
+Security/Privacy Engineer DLP, consent, data residency, deletion and threat testing 
+QA/DevEx Contract tests, integration tests, regression and CI gates 
+DevOps/Infrastructure Storage, workers, secrets, deployment and observability 
+One developer may own multiple tasks. The division is intended to establish clear ownership, 
+not require nine separate engineers. 
+ 
+13. Dependencies and Parallel Work 
+Not every task needs to wait for the entire previous stage. 
+However, parallel development must happen against approved contracts. 
+Stag
+e Can run in parallel Must wait for 
+S0 Repository inventory and contract review Nothing 
+S1 Models, API contract validation, extraction evaluation preparation Approved architecture and shared contracts 
+S2 Archive validation and adapter fixture preparation Import-job and normalized-record contracts 
+S3 Claude and Gemini fixture research Adapter interface 
+S4 Retrieval evaluation preparation and gateway design Canonical storage and authorization 
+S5 Deduplication evaluation and provenance design Candidate and canonical memory contracts 
+S6 MCP protocol research and external client testing Stable retrieval and permission services 
+S7 DLP design and storage-provider assessment Agreed data and policy boundaries 
+S8 Browser integration contract design Consent, ingestion, and revocation services 
+Important: S4 and S5 may require iterative integration. Basic retrieval can be built before 
+advanced reconciliation is complete, but production retrieval must respect the final lifecycle, 
+status, and deletion rules. 
+ 
+14. Required Backend API Groups 
+
+===== PAGE 51 =====
+The following are logical endpoint groups that must be mapped to the versioned OpenAPI 
+contract in S0. They are not permission to invent a second API contract. 
+API group Responsibility 
+Personal memory User-owned memory operations 
+Organization memory Organization-scoped memory operations 
+Import jobs Create, inspect, retry and cancel import jobs 
+Uploads Secure archive upload and validation 
+Candidates Review, approve, reject and edit extracted candidates 
+Memory records List, retrieve, update and delete canonical memories 
+Evidence Retrieve authorized source provenance 
+Search Search authorized memory 
+Export Export memory in supported formats 
+Policies Manage authorized memory-processing preferences 
+Providers Return current provider capabilities 
+MCP Expose authorized memory tools 
+Browser capture Accept explicitly authorized captured conversations 
+Scheduled imports Manage authorized recurring imports 
+Every API group must have: 
+● Authentication. 
+● Scope enforcement. 
+● Request validation. 
+● Response validation. 
+● Pagination where applicable. 
+● Error handling. 
+● Idempotency where required. 
+● Audit logging. 
+● Tests. 
+ 
+15. Cross-Team Collaboration Boundaries 
+Although implementation ownership remains with the backend team, some components cannot 
+be completed independently. 
+15.1 AI/ML Team 
+Collaborate on: 
+● Extraction prompts. 
+
+===== PAGE 52 =====
+● Memory candidate schemas. 
+● Model selection. 
+● Embedding generation. 
+● Semantic search. 
+● Confidence calibration. 
+● Duplicate and conflict evaluation. 
+● Retrieval quality. 
+The backend team remains responsible for enforcing the extraction contract, validating outputs, 
+and controlling persistence. 
+15.2 Flo Router and Buddy Team 
+Collaborate on: 
+● Context Gateway integration. 
+● Agent identity. 
+● Memory request format. 
+● Model-request lifecycle. 
+● Context disclosure. 
+● Memory usage tracking. 
+The backend memory service remains the authoritative source of memory and permissions. 
+15.3 Frontend Team 
+Collaborate on: 
+● API contracts. 
+● Import progress. 
+● Candidate review. 
+● Approval actions. 
+● Conflict resolution. 
+● Memory management. 
+● Privacy and consent settings. 
+● Export and deletion workflows. 
+The backend team must provide actual endpoint behavior, not placeholder APIs. 
+15.4 Security and Privacy Team 
+Collaborate on: 
+● Threat modeling. 
+● DLP. 
+● Authorization review. 
+
+===== PAGE 53 =====
+● Data residency. 
+● External model egress. 
+● Retention. 
+● Deletion verification. 
+● Penetration testing. 
+Security review is mandatory for authentication, permissions, deletion, external model 
+processing, and browser capture. 
+15.5 DevOps/Infrastructure Team 
+Collaborate on: 
+● Background workers. 
+● Object storage. 
+● Queue infrastructure. 
+● Database capacity. 
+● Secrets management. 
+● Storage residency. 
+● Monitoring. 
+● Backup and recovery. 
+Do not introduce additional cloud infrastructure before verifying what is already deployed. 
+ 
+16. Mandatory Testing and Quality Gates 
+Every stage must have a testing gate. 
+16.1 Unit Tests 
+Test individual services: 
+● Model validation. 
+● Parser behavior. 
+● State transitions. 
+● Authorization helpers. 
+● Extraction validation. 
+● Deduplication. 
+● Conflict detection. 
+● Versioning. 
+● Export generation. 
+16.2 API Contract Tests 
+
+===== PAGE 54 =====
+Verify: 
+● OpenAPI compatibility. 
+● Required fields. 
+● Response schemas. 
+● Error envelopes. 
+● Pagination. 
+● Authentication. 
+● Permission scopes. 
+● Idempotency. 
+● Optimistic concurrency. 
+16.3 Integration Tests 
+Verify actual interactions between: 
+● API and database. 
+● Import service and worker. 
+● Adapter and normalized-record service. 
+● Extraction service and candidate store. 
+● Candidate approval and canonical memory. 
+● Retrieval and authorization. 
+● Context Gateway and Flo Router. 
+● MCP and memory services. 
+16.4 Security Tests 
+Mandatory negative cases include: 
+1. User A attempts to read User B's memory. 
+2. User attempts to access an unauthorized organization. 
+3. Caller submits a forged owner ID. 
+4. Caller attempts to elevate its own permissions. 
+5. External client attempts a write using read-only credentials. 
+6. Revoked user attempts retrieval. 
+7. Malicious archive attempts path traversal. 
+8. Archive contains oversized or suspicious compressed content. 
+9. Imported content contains prompt-injection instructions. 
+10. Extraction output contains fabricated evidence references. 
+11. Sensitive data is sent to an unauthorized model. 
+12. Deleted memory remains in a search index or cache. 
+13. Concurrent updates use stale versions. 
+14. Duplicate import jobs attempt to create repeated memories. 
+15. Revoked browser grants attempt to submit queued captures. 
+16.5 End-to-End Tests 
+
+===== PAGE 55 =====
+None 
+None 
+None 
+None 
+At minimum, verify these flows: 
+Flow A: Basic memory import 
+User submits text 
+→ Import job created 
+→ Extraction executed 
+→ Candidate generated 
+→ User approves 
+→ Canonical memory stored 
+→ Memory retrieved 
+Flow B: Provider archive 
+User uploads archive 
+→ Quarantine 
+→ Validation 
+→ Provider adapter 
+→ Normalized conversations 
+→ Extraction 
+→ Candidate review 
+→ Canonical memory 
+Flow C: AI retrieval 
+Buddy requests context 
+→ Context Gateway 
+→ Authorization 
+→ Memory retrieval 
+→ Context filtering 
+→ Model receives selected context 
+→ Disclosure event recorded 
+Flow D: Deletion 
+User requests deletion 
+
+===== PAGE 56 =====
+None 
+→ Authorization 
+→ Immediate retrieval revocation 
+→ Index/cache invalidation 
+→ Physical deletion 
+→ Verification 
+Flow E: External integration 
+External client authenticates 
+→ Scope validation 
+→ MCP/API request 
+→ Memory service 
+→ Authorized response 
+→ Audit event 
+ 
+17. Development and Merge Protocol 
+The team should implement the roadmap through small, independently reviewable tasks. 
+Each task should follow this sequence: 
+1. Inspect the existing implementation. 
+2. Identify files and services affected. 
+3. Check dependencies and shared contracts. 
+4. Prepare an implementation plan. 
+5. Implement the smallest complete unit. 
+6. Add tests alongside the implementation. 
+7. Run relevant tests locally. 
+8. Check for permission and schema regressions. 
+9. Submit a pull request. 
+10. Obtain review from the responsible code owner. 
+11. Merge only after required quality gates pass. 
+17.1 Branching 
+Use feature branches with clear task identifiers. 
+Example: 
+
+===== PAGE 57 =====
+None 
+feature/memory-core-models 
+feature/memory-import-jobs 
+feature/memory-extraction 
+feature/memory-candidate-review 
+feature/memory-chatgpt-adapter 
+feature/memory-retrieval 
+feature/memory-context-gateway 
+17.2 Migration rules 
+● Use additive migrations wherever possible. 
+● Do not alter existing authentication models without approval. 
+● Do not independently modify shared schema contracts. 
+● Review migration ordering. 
+● Test migrations against an existing database state. 
+● Document rollback and recovery procedures. 
+● Never run unapproved production migrations. 
+17.3 Pull request requirements 
+Every pull request must include: 
+● Task ID. 
+● Description of the implementation. 
+● Files changed. 
+● API changes. 
+● Database changes. 
+● Tests added. 
+● Actual test execution results. 
+● Security considerations. 
+● Known limitations. 
+● Dependencies on other tasks. 
+A PR must not claim that a feature is complete when only its model or API shell exists. 
+ 
+18. Definition of Done 
+A task is complete only when all applicable conditions are satisfied. 
+● Implementation follows the approved architecture. 
+
+===== PAGE 58 =====
+● Existing FloBrain conventions are respected. 
+● Database migrations are reviewed. 
+● API contracts remain compatible. 
+● Authentication and authorization are enforced. 
+● Error handling and retry behavior are implemented. 
+● Unit tests pass. 
+● Relevant integration tests pass. 
+● Relevant security tests pass. 
+● Logs and audit events are implemented. 
+● Documentation is updated. 
+● Pull request is reviewed and approved. 
+● No unsupported deployment or production-readiness claims are made. 
+ 
+19. Recommended Implementation 
+Priorities 
+The backend team should not attempt to implement all nine stages simultaneously. 
+The recommended order is: 
+Priority 1 — Establish the foundation 
+Complete S0 and the core S1 tasks. 
+The first objective is a working, secure memory lifecycle. 
+Priority 2 — Support actual memory migration 
+Complete S2 and S3. 
+Users should be able to import their existing AI conversations through supported formats. 
+Priority 3 — Make memory useful inside FloBrain 
+Complete S4. 
+This is where the memory system begins providing value to FloBrain's own AI agents. 
+Priority 4 — Improve memory reliability 
+Complete S5. 
+The system must be able to distinguish new information from duplicates, outdated information, 
+and contradictions. 
+
+===== PAGE 59 =====
+None 
+Priority 5 — Enable external access 
+Complete S6. 
+Allow external clients to use authorized memory without compromising the central repository. 
+Priority 6 — Strengthen enterprise controls 
+Complete S7. 
+Implement customer-controlled storage, processing policies, and verified deletion. 
+Priority 7 — Add future ingestion mechanisms 
+Complete S8. 
+Introduce browser capture and scheduled imports only after the foundational ingestion and 
+privacy mechanisms are stable. 
+ 
+20. Final Implementation Principle 
+The most important implementation decision is to avoid treating Universal Memory as a 
+collection of unrelated features. 
+Archive import, extraction, manual memory creation, browser capture, MCP proposals, and 
+native FloBrain conversation capture should all eventually feed into the same controlled memory 
+lifecycle. 
+Likewise, Flo Router, Buddies, external MCP clients, and authorized API clients should retrieve 
+memory through the same permission-aware retrieval and context-disclosure layer. 
+The architecture should therefore have two central shared pipelines: 
+ 
+ 
+ 
+ 
+Ingestion pipeline: 
+Source 
+
+===== PAGE 60 =====
+None 
+  ↓ 
+Validation 
+  ↓ 
+Normalization 
+  ↓ 
+Sensitive-data classification 
+  ↓ 
+Extraction 
+  ↓ 
+Candidate generation 
+  ↓ 
+Deduplication and conflict checks 
+  ↓ 
+Review / approval 
+  ↓ 
+Canonical memory storage 
+Retrieval pipeline: 
+Authorized caller 
+  ↓ 
+Identity and scope validation 
+  ↓ 
+Retrieval policy 
+  ↓ 
+Relevant memory selection 
+  ↓ 
+Sensitivity and status filtering 
+  ↓ 
+Context budget enforcement 
+  ↓ 
+Disclosure logging 
+  ↓ 
+Authorized response 
+ 
+This separation is fundamental. 
+
+===== PAGE 61 =====
+It allows FloBrain to add new providers, AI models, external integrations, and ingestion methods 
+without rebuilding the memory storage and authorization system every time. 
+Implementation status: This document defines the proposed engineering work. It does not 
+indicate that any of these components have already been implemented, tested, merged, or 
+deployed. 
+ 
