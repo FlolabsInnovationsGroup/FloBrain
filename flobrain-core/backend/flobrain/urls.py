@@ -75,6 +75,9 @@ urlpatterns = [
     path("api/activity/", include("activity.urls")),
     path("api/vault/", include("vault.urls")),
     path("api/integrations/notion/", include("notion_sync.urls")),
+
+    # Universal Memory: empty unless UM_ENABLED is on.
+    path("api/v2/", include("universal_memory.urls")),
 ]
 
 # Uploaded files (MEDIA_ROOT) are deliberately NOT served by URL: every upload

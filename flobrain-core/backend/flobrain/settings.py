@@ -92,6 +92,7 @@ INSTALLED_APPS = [
     "leadership",
     "scorecards",
     "vault",
+    "universal_memory",
 ]
 
 MIDDLEWARE = [
@@ -398,6 +399,23 @@ MEMORY_TOKENIZER = os.environ.get("MEMORY_TOKENIZER", "estimate")
 MEMORY_COLD_STORAGE_ENABLED = os.environ.get("MEMORY_COLD_STORAGE_ENABLED", "False") == "True"
 MEMORY_COLD_STORAGE_BUCKET = os.environ.get("S3_VAULT_BUCKET", "flobrain-cold-vault")
 MEMORY_COLD_STORAGE_KEY = os.environ.get("AES_MASTER_KEY", "")
+
+# Universal Memory (universal_memory app). Its routes answer 404 until this is on (ADR-010).
+UM_ENABLED = os.environ.get("UM_ENABLED", "False") == "True"
+# Import path of the extraction model client; tests swap in a fake.
+UM_EXTRACTION_CLIENT = os.environ.get(
+    "UM_EXTRACTION_CLIENT",
+    "universal_memory.services.extraction.client.MultimodalExtractionClient",
+)
+UM_EXTRACTION_MAX_CHUNK_TOKENS = int(os.environ.get("UM_EXTRACTION_MAX_CHUNK_TOKENS", "1500"))
+UM_IMPORT_MAX_TEXT_CHARS = int(os.environ.get("UM_IMPORT_MAX_TEXT_CHARS", "200000"))
+# Archive uploads: file size, entry count, unpacked size and compression ratio limits.
+UM_UPLOAD_MAX_BYTES = int(os.environ.get("UM_UPLOAD_MAX_BYTES", str(200 * 1024 * 1024)))
+UM_ARCHIVE_MAX_ENTRIES = int(os.environ.get("UM_ARCHIVE_MAX_ENTRIES", "20000"))
+UM_ARCHIVE_MAX_UNCOMPRESSED_BYTES = int(
+    os.environ.get("UM_ARCHIVE_MAX_UNCOMPRESSED_BYTES", str(2 * 1024 * 1024 * 1024))
+)
+UM_ARCHIVE_MAX_RATIO = int(os.environ.get("UM_ARCHIVE_MAX_RATIO", "100"))
 
 
 # Shared cache (Flo-Chat presence, the Notion sync lock). Set CACHE_URL to a
