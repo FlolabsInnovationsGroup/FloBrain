@@ -3,6 +3,7 @@ from unittest import mock
 
 from django.db import IntegrityError, transaction
 from django.db.models import ProtectedError, QuerySet
+from django.utils import timezone
 from django.test import TestCase
 from rest_framework.test import APIClient
 
@@ -24,6 +25,7 @@ def make_user(name):
         username=name,
         email=f"{name}@example.test",
         password_hash="test-password",
+        email_verified_at=timezone.now(),
     )
 
 

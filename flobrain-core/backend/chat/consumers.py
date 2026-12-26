@@ -11,7 +11,7 @@ from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncJsonWebsocketConsumer
 from django.conf import settings
 
-from users.jwt_utils import decode_token
+from users.auth_security import user_for_token
 from users.models import User
 
 from . import presence, typing_status
@@ -87,18 +87,14 @@ class ChatRoomConsumer(AsyncJsonWebsocketConsumer):
             await self.close(code=CLOSE_CODE_UNAUTHENTICATED)
             return
 
-        # Validate the existing FloBrain JWT.
-        payload = decode_token(token)
+        # Validate the FloBrain JWT, including sign-out and password-change revocation.
+        token_user, _payload = await database_sync_to_async(user_for_token)(token, "access")
 
-        if not payload or payload.get("type") != "access":
+        if token_user is None:
             await self.close(code=CLOSE_CODE_UNAUTHENTICATED)
             return
 
-        user_id = payload.get("sub")
-
-        if not user_id:
-            await self.close(code=CLOSE_CODE_UNAUTHENTICATED)
-            return
+        user_id = str(token_user.id)
 
         # Verify that the user exists and belongs to this room.
         user = await self.get_room_member(user_id)

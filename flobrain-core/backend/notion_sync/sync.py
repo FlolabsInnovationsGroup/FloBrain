@@ -495,10 +495,13 @@ def link_members_to_users():
             member.personal_email,
         } - {""})
 
+    # Only accounts that proved they own the address (email confirmation link):
+    # otherwise anyone could register a member's email and inherit their data.
     by_email = {
         email: user_id
         for user_id, email in (
-            User.objects.annotate(e=Lower("email"))
+            User.objects.filter(email_verified_at__isnull=False)
+            .annotate(e=Lower("email"))
             .filter(e__in=emails)
             .values_list("id", "e")
         )
@@ -516,7 +519,13 @@ def link_members_to_users():
 
 
 def emails_for_user(user):
-    """Every email FloBrain should treat as ``user`` in Notion data."""
+    """Every email FloBrain should treat as ``user`` in Notion data.
+
+    Empty until the user confirms their address, for the same reason as
+    ``link_members_to_users``.
+    """
+    if getattr(user, "email_verified_at", None) is None:
+        return set()
     emails = (
         {user.email.strip().lower()}
         if user.email

@@ -277,8 +277,24 @@ class TaskUpdateSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError(
                     "Assigned user is not a member of this team."
                 )
+            return assigned_to
+
+        # Personal board: same rule as the V2 path (PATCH /api/tasks/{id}/), so the
+        # legacy kanban route can't push a task to an unrelated user.
+        owner = getattr(self.instance, "created_by", None)
+        if owner is None or assigned_to.id not in _people_allowed_on_board(board, owner):
+            raise serializers.ValidationError(
+                "You can only assign this task to yourself or someone on one of your teams."
+            )
 
         return assigned_to
+
+    def update(self, instance, validated_data):
+        task = super().update(instance, validated_data)
+        # Keep the primary assignee and the assignees list consistent.
+        if validated_data.get("assigned_to") is not None:
+            task.assignees.add(validated_data["assigned_to"])
+        return task
 
 
 class BoardSerializer(serializers.ModelSerializer):

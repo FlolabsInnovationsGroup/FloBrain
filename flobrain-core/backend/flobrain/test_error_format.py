@@ -160,6 +160,9 @@ class BrainErrorFormatTests(_Base):
 class TeamsErrorFormatTests(_Base):
     def setUp(self):
         super().setUp()
+        from teams.testing import grant_team_lead
+
+        grant_team_lead(self.user)
         self.team = Team.objects.create(name="Fmt team", created_by=self.user)
         self.outsider = User.objects.create(
             email="out@example.com", username="Out", password_hash="x"

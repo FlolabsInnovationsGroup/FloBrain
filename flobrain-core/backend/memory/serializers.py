@@ -3,6 +3,7 @@ import json
 from rest_framework import serializers
 
 from .models import MemoryNode
+from .tier_3 import RESERVED_METADATA_KEYS
 
 MAX_CONTENT_CHARS = 10000
 MAX_NAME_CHARS = 255
@@ -22,6 +23,9 @@ class MemorySaveSerializer(serializers.Serializer):
     supersedes = serializers.CharField(max_length=64, required=False)
 
     def validate_metadata(self, value):
+        reserved = sorted(RESERVED_METADATA_KEYS & set(value))
+        if reserved:
+            raise serializers.ValidationError(f"metadata may not set: {', '.join(reserved)}")
         if len(json.dumps(value, default=str).encode("utf-8")) > MAX_METADATA_BYTES:
             raise serializers.ValidationError(f"metadata must be at most {MAX_METADATA_BYTES} bytes")
         return value

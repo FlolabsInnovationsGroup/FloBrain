@@ -5,6 +5,7 @@ from rest_framework.test import APIClient
 from teams.models import Team, TeamMember
 from users.jwt_utils import make_access_token
 from users.models import User
+from teams.testing import grant_team_lead
 
 URL = "/api/teams/"
 
@@ -16,7 +17,7 @@ def make_user(name):
 class TeamCreateV2Tests(TestCase):
     def setUp(self):
         self.client = APIClient()
-        self.creator = make_user("creator")
+        self.creator = grant_team_lead(make_user("creator"))
         self.lead = make_user("lead")
         self.co_lead = make_user("colead")
         self.member = make_user("member")

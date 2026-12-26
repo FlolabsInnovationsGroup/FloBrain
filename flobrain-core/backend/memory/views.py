@@ -17,7 +17,7 @@ from .serializers import MAX_CONTENT_CHARS, MemorySaveSerializer
 from .sorter import content_hash_for
 from .tier_1 import evict_from_active_buffer
 from .tier_2 import delete_vectors, index_node
-from .tier_3 import delete_from_cold_storage, migrate_to_cold_storage
+from .tier_3 import delete_from_cold_storage, migrate_to_cold_storage, node_vault_uri
 from flobrain.api_errors import bad_request, not_found, server_error, unauthorized, validation_error
 
 def _parse_date_range(date_range: str):
@@ -236,7 +236,7 @@ class MemoryNodeDetailView(APIView):
             if content_changed:
                 updates["content_hash"] = content_hash_for(content)
 
-        old_vault_uri = (node.metadata or {}).get("vault_uri")
+        old_vault_uri = node_vault_uri(node.id, node.metadata)
         for field, value in updates.items():
             setattr(node, field, value)
         node.save(update_fields=list(updates.keys()))
@@ -279,7 +279,7 @@ class MemoryNodeDetailView(APIView):
             return not_found("Node not found")
 
         node_id = node.id
-        vault_uri = (node.metadata or {}).get("vault_uri")
+        vault_uri = node_vault_uri(node.id, node.metadata)
         # SQL is the source of truth: links cascade, supersession pointers are cleared
         node.delete()
 

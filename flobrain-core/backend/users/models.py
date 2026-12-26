@@ -1,6 +1,7 @@
 import uuid
 from decimal import Decimal
 from django.db import models
+from django.db.models.functions import Lower
 from django.utils import timezone
 
 
@@ -33,6 +34,11 @@ class User(models.Model):
     provider_id = models.CharField(max_length=255, blank=True, null=True)
     created_at = models.DateTimeField(default=timezone.now)
     last_active = models.DateTimeField(blank=True, null=True)
+    # Set when the user opens the confirmation link sent to ``email``. Data
+    # matched by email (the Notion mirror) is only linked to verified accounts.
+    email_verified_at = models.DateTimeField(blank=True, null=True)
+    # Bumped on password change: every token issued before it stops working.
+    token_version = models.PositiveIntegerField(default=0)
     roles = models.ManyToManyField(
         Role, related_name="users", blank=True, through="UserRole"
     )
@@ -40,6 +46,14 @@ class User(models.Model):
     class Meta:
         db_table = "users"
         indexes = [models.Index(fields=["email"])]
+        constraints = [
+            # One account per address regardless of case (emails are stored lower-case).
+            models.UniqueConstraint(Lower("email"), name="users_email_lower_unique"),
+        ]
+
+    @property
+    def email_verified(self) -> bool:
+        return self.email_verified_at is not None
 
     def __str__(self) -> str:
         return str(self.email)
@@ -107,9 +121,22 @@ class BlacklistedRefreshToken(models.Model):
     """Refresh tokens invalidated on logout; checked in RefreshView."""
     token_hash = models.CharField(max_length=64, unique=True, db_index=True)
     expires_at = models.DateTimeField()
+    # When it was retired (rotation or sign-out); see REFRESH_REUSE_GRACE_SECONDS.
+    created_at = models.DateTimeField(default=timezone.now)
 
     class Meta:
         db_table = "blacklisted_refresh_tokens"
+
+
+class RevokedSession(models.Model):
+    """A sign-in session (the ``sid`` claim shared by its access and refresh
+    tokens) that was ended by sign-out or by reuse of a rotated refresh token.
+    Every token of the session is refused until ``expires_at``."""
+    sid = models.CharField(max_length=64, unique=True)
+    expires_at = models.DateTimeField(db_index=True)
+
+    class Meta:
+        db_table = "revoked_sessions"
 
 
 class GuestDeviceMap(models.Model):

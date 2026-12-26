@@ -10,6 +10,7 @@ from rest_framework.test import APIClient
 from teams.models import Team, TeamMember
 from users.jwt_utils import make_access_token
 from users.models import User
+from teams.testing import grant_team_lead
 
 
 class TeamMemberApiSetup(TestCase):
@@ -17,9 +18,9 @@ class TeamMemberApiSetup(TestCase):
     def setUp(self):
         self.client = APIClient()
 
-        self.lead = User.objects.create(
+        self.lead = grant_team_lead(User.objects.create(
             email="lead@example.com", password_hash="x"
-        )
+        ))
         self.member = User.objects.create(
             email="member@example.com", password_hash="x"
         )
