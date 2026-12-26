@@ -92,6 +92,7 @@ INSTALLED_APPS = [
     "leadership",
     "scorecards",
     "vault",
+    "notifications",
 ]
 
 MIDDLEWARE = [
