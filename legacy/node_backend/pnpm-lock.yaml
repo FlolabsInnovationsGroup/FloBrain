@@ -16,7 +16,7 @@ importers:
         version: 2.1692.0
       axios:
         specifier: ^1.13.2
-        version: 1.16.1
+        version: 1.16.1(debug@4.4.3)
       cors:
         specifier: ^2.8.5
         version: 2.8.6
@@ -899,8 +899,8 @@ packages:
     engines: {node: '>=14.17'}
     hasBin: true
 
-  underscore@1.13.7:
-    resolution: {integrity: sha512-GMXzWtsc57XAtguZgaQViUOzs0KTkk8ojr3/xAxXLITqf/3EMwxC0inyETfDFjH/Krbhuep0HNbbjI9i/q3F3g==}
+  underscore@1.13.9:
+    resolution: {integrity: sha512-y2RkMDBH2wfhXRMqposfjiR3ne+4MgNPEjyDYMjIdKwUv3WAjC9GrX+XMcKdZyI/GIGeXxHs530FHjERpQfuRA==}
 
   undici-types@7.16.0:
     resolution: {integrity: sha512-Zz+aZWSj8LE6zoxD+xrjh4VfkIG8Ya6LvYkZqtUQGJPZjYl53ypCaUwWqo7eI0x66KBGeRo+mlBEkMSeSZ38Nw==}
@@ -1107,7 +1107,7 @@ snapshots:
       uuid: 8.0.0
       xml2js: 0.6.2
 
-  axios@1.16.1:
+  axios@1.16.1(debug@4.4.3):
     dependencies:
       follow-redirects: 1.16.0(debug@4.4.3)
       form-data: 4.0.5
@@ -1599,7 +1599,7 @@ snapshots:
 
   pg-hstore@2.3.4:
     dependencies:
-      underscore: 1.13.7
+      underscore: 1.13.9
 
   picomatch@2.3.1: {}
 
@@ -1859,7 +1859,7 @@ snapshots:
 
   typescript@5.9.3: {}
 
-  underscore@1.13.7: {}
+  underscore@1.13.9: {}
 
   undici-types@7.16.0: {}
 
