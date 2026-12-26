@@ -97,6 +97,15 @@ class TeamAddMemberSerializer(serializers.ModelSerializer):
         except User.DoesNotExist:
             raise serializers.ValidationError("User does not exist.")
 
+        # A lead may only add people they can already see in the directory, so
+        # adding someone can't be used to reach users outside their circle.
+        requester = self.context.get("user")
+        if requester is not None:
+            from users.directory_views import directory_scope
+
+            if not directory_scope(requester).filter(id=self.user.id).exists():
+                raise serializers.ValidationError("User does not exist.")
+
         return value
 
     def validate(self, attrs):

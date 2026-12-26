@@ -240,7 +240,22 @@ class TaskSerializerTests(TestCase):
         self.assigned_task.refresh_from_db()
         self.assertEqual(self.assigned_task.assigned_to_id, self.owner.id)
 
-    def test_task_update_serializer_accepts_any_user_on_personal_board(self):
+    def test_task_update_serializer_rejects_unrelated_user_on_personal_board(self):
+        # Security report finding 9: the legacy PATCH route can't push a personal
+        # task to someone who shares no team with its owner.
+        serializer = TaskUpdateSerializer(
+            self.unassigned_task,
+            data={"assigned_to": str(self.personal_assignee.id)},
+            partial=True,
+        )
+
+        self.assertFalse(serializer.is_valid())
+        self.assertIn("assigned_to", serializer.errors)
+
+    def test_task_update_serializer_accepts_teammate_on_personal_board(self):
+        team = Team.objects.create(name="Shared", created_by=self.unassigned_task.created_by)
+        TeamMember.objects.create(team=team, user=self.unassigned_task.created_by, role="member")
+        TeamMember.objects.create(team=team, user=self.personal_assignee, role="member")
         serializer = TaskUpdateSerializer(
             self.unassigned_task,
             data={"assigned_to": str(self.personal_assignee.id)},
@@ -250,10 +265,9 @@ class TaskSerializerTests(TestCase):
         self.assertTrue(serializer.is_valid(), serializer.errors)
         serializer.save()
         self.unassigned_task.refresh_from_db()
-        self.assertEqual(
-            self.unassigned_task.assigned_to_id,
-            self.personal_assignee.id,
-        )
+        self.assertEqual(self.unassigned_task.assigned_to_id, self.personal_assignee.id)
+        # The primary assignee is also in the assignees list.
+        self.assertTrue(self.unassigned_task.assignees.filter(id=self.personal_assignee.id).exists())
 
     def test_task_update_serializer_uses_board_from_context(self):
         serializer = TaskUpdateSerializer(

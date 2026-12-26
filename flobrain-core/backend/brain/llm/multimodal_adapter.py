@@ -73,10 +73,12 @@ class InsecureTransportError(RuntimeError):
 def _do_request(url: str, body: bytes, content_type: str, headers: dict, timeout: int) -> dict:
     """Execute an HTTP POST and return the parsed JSON body. Raises on failure.
 
-    Refuses (InsecureTransportError) to send an Authorization header over
-    plain HTTP to anything but loopback unless MULTIMODAL_ALLOW_HTTP is set.
+    Refuses (InsecureTransportError) to send anything over plain HTTP to
+    anything but loopback unless MULTIMODAL_ALLOW_HTTP is set.
     """
-    if "Authorization" in headers and not credentials_allowed(url):
+    # Prompts and uploads are private too, not only the key: never plain http to a
+    # public host, with or without an Authorization header.
+    if not credentials_allowed(url):
         raise InsecureTransportError(INSECURE_TRANSPORT_MESSAGE)
     all_headers = {"Content-Type": content_type, **headers}
     req = urllib.request.Request(url, data=body, headers=all_headers, method="POST")
@@ -145,7 +147,7 @@ class MultimodalLLMAdapter:
         try:
             data = _do_request(url, body, content_type, headers, self._timeout)
         except InsecureTransportError:
-            logger.error("Refusing to send MULTIMODAL_API_KEY over plain HTTP to %s", url)
+            logger.error("Refusing to call the multimodal service over plain HTTP at %s", url)
             return LLMResult(
                 generated_response="Error: the AI service connection is not secure.",
                 model=model or "unknown",

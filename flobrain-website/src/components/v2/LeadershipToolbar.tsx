@@ -1,7 +1,10 @@
 "use client";
 
 import Link from "next/link";
+import { canCreateTeams, useCurrentUser } from "@/hooks/useCurrentUser";
 import { CREATE_ACTION_ITEMS, isPathActive } from "./navigation";
+
+const CREATE_TEAM_HREF = "/leadership/teams/new";
 
 function SearchIcon() {
   return (
@@ -23,10 +26,14 @@ function SearchIcon() {
 
 /** Create Team / Project / Task buttons on the right of the leadership tab row. */
 export function LeadershipToolbar({ pathname }: { pathname: string }) {
+  const { data: user } = useCurrentUser();
+  const actions = canCreateTeams(user)
+    ? CREATE_ACTION_ITEMS
+    : CREATE_ACTION_ITEMS.filter((action) => action.href !== CREATE_TEAM_HREF);
   return (
     <div className="fb-v2-toolbar">
       <div className="fb-v2-create-actions">
-        {CREATE_ACTION_ITEMS.map((action) => {
+        {actions.map((action) => {
           const isActive = isPathActive(action.href, pathname);
           return (
             <Link

@@ -3,7 +3,9 @@ import logging
 from datetime import datetime, timezone
 from typing import cast, Optional
 
+from django.conf import settings
 from django.core.exceptions import ObjectDoesNotExist
+from django.utils import timezone as dj_timezone
 from django.db import DatabaseError, IntegrityError, transaction
 from django.http import JsonResponse
 from rest_framework import status
@@ -14,8 +16,20 @@ from rest_framework_simplejwt.authentication import JWTAuthentication
 
 from memory.services import purge_owner_memories
 from teams.models import TeamMember
+from teams.permissions import can_create_teams
 
-from .jwt_utils import decode_token, make_access_token, make_refresh_token
+from .auth_security import (
+    AuthRateThrottle,
+    LoginLockout,
+    issue_tokens,
+    refresh_token_hash,
+    revoke_all_tokens,
+    revoke_session_of,
+    send_verification_email,
+    user_for_token,
+    user_for_verification_token,
+)
+from .jwt_utils import decode_token
 from .models import User, UserPreferences, PresetPreferences, BlacklistedRefreshToken, UserRole
 from .serializers import (
     ChangePasswordSerializer,
@@ -26,7 +40,7 @@ from .serializers import (
     UserPreferencesSerializer,
     PresetPreferencesSerializer,
 )
-from flobrain.api_errors import bad_request, conflict, not_found, server_error, unauthorized, validation_error
+from flobrain.api_errors import bad_request, conflict, error_response, not_found, server_error, unauthorized, validation_error
 
 logger = logging.getLogger(__name__)
 _UserManager = getattr(User, "objects")
@@ -39,19 +53,17 @@ def home(request):
 # --- Auth API (moved from root api app); uses users.models.User ---
 
 class RegisterView(APIView):
+    throttle_classes = [AuthRateThrottle]
+
     def post(self, request):
         try:
             serializer = RegisterSerializer(data=request.data)
             if serializer.is_valid():
                 user = cast(User, serializer.save())
-                return Response(
-                    {
-                        "access_token": make_access_token(str(user.id)),
-                        "refresh_token": make_refresh_token(str(user.id)),
-                        "userId": str(user.id),
-                    },
-                    status=status.HTTP_201_CREATED,
-                )
+                # Best effort: the account works without it, but email-matched data
+                # (the Notion mirror) is only linked once the address is confirmed.
+                send_verification_email(user)
+                return Response(issue_tokens(user), status=status.HTTP_201_CREATED)
             return validation_error(serializer.errors)
         except IntegrityError:
             return conflict("Email is already registered")
@@ -63,26 +75,32 @@ class RegisterView(APIView):
             return server_error("Registration failed. Please try again later.")
 
 
+LOCKED_OUT_MESSAGE = "Too many failed sign-in attempts. Try again in 15 minutes."
+
+
 class LoginView(APIView):
+    throttle_classes = [AuthRateThrottle]
+
     def post(self, request):
         try:
             data = request.data if request.data is not None else {}
+            email = data.get("email") if hasattr(data, "get") else None
+            if isinstance(email, str) and LoginLockout.is_locked(email):
+                response = error_response(LOCKED_OUT_MESSAGE, status.HTTP_429_TOO_MANY_REQUESTS)
+                response["Retry-After"] = str(LoginLockout.window())
+                return response
             serializer = LoginSerializer(data=data)
             if serializer.is_valid():
                 validated = serializer.validated_data
                 assert validated is not None
                 user = cast(User, validated["user"])  # type: ignore[reportIndexIssue]
-                return Response(
-                    {
-                        "access_token": make_access_token(str(user.id)),
-                        "refresh_token": make_refresh_token(str(user.id)),
-                        "userId": str(user.id),
-                    },
-                )
+                LoginLockout.clear(email)
+                return Response(issue_tokens(user))
             errors = serializer.errors
             if set(errors) - {"non_field_errors"}:
                 # A required field is missing or malformed.
                 return validation_error(errors)
+            LoginLockout.record_failure(email)
             return unauthorized("Invalid email or password.")
         except Exception:
             logger.exception("Login failed")
@@ -90,14 +108,47 @@ class LoginView(APIView):
 
 
 def _hash_refresh_token(token: str) -> str:
-    return hashlib.sha256(token.encode()).hexdigest()
+    return refresh_token_hash(token)
+
+
+def _blacklist_refresh(token: str, payload: dict) -> None:
+    exp = payload.get("exp")
+    expires_at = (
+        datetime.fromtimestamp(exp, tz=timezone.utc)
+        if exp is not None
+        else datetime.now(timezone.utc)
+    )
+    BlacklistedRefreshToken.objects.update_or_create(
+        token_hash=_hash_refresh_token(token),
+        defaults={"expires_at": expires_at},
+    )
+
+
+def _retire_for_rotation(token: str, payload: dict) -> bool:
+    """Blacklist a refresh token being rotated. False if another request already did.
+
+    A plain insert against the unique hash, so of two refreshes racing with the
+    same token only one gets new tokens.
+    """
+    exp = payload.get("exp")
+    expires_at = (
+        datetime.fromtimestamp(exp, tz=timezone.utc) if exp is not None else datetime.now(timezone.utc)
+    )
+    try:
+        with transaction.atomic():
+            BlacklistedRefreshToken.objects.create(
+                token_hash=_hash_refresh_token(token), expires_at=expires_at
+            )
+    except IntegrityError:
+        return False
+    return True
 
 
 class LogoutView(APIView):
     """
-    POST with userId and refresh_token. Blacklists the refresh token server-side.
-    refresh_token is required — logout without it would succeed without revoking the token.
-    Requires a valid Bearer access token.
+    POST with refresh_token. Ends the sign-in session server-side: the refresh
+    token is blacklisted and the session revoked, so its access tokens stop
+    working too. Requires a valid Bearer access token.
     """
 
     def post(self, request):
@@ -111,21 +162,17 @@ class LogoutView(APIView):
                 return validation_error({"refresh_token": ["This field is required."]})
 
             payload = decode_token(refresh_token)
-            if payload and payload.get("type") == "refresh" and payload.get("sub") == user_id:
-                exp = payload.get("exp")
-                expires_at = (
-                    datetime.fromtimestamp(exp, tz=timezone.utc)
-                    if exp is not None
-                    else datetime.now(timezone.utc)
-                )
-                token_hash = _hash_refresh_token(refresh_token)
-                BlacklistedRefreshToken.objects.update_or_create(
-                    token_hash=token_hash,
-                    defaults={"expires_at": expires_at},
-                )
-            else:
+            if not (payload and payload.get("type") == "refresh" and payload.get("sub") == user_id):
                 # Token doesn't belong to this user or is not a refresh token
                 return bad_request("Invalid refresh token.")
+
+            _blacklist_refresh(refresh_token, payload)
+            revoke_session_of(payload)
+            # The access token used for this request may belong to the same session or,
+            # for tokens issued before sessions existed, to none: revoke it as well.
+            access_payload = getattr(request, "_flobrain_token_payload", None) or {}
+            if access_payload.get("sid") and access_payload.get("sid") != payload.get("sid"):
+                revoke_session_of(access_payload)
 
             return Response({"message": "Logged out successfully"})
         except Exception:
@@ -134,43 +181,111 @@ class LogoutView(APIView):
 
 
 class RefreshView(APIView):
+    """POST {refresh}: rotate the refresh token.
+
+    Returns a new access token and a new refresh token for the same session; the
+    old refresh token is blacklisted. Presenting an already-rotated refresh token
+    again means it was copied, so the whole session is revoked.
+    """
+
+    throttle_classes = [AuthRateThrottle]
+
     def post(self, request):
         try:
-            refresh = request.data.get("refresh")
+            refresh = request.data.get("refresh") or request.data.get("refresh_token")
             if not refresh:
                 return validation_error({"refresh": ["This field is required."]})
             payload = decode_token(refresh)
             if not payload or payload.get("type") != "refresh":
                 return unauthorized("Invalid or expired refresh token")
-            if BlacklistedRefreshToken.objects.filter(token_hash=_hash_refresh_token(refresh)).exists():
+            retired = BlacklistedRefreshToken.objects.filter(token_hash=_hash_refresh_token(refresh)).first()
+            if retired is not None:
+                # Reuse of a rotated or signed-out token means it was copied: end the
+                # session. A few seconds' grace covers two tabs refreshing at once.
+                grace = int(getattr(settings, "REFRESH_REUSE_GRACE_SECONDS", 30))
+                if (dj_timezone.now() - retired.created_at).total_seconds() > grace:
+                    revoke_session_of(payload)
                 return unauthorized("Token has been revoked. Please sign in again.")
-            user_id = payload.get("sub")
-            if not user_id:
-                return unauthorized("Invalid token")
-            if not getattr(User, "objects").filter(id=user_id).exists():
-                return unauthorized("User not found")
-            return Response({"access": make_access_token(user_id)})
+            user, payload = user_for_token(refresh, "refresh")
+            if user is None or payload is None:
+                return unauthorized("Invalid or expired refresh token")
+            if not _retire_for_rotation(refresh, payload):
+                return unauthorized("Token has been revoked. Please sign in again.")
+            tokens = issue_tokens(user, sid=payload.get("sid"))
+            return Response({
+                "access": tokens["access_token"],
+                "refresh": tokens["refresh_token"],
+                # Same names as sign-in, for clients that share the handler.
+                "access_token": tokens["access_token"],
+                "refresh_token": tokens["refresh_token"],
+            })
         except Exception:
+            logger.exception("Token refresh failed")
             return unauthorized("Invalid or expired token")
 
+
+class VerifyEmailView(APIView):
+    """POST {token}: confirm the address from the link in the verification email."""
+
+    throttle_classes = [AuthRateThrottle]
+
+    def post(self, request):
+        token = request.data.get("token") if hasattr(request.data, "get") else None
+        if not isinstance(token, str) or not token or len(token) > 1000:
+            return validation_error({"token": ["This field is required."]})
+        user = user_for_verification_token(token)
+        if user is None:
+            return bad_request("This confirmation link is invalid or has expired.")
+        if user.email_verified_at is None:
+            user.email_verified_at = dj_timezone.now()
+            user.save(update_fields=["email_verified_at"])
+            # Link the Notion mirror now instead of waiting for the next sync.
+            try:
+                from notion_sync.sync import link_members_to_users
+
+                link_members_to_users()
+            except Exception:
+                logger.exception("Linking Notion members after email verification failed")
+        return Response({"message": "Email confirmed.", "email_verified": True})
+
+
+class ResendVerificationView(APIView):
+    """POST: send the confirmation email again (signed-in users)."""
+
+    throttle_classes = [AuthRateThrottle]
+
+    def post(self, request):
+        user = get_user_from_request(request)
+        if not user:
+            return unauthorized()
+        if user.email_verified_at is not None:
+            return Response({"message": "Email is already confirmed.", "email_verified": True})
+        if not send_verification_email(user):
+            return error_response(
+                "The confirmation email could not be sent. Please try again later.",
+                status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+        return Response({"message": "Confirmation email sent.", "email_verified": False})
+
 def get_user_from_request(request) -> Optional[User]:
-    """Extract User from Authorization: Bearer <access_token>. Returns None if invalid/missing."""
+    """User for ``Authorization: Bearer <access_token>``, or None.
+
+    None also when the token's session was signed out or the password was
+    changed after it was issued (see users.auth_security.user_for_token).
+    """
     auth = request.META.get("HTTP_AUTHORIZATION") or ""
     if not auth.startswith("Bearer "):
         return None
     token = auth[7:].strip()
     if not token:
         return None
-    payload = decode_token(token)
-    if not payload or payload.get("type") != "access":
-        return None
-    user_id = payload.get("sub")
-    if not user_id:
-        return None
-    try:
-        return _UserManager.get(id=user_id)
-    except (User.DoesNotExist, AttributeError):
-        return None
+    user, payload = user_for_token(token, "access")
+    if user is not None:
+        try:
+            request._flobrain_token_payload = payload
+        except AttributeError:
+            pass
+    return user
 
 
 def _profile_payload(user):
@@ -191,6 +306,8 @@ def _profile_payload(user):
         "is_admin": user.roles.filter(name="admin").exists(),
         "is_team_lead": bool(lead_team_ids),
         "lead_team_ids": lead_team_ids,
+        "can_create_teams": can_create_teams(user),
+        "email_verified": user.email_verified_at is not None,
     }
 
 
@@ -220,6 +337,8 @@ class ProfileView(APIView):
         if not serializer.is_valid():
             return validation_error(serializer.errors)
         serializer.save()
+        if getattr(serializer, "email_changed", False):
+            send_verification_email(user)
         return Response(_profile_payload(user))
 
 
@@ -237,7 +356,10 @@ class ChangePasswordView(APIView):
         if not serializer.is_valid():
             return validation_error(serializer.errors)
         serializer.save()
-        return Response({"message": "Password updated successfully"})
+        # Every session signed in with the old password ends; this one continues
+        # with the fresh tokens returned here.
+        revoke_all_tokens(user)
+        return Response({"message": "Password updated successfully", **issue_tokens(user)})
 
 
 class DeleteAccountView(APIView):

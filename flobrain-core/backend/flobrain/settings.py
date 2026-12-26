@@ -322,8 +322,26 @@ REST_FRAMEWORK = {
         "v2_write": os.environ.get("THROTTLE_V2_WRITE", "120/min"),
         "v2_upload": os.environ.get("THROTTLE_V2_UPLOAD", "20/min"),
         "v2_admin": os.environ.get("THROTTLE_V2_ADMIN", "6/min"),
+        # Register / sign-in / refresh / email confirmation, per client IP.
+        "auth": os.environ.get("THROTTLE_AUTH", "20/min"),
     },
+    # How many proxies put X-Forwarded-For in front of Django, so throttles key on
+    # the real client IP: 1 behind the AWS load balancer, 0 when nothing is in
+    # front (then REMOTE_ADDR is used and the header, which a client could forge, is ignored).
+    "NUM_PROXIES": int(os.environ.get("TRUSTED_PROXY_COUNT", "0" if DEBUG else "1")),
 }
+
+# Sign-in lockout: this many failed attempts for one email lock it for the window.
+LOGIN_MAX_FAILURES = int(os.environ.get("LOGIN_MAX_FAILURES", "5"))
+LOGIN_LOCKOUT_SECONDS = int(os.environ.get("LOGIN_LOCKOUT_SECONDS", str(15 * 60)))
+# A rotated refresh token used again within this many seconds (two tabs refreshing
+# together) is refused without ending the session; later reuse ends it.
+REFRESH_REUSE_GRACE_SECONDS = int(os.environ.get("REFRESH_REUSE_GRACE_SECONDS", "30"))
+
+# The web app's address, for links in emails (email confirmation). Empty = the
+# first CORS_ALLOWED_ORIGINS entry.
+FRONTEND_URL = os.environ.get("FRONTEND_URL", "").strip().rstrip("/")
+EMAIL_VERIFICATION_MAX_AGE_SECONDS = int(os.environ.get("EMAIL_VERIFICATION_MAX_AGE_SECONDS", str(48 * 3600)))
 
 SPECTACULAR_SETTINGS = {
     "TITLE": "FloBrain Backend API",
@@ -342,10 +360,9 @@ EMAIL_HOST_USER = os.environ.get("SMTP_USER", "")
 EMAIL_HOST_PASSWORD = os.environ.get("SMTP_PASS", "")
 SALES_EMAIL = os.environ.get("SALES_EMAIL", "")
 
-# LLM / multimodal worker. Production chat was a stub until this URL is set.
-MULTIMODAL_SERVICE_URL = os.environ.get(
-    "MULTIMODAL_SERVICE_URL", "http://35.153.90.219:8000"
-).rstrip("/")
+# LLM / multimodal worker. No built-in default: an unset URL must fail loudly
+# (system check keys.E003) rather than send prompts to a hardcoded host.
+MULTIMODAL_SERVICE_URL = os.environ.get("MULTIMODAL_SERVICE_URL", "").strip().rstrip("/")
 MULTIMODAL_API_KEY = os.environ.get("MULTIMODAL_API_KEY", "")
 # Credentials (API key, request tokens) go to the multimodal service only over
 # https, or loopback. True only when the URL is on a private network (VPC

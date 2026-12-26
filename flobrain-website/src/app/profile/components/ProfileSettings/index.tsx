@@ -4,6 +4,8 @@ import { useState, useEffect, useCallback, type ChangeEvent, type FormEvent } fr
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Trash2, Pencil } from "lucide-react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { settingsKeys } from "@/lib/api/settings";
 import { useAuth } from "@/contexts/AuthContext";
 import { api } from "@/lib/api";
 import { SettingsNestedModal } from "../SettingsNestedModal";
@@ -22,6 +24,10 @@ export default function ProfileSettings() {
   const { isAuthenticated, logout } = useAuth();
   const router = useRouter();
   const [profile, setProfile] = useState<{ fullName: string; email: string } | null>(null);
+  // False only when the backend says the address is unconfirmed (older backends omit it).
+  const [emailVerified, setEmailVerified] = useState(true);
+  const resend = useMutation({ mutationFn: () => api.resendVerificationEmail() });
+  const queryClient = useQueryClient();
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
@@ -53,6 +59,7 @@ export default function ProfileSettings() {
     };
     setProfile(data);
     setFormData(data);
+    setEmailVerified(res.data.email_verified !== false);
   }, [isAuthenticated]);
 
   useEffect(() => {
@@ -79,6 +86,7 @@ export default function ProfileSettings() {
       };
       setProfile(data);
       setFormData(data);
+      setEmailVerified(res.data.email_verified !== false);
     };
     load();
     return () => {
@@ -142,6 +150,10 @@ export default function ProfileSettings() {
     }
     setSaveStatus("saved");
     setProfile({ fullName: res.data.fullName, email: res.data.email });
+    setEmailVerified(res.data.email_verified !== false);
+    // Name and confirmation state are shown elsewhere (top bar, email reminder).
+    void queryClient.invalidateQueries({ queryKey: settingsKeys.profile });
+    void queryClient.invalidateQueries({ queryKey: ["profile"] });
     setTimeout(() => closeEditModal(), 800);
   };
 
@@ -210,6 +222,26 @@ export default function ProfileSettings() {
           <p className="truncate font-medium text-[var(--fb-brain-heading)]">{profile?.fullName || "—"}</p>
           <p className={cn(settingsTextMuted, "mt-3")}>Email Address</p>
           <p className="truncate text-[var(--fb-brain-text)]">{profile?.email || "—"}</p>
+          {!emailVerified && (
+            <div className="mt-2 space-y-1">
+              <p className={settingsTextMuted}>
+                Not confirmed yet. Your Notion tasks and hours appear once you open the link we emailed you.
+              </p>
+              <button
+                type="button"
+                className={settingsBtnSecondary}
+                disabled={resend.isPending}
+                onClick={() => resend.mutate()}
+              >
+                {resend.isPending ? "Sending…" : "Resend confirmation email"}
+              </button>
+              {resend.data && (
+                <p className={settingsTextMuted} role="status">
+                  {resend.data.error ?? "Confirmation email sent. Check your inbox."}
+                </p>
+              )}
+            </div>
+          )}
         </div>
         {isAuthenticated && (
           <button

@@ -7,7 +7,7 @@ from django.conf import settings
 
 from .models import MemoryNode
 from .tier_2 import retrieve_memories
-from .tier_3 import retrieve_from_cold_storage
+from .tier_3 import node_vault_uri, retrieve_from_cold_storage
 
 logger = logging.getLogger(__name__)
 
@@ -92,8 +92,8 @@ class LosslessContextAssembler:
 
     def _hydrate_archived(self, node_id: str, owner_id: str) -> str:
         """Read an archive-only memory through its vault_uri; only the caller's own node."""
-        node = MemoryNode.objects.filter(id=node_id, owner_id=owner_id).only("metadata").first()
-        vault_uri = (node.metadata or {}).get("vault_uri") if node else None
+        node = MemoryNode.objects.filter(id=node_id, owner_id=owner_id).only("id", "metadata").first()
+        vault_uri = node_vault_uri(node.id, node.metadata) if node else None
         if not vault_uri:
             return ""
         restored = retrieve_from_cold_storage(vault_uri)

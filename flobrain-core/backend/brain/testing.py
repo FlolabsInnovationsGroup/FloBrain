@@ -4,8 +4,17 @@
 import email.parser
 import email.policy
 import json
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from unittest.mock import MagicMock, patch
+
+from django.conf import settings
+from django.test import override_settings
+
+from flobrain.outbound import credentials_allowed
+
+# Loopback is always allowed over http, so the fake is reached whatever the
+# environment configures (CI uses a private 10.x address, which is refused).
+FAKE_MULTIMODAL_URL = "http://127.0.0.1:9"
 
 
 def _parse_multipart(body: bytes, content_type: str) -> dict[str, str]:
@@ -52,8 +61,13 @@ def capture_multimodal_requests(
         response.__enter__.return_value = response
         return response
 
-    with patch(
-        "brain.llm.multimodal_adapter.urllib.request.urlopen",
-        side_effect=fake_urlopen,
-    ):
+    with ExitStack() as stack:
+        configured = getattr(settings, "MULTIMODAL_SERVICE_URL", "") or ""
+        if not configured or not credentials_allowed(configured):
+            # Keep a URL a test set on purpose (e.g. localhost); replace only one
+            # the adapter would refuse, so the request reaches the fake below.
+            stack.enter_context(override_settings(MULTIMODAL_SERVICE_URL=FAKE_MULTIMODAL_URL))
+        stack.enter_context(
+            patch("brain.llm.multimodal_adapter.urllib.request.urlopen", side_effect=fake_urlopen)
+        )
         yield captured

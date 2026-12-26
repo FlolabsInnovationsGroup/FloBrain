@@ -28,7 +28,7 @@ NOTION_TEAM = "2a2a1576-9551-80ec-bf33-d12fa39040ee"
 
 
 def make_user(name):
-    return User.objects.create(username=name, email=f"{name}@example.test", password_hash="x")
+    return User.objects.create(username=name, email=f"{name}@example.test", password_hash="x", email_verified_at=timezone.now())
 
 
 class Base(TestCase):

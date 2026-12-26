@@ -36,6 +36,8 @@ export function SignInCard() {
   useEffect(() => {
     const saved = localStorage.getItem(REMEMBERED_USERNAME_KEY);
     if (saved) {
+      // localStorage is only readable after mount; reading it during render would break hydration.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setUsername(saved);
       setRemember(true);
     }
@@ -64,7 +66,9 @@ export function SignInCard() {
         router.push("/dashboard");
         return;
       }
-      setPasswordError(CREDENTIAL_ERROR);
+      // 429: the account is locked after repeated failures, or this network sent
+      // too many attempts. Show the backend's message (it says how long to wait).
+      setPasswordError(result.status === 429 && result.error ? result.error : CREDENTIAL_ERROR);
     } catch {
       setPasswordError(CREDENTIAL_ERROR);
     } finally {

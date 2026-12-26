@@ -1,6 +1,8 @@
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { screen, fireEvent, waitFor } from "@testing-library/react";
+import { renderWithProviders as render } from "@/test/render";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import ProfileSettings from "./index";
+import { api } from "@/lib/api";
 
 const mockProfile = {
   id: "1",
@@ -31,6 +33,9 @@ vi.mock("@/lib/api", () => ({
         error: undefined,
         status: 200,
       })
+    ),
+    resendVerificationEmail: vi.fn(() =>
+      Promise.resolve({ data: { message: "sent" }, error: undefined, status: 200 })
     ),
   },
 }));
@@ -178,5 +183,23 @@ describe("ProfileSettings Component", () => {
     expect(screen.getByRole("dialog")).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: /cancel/i }));
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("hides the confirmation notice for a confirmed email", async () => {
+    render(<ProfileSettings />);
+    await screen.findByText("John Doe");
+    expect(screen.queryByText("Resend confirmation email")).not.toBeInTheDocument();
+  });
+
+  it("offers to resend the confirmation email while the address is unconfirmed", async () => {
+    vi.mocked(api.getProfile).mockResolvedValueOnce({
+      data: { ...mockProfile, email_verified: false },
+      error: undefined,
+      status: 200,
+    });
+    render(<ProfileSettings />);
+    fireEvent.click(await screen.findByText("Resend confirmation email"));
+    expect(await screen.findByRole("status")).toHaveTextContent("Confirmation email sent");
+    expect(api.resendVerificationEmail).toHaveBeenCalledTimes(1);
   });
 });

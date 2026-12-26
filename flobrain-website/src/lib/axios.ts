@@ -30,32 +30,55 @@ function shouldAttemptTokenRefresh(url: string | undefined): boolean {
   return !/\/api\/auth\/(signin|register|refresh)\/?$/.test(requestPath(url));
 }
 
-async function refreshAccessToken() {
-  if (typeof window === "undefined") {
-    throw new Error("Cannot refresh token on server");
-  }
+/**
+ * The backend rotates refresh tokens: each refresh returns a new refresh token
+ * and retires the old one, and using a retired one again ends the session. So
+ * every 401 that arrives while a refresh is running waits for that one request
+ * instead of starting its own.
+ */
+let refreshInFlight: Promise<string> | null = null;
 
+async function requestNewAccessToken(): Promise<string> {
   const refreshToken = localStorage.getItem(REFRESH_TOKEN_KEY);
 
   if (!refreshToken) {
     throw new Error("No refresh token");
   }
 
-  const response = await axios.post(
-    `${getBaseUrl()}/api/auth/refresh/`,
-    {
+  try {
+    const response = await axios.post(`${getBaseUrl()}/api/auth/refresh/`, {
       refresh: refreshToken,
+    });
+
+    const newAccessToken: string = response.data.access;
+    localStorage.setItem(ACCESS_TOKEN_KEY, newAccessToken);
+    const newRefreshToken: unknown = response.data.refresh;
+    if (typeof newRefreshToken === "string" && newRefreshToken) {
+      localStorage.setItem(REFRESH_TOKEN_KEY, newRefreshToken);
     }
-  );
+    return newAccessToken;
+  } catch (error) {
+    // Another tab may have rotated the token first: use what it stored.
+    const latest = localStorage.getItem(REFRESH_TOKEN_KEY);
+    const latestAccess = localStorage.getItem(ACCESS_TOKEN_KEY);
+    if (latest && latest !== refreshToken && latestAccess) {
+      return latestAccess;
+    }
+    throw error;
+  }
+}
 
-  const newAccessToken = response.data.access;
+async function refreshAccessToken(): Promise<string> {
+  if (typeof window === "undefined") {
+    throw new Error("Cannot refresh token on server");
+  }
 
-  localStorage.setItem(
-    ACCESS_TOKEN_KEY,
-    newAccessToken
-  );
-
-  return newAccessToken;
+  if (!refreshInFlight) {
+    refreshInFlight = requestNewAccessToken().finally(() => {
+      refreshInFlight = null;
+    });
+  }
+  return refreshInFlight;
 }
 
 export const apiClient = axios.create({
