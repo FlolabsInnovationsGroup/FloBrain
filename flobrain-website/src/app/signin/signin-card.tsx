@@ -36,6 +36,8 @@ export function SignInCard() {
   useEffect(() => {
     const saved = localStorage.getItem(REMEMBERED_USERNAME_KEY);
     if (saved) {
+      // localStorage is only readable after mount; reading it during render would break hydration.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setUsername(saved);
       setRemember(true);
     }

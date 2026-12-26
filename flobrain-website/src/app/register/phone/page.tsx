@@ -46,6 +46,8 @@ export default function ActivatePhonePage() {
       router.replace("/register");
       return;
     }
+    // The draft lives in browser storage, so it can only be read after mount.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setReady(true);
   }, [router]);
 
