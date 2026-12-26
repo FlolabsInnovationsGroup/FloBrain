@@ -1,5 +1,3 @@
-from typing import List, Optional
-
 from pydantic import BaseModel, Field
 
 from app.core.config import settings
@@ -18,14 +16,14 @@ class TranscriptionSegment(BaseModel):
 
 class TranscriptionResponse(BaseModel):
     text: str
-    segments: List[TranscriptionSegment] = []
+    segments: list[TranscriptionSegment] = []
 
 
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=settings.MAX_MESSAGE_CHARS)
-    voice_id: Optional[str] = Field(default=DEFAULT_VOICE_ID, pattern=VOICE_ID_PATTERN)
+    voice_id: str | None = Field(default=DEFAULT_VOICE_ID, pattern=VOICE_ID_PATTERN)
 
 
 class ChatResponse(BaseModel):
     response_text: str
-    audio_content: Optional[str] = None  # Base64 encoded audio
+    audio_content: str | None = None  # Base64 encoded audio

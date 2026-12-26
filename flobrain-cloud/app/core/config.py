@@ -1,5 +1,3 @@
-from typing import List, Optional
-
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -8,17 +6,17 @@ class Settings(BaseSettings):
     PROJECT_NAME: str = "Caipo Backend"
     API_V1_STR: str = "/api/v1"
 
-    OPENAI_API_KEY: Optional[str] = None
-    ELEVENLABS_API_KEY: Optional[str] = None
+    OPENAI_API_KEY: str | None = None
+    ELEVENLABS_API_KEY: str | None = None
 
     # Every /api/v1 route requires "Authorization: Bearer <SERVICE_API_KEY>"
     # (or "X-API-Key"). Without it set, those routes answer 503: the service
     # never runs open to the internet.
-    SERVICE_API_KEY: Optional[str] = None
+    SERVICE_API_KEY: str | None = None
 
     # Browser origins allowed to call the service (comma-separated). Empty = none;
     # server-to-server callers don't need CORS.
-    CORS_ALLOWED_ORIGINS: List[str] = []
+    CORS_ALLOWED_ORIGINS: list[str] = []
 
     # Request limits (security report findings 1 and 2).
     MAX_UPLOAD_BYTES: int = 25 * 1024 * 1024

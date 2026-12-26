@@ -4,6 +4,7 @@ Starlette parses multipart uploads (and JSON) before the route runs, so the
 route's own checks come too late to stop a 300 MB upload from being read to disk.
 This ASGI middleware stops reading as soon as the body passes the limit.
 """
+
 from app.core.config import settings
 
 JSON_BODY_LIMIT = 256 * 1024
@@ -21,11 +22,16 @@ class _TooLarge(Exception):
 
 async def _send_413(send):
     body = b'{"detail":"The request body is too large."}'
-    await send({
-        "type": "http.response.start",
-        "status": 413,
-        "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode())],
-    })
+    await send(
+        {
+            "type": "http.response.start",
+            "status": 413,
+            "headers": [
+                (b"content-type", b"application/json"),
+                (b"content-length", str(len(body)).encode()),
+            ],
+        }
+    )
     await send({"type": "http.response.body", "body": body})
 
 

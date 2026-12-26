@@ -1,10 +1,14 @@
+import logging
 import os
 import threading
+
 import faiss  # type: ignore
 import numpy as np
 from openai import OpenAI
+
 from app.core.config import settings
-import logging
+
+logger = logging.getLogger(__name__)
 
 
 class VectorDBService:
@@ -12,7 +16,10 @@ class VectorDBService:
         self.index_path = index_path
         self.dimension = 1536  # OpenAI text-embedding-ada-002 dimension
         self.client = (
-            OpenAI(api_key=settings.OPENAI_API_KEY, timeout=settings.UPSTREAM_TIMEOUT_SECONDS)
+            OpenAI(
+                api_key=settings.OPENAI_API_KEY,
+                timeout=settings.UPSTREAM_TIMEOUT_SECONDS,
+            )
             if settings.OPENAI_API_KEY
             else None
         )
@@ -24,8 +31,8 @@ class VectorDBService:
         if os.path.exists(self.index_path):
             try:
                 return faiss.read_index(self.index_path)
-            except Exception as e:
-                logging.error(f"Failed to load index: {e}. Creating new one.")
+            except Exception:
+                logger.exception("Failed to load the vector index; creating a new one.")
 
         return faiss.IndexFlatIP(self.dimension)
 

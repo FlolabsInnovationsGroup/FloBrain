@@ -1,5 +1,6 @@
 import os
 import tempfile
+from typing import Annotated
 
 from fastapi import APIRouter, File, HTTPException, UploadFile, status
 
@@ -48,26 +49,32 @@ def _save_limited(upload: UploadFile, suffix: str) -> str:
             raise
     if written == 0:
         os.remove(path)
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="The file is empty.")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="The file is empty."
+        )
     return path
 
 
 # Plain `def` so the blocking upload copy and Whisper call run in the thread pool.
 @router.post("/transcribe", response_model=TranscriptionResponse)
-def transcribe_audio(file: UploadFile = File(...)):
+def transcribe_audio(file: Annotated[UploadFile, File()]):
     suffix = os.path.splitext(file.filename or "")[1].lower()
     content_type = (file.content_type or "").split(";")[0].strip().lower()
     if suffix not in ALLOWED_AUDIO or content_type not in ALLOWED_AUDIO[suffix]:
         raise HTTPException(
             status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
-            detail="Unsupported audio type. Allowed: " + ", ".join(sorted(ALLOWED_AUDIO)) + ".",
+            detail="Unsupported audio type. Allowed: "
+            + ", ".join(sorted(ALLOWED_AUDIO))
+            + ".",
         )
 
     tmp_path = _save_limited(file, suffix)
     try:
         result = transcription.transcribe_audio(tmp_path)
         if "error" in result:
-            raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Transcription failed.")
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY, detail="Transcription failed."
+            )
 
         text = result.get("text", "")
         segments = [

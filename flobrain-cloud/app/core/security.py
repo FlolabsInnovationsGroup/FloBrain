@@ -1,24 +1,24 @@
 """Authentication and rate limiting for every /api/v1 route."""
+
 import hmac
 import threading
 import time
 from collections import defaultdict, deque
-from typing import Optional
 
 from fastapi import Header, HTTPException, Request, status
 
 from app.core.config import settings
 
 
-def _presented_key(authorization: Optional[str], x_api_key: Optional[str]) -> str:
+def _presented_key(authorization: str | None, x_api_key: str | None) -> str:
     if authorization and authorization.lower().startswith("bearer "):
         return authorization[7:].strip()
     return (x_api_key or "").strip()
 
 
 def require_api_key(
-    authorization: Optional[str] = Header(default=None),
-    x_api_key: Optional[str] = Header(default=None),
+    authorization: str | None = Header(default=None),
+    x_api_key: str | None = Header(default=None),
 ) -> str:
     expected = settings.SERVICE_API_KEY or ""
     if not expected:
@@ -40,7 +40,7 @@ class _SlidingWindowLimiter:
     """In-process limit of N requests per minute per client (one worker process)."""
 
     def __init__(self) -> None:
-        self._hits = defaultdict(deque)
+        self._hits: defaultdict[str, deque[float]] = defaultdict(deque)
         self._lock = threading.Lock()
 
     def allow(self, key: str, limit: int, window: float = 60.0) -> bool:
