@@ -6,6 +6,7 @@ import { Users } from "lucide-react";
 import { EmptyState, NoPermissionState } from "@/components/states";
 import { apiErrorMessage, apiErrorStatus } from "@/lib/api/common";
 import { fetchTeams, teamsKeys, type TeamApi } from "@/lib/api/teams";
+import { canCreateTeams, useCurrentUser } from "@/hooks/useCurrentUser";
 import { TeamCard } from "./TeamCard";
 import type { Team } from "./types";
 
@@ -33,6 +34,7 @@ function Shell({ children }: { children: React.ReactNode }) {
 }
 
 export function TeamsOverview() {
+  const { data: user } = useCurrentUser();
   const { data, isPending, isError, error, refetch } = useQuery({
     queryKey: teamsKeys.all,
     queryFn: fetchTeams,
@@ -79,11 +81,13 @@ export function TeamsOverview() {
             title="No teams yet"
             description="Teams you lead or belong to will appear here."
           />
-          <p className="text-center">
-            <Link href="/leadership/teams/new" className="fb-teams-btn">
-              Create a team
-            </Link>
-          </p>
+          {canCreateTeams(user) && (
+            <p className="text-center">
+              <Link href="/leadership/teams/new" className="fb-teams-btn">
+                Create a team
+              </Link>
+            </p>
+          )}
         </>
       ) : (
         <div className="grid grid-cols-1 items-stretch gap-6 md:grid-cols-2 lg:grid-cols-3">

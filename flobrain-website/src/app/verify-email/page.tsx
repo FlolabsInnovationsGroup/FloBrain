@@ -2,7 +2,8 @@
 
 import { Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { settingsKeys } from "@/lib/api/settings";
 import { AuthLogo, AuthShell, SuccessMark } from "@/components/auth/AuthChrome";
 import { api } from "@/lib/api";
 
@@ -12,10 +13,19 @@ const MISSING_TOKEN = "This confirmation link is incomplete. Open the link from 
 function VerifyEmail() {
   const router = useRouter();
   const token = useSearchParams().get("token") ?? "";
+  const queryClient = useQueryClient();
   // Confirming the same link twice is harmless on the backend, but send it once.
   const result = useQuery({
     queryKey: ["verify-email", token],
-    queryFn: () => api.verifyEmail(token),
+    queryFn: async () => {
+      const res = await api.verifyEmail(token);
+      if (!res.error) {
+        // Drop the cached "not confirmed" profile so the reminder disappears.
+        void queryClient.invalidateQueries({ queryKey: settingsKeys.profile });
+        void queryClient.invalidateQueries({ queryKey: ["profile"] });
+      }
+      return res;
+    },
     enabled: Boolean(token),
     retry: false,
     staleTime: Infinity,

@@ -4,7 +4,8 @@ import { useState, useEffect, useCallback, type ChangeEvent, type FormEvent } fr
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Trash2, Pencil } from "lucide-react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { settingsKeys } from "@/lib/api/settings";
 import { useAuth } from "@/contexts/AuthContext";
 import { api } from "@/lib/api";
 import { SettingsNestedModal } from "../SettingsNestedModal";
@@ -26,6 +27,7 @@ export default function ProfileSettings() {
   // False only when the backend says the address is unconfirmed (older backends omit it).
   const [emailVerified, setEmailVerified] = useState(true);
   const resend = useMutation({ mutationFn: () => api.resendVerificationEmail() });
+  const queryClient = useQueryClient();
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
@@ -149,6 +151,9 @@ export default function ProfileSettings() {
     setSaveStatus("saved");
     setProfile({ fullName: res.data.fullName, email: res.data.email });
     setEmailVerified(res.data.email_verified !== false);
+    // Name and confirmation state are shown elsewhere (top bar, email reminder).
+    void queryClient.invalidateQueries({ queryKey: settingsKeys.profile });
+    void queryClient.invalidateQueries({ queryKey: ["profile"] });
     setTimeout(() => closeEditModal(), 800);
   };
 

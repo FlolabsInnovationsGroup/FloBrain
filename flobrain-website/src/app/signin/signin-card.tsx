@@ -66,7 +66,9 @@ export function SignInCard() {
         router.push("/dashboard");
         return;
       }
-      setPasswordError(CREDENTIAL_ERROR);
+      // 429: the account is locked after repeated failures, or this network sent
+      // too many attempts. Show the backend's message (it says how long to wait).
+      setPasswordError(result.status === 429 && result.error ? result.error : CREDENTIAL_ERROR);
     } catch {
       setPasswordError(CREDENTIAL_ERROR);
     } finally {
