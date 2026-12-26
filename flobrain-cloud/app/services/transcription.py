@@ -13,7 +13,11 @@ from app.core.config import settings
 client = None
 if settings.OPENAI_API_KEY:
     try:
-        client = OpenAI(api_key=settings.OPENAI_API_KEY)
+        client = OpenAI(
+            api_key=settings.OPENAI_API_KEY,
+            timeout=settings.UPSTREAM_TIMEOUT_SECONDS,
+            max_retries=0,  # tenacity below retries (capped)
+        )
     except OpenAIError as e:
         logging.error(f"Error initializing OpenAI client: {e}")
 else:
@@ -24,8 +28,8 @@ RETRYABLE_EXCEPTIONS = (OpenAIError,)
 
 @retry(
     retry=retry_if_exception_type(RETRYABLE_EXCEPTIONS),
-    wait=wait_exponential(multiplier=1, min=2, max=10),
-    stop=stop_after_attempt(3),
+    wait=wait_exponential(multiplier=1, min=1, max=4),
+    stop=stop_after_attempt(2),
 )
 def _transcribe_file_internal(file_path: str) -> dict:
     if not client:
@@ -56,4 +60,4 @@ def transcribe_audio(file_path: str) -> dict:
         return {"error": "Transcription failed"}
     except Exception as e:
         logging.error(f"Unexpected error during transcription: {e}")
-        return {"error": str(e)}
+        return {"error": "Transcription failed"}

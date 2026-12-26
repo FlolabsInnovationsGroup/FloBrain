@@ -1,4 +1,5 @@
 import os
+import threading
 import faiss  # type: ignore
 import numpy as np
 from openai import OpenAI
@@ -11,9 +12,13 @@ class VectorDBService:
         self.index_path = index_path
         self.dimension = 1536  # OpenAI text-embedding-ada-002 dimension
         self.client = (
-            OpenAI(api_key=settings.OPENAI_API_KEY) if settings.OPENAI_API_KEY else None
+            OpenAI(api_key=settings.OPENAI_API_KEY, timeout=settings.UPSTREAM_TIMEOUT_SECONDS)
+            if settings.OPENAI_API_KEY
+            else None
         )
         self.index = self._load_or_create_index()
+        # Requests run in a thread pool: one writer at a time on the shared index.
+        self._lock = threading.Lock()
 
     def _load_or_create_index(self):
         if os.path.exists(self.index_path):
@@ -35,13 +40,15 @@ class VectorDBService:
 
     def add_text(self, text: str):
         vec = self._get_embedding(text)
-        self.index.add(vec.reshape(1, self.dimension))
-        faiss.write_index(self.index, self.index_path)
-        return self.index.ntotal
+        with self._lock:
+            self.index.add(vec.reshape(1, self.dimension))
+            faiss.write_index(self.index, self.index_path)
+            return self.index.ntotal
 
     def search_similar(self, text: str, k=1):
         vec = self._get_embedding(text)
-        D, indices = self.index.search(vec.reshape(1, self.dimension), k)
+        with self._lock:
+            D, indices = self.index.search(vec.reshape(1, self.dimension), k)
         return D[0], indices[0]
 
 
