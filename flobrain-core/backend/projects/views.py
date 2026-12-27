@@ -49,7 +49,7 @@ def accessible_projects(user):
     if _is_admin(user):
         return qs
     team_ids = TeamMember.objects.filter(user=user).values("team_id")
-    return qs.filter(team_id__in=team_ids)
+    return qs.filter(Q(team_id__in=team_ids) | Q(created_by=user))
 
 
 def _is_team_lead(user, team_id):
@@ -62,7 +62,7 @@ def can_manage(user, project):
 
 
 def can_edit(user, project):
-    return can_manage(user, project) or project.team_lead_id == user.id
+    return can_manage(user, project) or project.created_by_id == user.id
 
 
 def _forbidden(detail):

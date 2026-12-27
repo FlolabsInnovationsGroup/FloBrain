@@ -165,21 +165,35 @@ class ProjectApiTests(TestCase):
             400,
         )
 
-    def test_project_lead_can_edit_but_not_delete(self):
+    def test_assigned_project_lead_cannot_edit_without_team_lead_or_creator_rights(self):
         self.project.team_lead = self.member
+        self.project.save()
+        self.auth(self.member)
+        detail = self.client.get(f"/api/projects/{self.project.id}/").json()
+        self.assertFalse(detail["can_edit"])
+        self.assertFalse(detail["can_delete"])
+        self.assertEqual(
+            self.client.patch(f"/api/projects/{self.project.id}/", {"name": "Renamed"}, format="json").status_code,
+            403,
+        )
+        self.auth(self.lead)
+        self.assertEqual(self.client.delete(f"/api/projects/{self.project.id}/").status_code, 204)
+
+    def test_project_creator_can_edit(self):
+        self.project.created_by = self.member
+        self.project.team_lead = self.lead
         self.project.save()
         self.auth(self.member)
         detail = self.client.get(f"/api/projects/{self.project.id}/").json()
         self.assertTrue(detail["can_edit"])
         self.assertFalse(detail["can_delete"])
-        self.assertEqual(
-            self.client.patch(f"/api/projects/{self.project.id}/", {"name": "Renamed"}, format="json").status_code,
-            200,
+        response = self.client.patch(
+            f"/api/projects/{self.project.id}/", {"name": "Creator update"}, format="json"
         )
-        self.assertEqual(self.client.delete(f"/api/projects/{self.project.id}/").status_code, 403)
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json()["name"], "Creator update")
         self.auth(self.lead)
         self.assertTrue(self.client.get(f"/api/projects/{self.project.id}/").json()["can_delete"])
-        self.auth(self.lead)
         self.assertEqual(self.client.delete(f"/api/projects/{self.project.id}/").status_code, 204)
 
     # ---- goals, milestones, timeline, progress ----

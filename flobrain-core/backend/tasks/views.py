@@ -116,7 +116,8 @@ def save_task(*, board, user, data, instance=None):
                 else set()
             )
 
-            new_ids = {u.id for u in attrs["assignees"]}
+            new_assignees = attrs["assignees"]
+            new_ids = {u.id for u in new_assignees}
 
             if (old_ids ^ new_ids) - {user.id}:
                 return None, Response(
@@ -126,6 +127,22 @@ def save_task(*, board, user, data, instance=None):
                             "You can only add or remove yourself."
                         )
                     },
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+
+            # A non-lead may add/remove themselves, but must not reassign the
+            # primary assignee by reordering the list or removing its current
+            # owner. Self-assignment is allowed when no other primary exists.
+            current_primary_id = instance.assigned_to_id if instance is not None else None
+            new_primary_id = new_assignees[0].id if new_assignees else None
+            allowed_primary_ids = {current_primary_id}
+            if current_primary_id == user.id:
+                allowed_primary_ids.add(None)
+            elif user.id not in old_ids and user.id in new_ids:
+                allowed_primary_ids.add(user.id)
+            if new_primary_id not in allowed_primary_ids:
+                return None, Response(
+                    {"detail": "Only a team lead can reassign the primary assignee."},
                     status=status.HTTP_403_FORBIDDEN,
                 )
 
