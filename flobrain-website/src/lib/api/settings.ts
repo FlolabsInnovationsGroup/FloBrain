@@ -25,6 +25,10 @@ export type ProfileApi = {
   is_team_lead: boolean;
   /** Ids of the teams the user leads. */
   lead_team_ids: number[];
+  /** Admins and admin-approved team leads may create teams (POST /api/teams/ checks it). */
+  can_create_teams?: boolean;
+  /** False until the user opens the confirmation link sent by email. */
+  email_verified?: boolean;
 };
 
 /** Backend limits (users/serializers.py ProfileSerializer). */

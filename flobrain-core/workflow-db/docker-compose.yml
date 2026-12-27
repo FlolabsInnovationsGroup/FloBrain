@@ -1,13 +1,15 @@
-version: '3.8'
 services: 
   mongodb:
     image: mongo:7
     container_name: flobrain-workflow-mongo
     restart: unless-stopped
+    # Only this machine can reach it, and a login is required.
     ports:
-      - '27017:27017'
+      - '127.0.0.1:27017:27017'
     environment:
       MONGO_INITDB_DATABASE: flobrain
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USERNAME:?Set MONGO_ROOT_USERNAME in workflow-db/.env}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?Set MONGO_ROOT_PASSWORD in workflow-db/.env}
     volumes:
       - mongo_data:/data/db
       - ./mongo-init:/docker-entrypoint-initdb.d:ro

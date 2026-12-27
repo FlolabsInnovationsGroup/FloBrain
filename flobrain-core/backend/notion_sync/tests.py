@@ -3,6 +3,7 @@ from datetime import datetime, timezone as dt_timezone
 from unittest import mock
 
 from django.core.cache import cache
+from django.utils import timezone
 from django.test import SimpleTestCase, TestCase, override_settings
 from rest_framework.test import APIClient
 
@@ -121,8 +122,8 @@ class FakeClient:
 class SyncTests(TestCase):
     def setUp(self):
         cache.clear()
-        self.intern = User.objects.create(username="ada", email="intern@example.test", password_hash="x")
-        self.lead = User.objects.create(username="lead", email="lead@example.test", password_hash="x")
+        self.intern = User.objects.create(username="ada", email="intern@example.test", password_hash="x", email_verified_at=timezone.now())
+        self.lead = User.objects.create(username="lead", email="lead@example.test", password_hash="x", email_verified_at=timezone.now())
 
     def client_with(self, tasks=None, members=None, teams=None, masterclasses=None):
         return FakeClient({

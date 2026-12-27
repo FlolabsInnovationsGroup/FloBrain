@@ -2,8 +2,8 @@
 from django.db.models import F, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
-
 from django.db import transaction
+
 from rest_framework import status
 from rest_framework.decorators import api_view, throttle_classes
 from rest_framework.response import Response
@@ -12,6 +12,7 @@ from flobrain.api_support import V2WriteThrottle
 from teams.models import Team, TeamMember
 from users.models import User
 from users.views import get_user_from_request
+from notifications.services import notify
 
 from .assignment_serializers import (
     AssignmentTaskSerializer,
@@ -41,6 +42,7 @@ def track_completion(task, old_status, user):
         task.completed_by = user
         task.completed_at = timezone.now()
         task.save(update_fields=["completed_by", "completed_at"])
+
     elif old_status == Task.STATUS_DONE and task.status != Task.STATUS_DONE:
         task.completed_by = None
         task.completed_at = None
@@ -51,9 +53,29 @@ def _can_manage_people(user, board, task=None):
     """Who may set assignees / project manager (same rule as the B4 API)."""
     if board.board_type == Board.BOARD_TYPE_PERSONAL:
         return task is None or task.created_by_id == user.id
+
     return TeamMember.objects.filter(
-        team_id=board.team_id, user=user, role=TEAM_ROLE_LEAD
+        team_id=board.team_id,
+        user=user,
+        role=TEAM_ROLE_LEAD,
     ).exists()
+
+
+def notify_new_task_assignees(task, old_assignee_ids, actor):
+    """Notify users newly assigned to a task, without interrupting task saves."""
+    new_assignees = task.assignees.exclude(id__in=old_assignee_ids)
+
+    for assignee in new_assignees:
+        if assignee.id == actor.id:
+            continue
+
+        notify(
+            user=assignee,
+            type="task_assigned",
+            title="Task assigned to you",
+            message=f'You have been assigned to the task "{task.title}".',
+            link=f"/tasks/{task.id}",
+        )
 
 
 def save_task(*, board, user, data, instance=None):
@@ -67,11 +89,17 @@ def save_task(*, board, user, data, instance=None):
         partial=instance is not None,
         context={"board": board, "user": user},
     )
+
     if not serializer.is_valid():
-        return None, Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        return None, Response(
+            serializer.errors,
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
     attrs = dict(serializer.validated_data)
 
     manager = _can_manage_people(user, board, instance)
+
     if not manager:
         if "project_manager" in attrs and (
             instance is None or attrs["project_manager"] != instance.project_manager
@@ -80,17 +108,35 @@ def save_task(*, board, user, data, instance=None):
                 {"detail": "Only a team lead can set the project manager."},
                 status=status.HTTP_403_FORBIDDEN,
             )
+
         if "assignees" in attrs:
-            old_ids = set(instance.assignees.values_list("id", flat=True)) if instance else set()
+            old_ids = (
+                set(instance.assignees.values_list("id", flat=True))
+                if instance
+                else set()
+            )
+
             new_ids = {u.id for u in attrs["assignees"]}
+
             if (old_ids ^ new_ids) - {user.id}:
                 return None, Response(
-                    {"detail": "Only a team lead can assign other people. "
-                               "You can only add or remove yourself."},
+                    {
+                        "detail": (
+                            "Only a team lead can assign other people. "
+                            "You can only add or remove yourself."
+                        )
+                    },
                     status=status.HTTP_403_FORBIDDEN,
                 )
 
     assignees = attrs.pop("assignees", None)
+
+    old_assignee_ids = (
+        set(instance.assignees.values_list("id", flat=True))
+        if instance is not None
+        else set()
+    )
+
     with transaction.atomic():
         if instance is None:
             task = Task(board=board, created_by=user)
@@ -98,15 +144,24 @@ def save_task(*, board, user, data, instance=None):
         else:
             task = instance
             old_status = instance.status
+
         for field, value in attrs.items():
             setattr(task, field, value)
+
         if assignees is not None:
             task.assigned_to = assignees[0] if assignees else None
+
         task.save()
+
         if assignees is not None:
             task.assignees.set(assignees)
+
         if old_status is not None or task.status == Task.STATUS_DONE:
             track_completion(task, old_status, user)
+
+    if assignees is not None:
+        notify_new_task_assignees(task, old_assignee_ids, user)
+
     return task, None
 
 
@@ -152,10 +207,20 @@ def create_personal_task(request):
         )
 
     board = get_personal_board(user)
-    task, error = save_task(board=board, user=user, data=request.data)
+
+    task, error = save_task(
+        board=board,
+        user=user,
+        data=request.data,
+    )
+
     if error:
         return error
-    return Response(TaskSerializer(task).data, status=status.HTTP_201_CREATED)
+
+    return Response(
+        TaskSerializer(task).data,
+        status=status.HTTP_201_CREATED,
+    )
 
 
 @api_view(["PATCH", "DELETE"])
@@ -183,6 +248,7 @@ def personal_task_detail(request, task_id):
 
     if request.method == "PATCH":
         old_status = task.status
+
         if "assigned_to" in request.data and not _can_manage_assignment(user, task):
             return _assignment_forbidden(task)
 
@@ -286,10 +352,19 @@ def create_team_task(request, team_id):
         defaults={"name": f"{team.name} Board"},
     )
 
-    task, error = save_task(board=board, user=user, data=request.data)
+    task, error = save_task(
+        board=board,
+        user=user,
+        data=request.data,
+    )
+
     if error:
         return error
-    return Response(TaskSerializer(task).data, status=status.HTTP_201_CREATED)
+
+    return Response(
+        TaskSerializer(task).data,
+        status=status.HTTP_201_CREATED,
+    )
 
 
 @api_view(["PATCH", "DELETE"])
@@ -330,6 +405,7 @@ def team_task_detail(request, team_id, task_id):
 
     if request.method == "PATCH":
         old_status = task.status
+
         if "assigned_to" in request.data and not _can_manage_assignment(user, task):
             return _assignment_forbidden(task)
 
@@ -378,20 +454,29 @@ def accessible_tasks_for(user):
     """
     member_team_ids = TeamMember.objects.filter(user=user).values("team_id")
 
-    multi_assigned = Task.assignees.through.objects.filter(user=user).values("task_id")
+    multi_assigned = Task.assignees.through.objects.filter(
+        user=user,
+    ).values("task_id")
+
     personal = Q(board__board_type=Board.BOARD_TYPE_PERSONAL) & (
         Q(board__owner=user)
         | Q(created_by=user)
         | Q(assigned_to=user)
         | Q(id__in=multi_assigned)
     )
+
     team = Q(
         board__board_type=Board.BOARD_TYPE_TEAM,
         board__team_id__in=member_team_ids,
     )
 
     return Task.objects.filter(personal | team).select_related(
-        "board", "board__team", "assigned_to", "created_by", "project", "project_manager"
+        "board",
+        "board__team",
+        "assigned_to",
+        "created_by",
+        "project",
+        "project_manager",
     )
 
 
@@ -400,7 +485,11 @@ def _assignment_forbidden(task):
         detail = "Only the task creator can change its assignment."
     else:
         detail = "Only a team lead can change task assignments."
-    return Response({"detail": detail}, status=status.HTTP_403_FORBIDDEN)
+
+    return Response(
+        {"detail": detail},
+        status=status.HTTP_403_FORBIDDEN,
+    )
 
 
 def _can_manage_assignment(user, task):
@@ -426,7 +515,10 @@ def task_assign(request, task_id):
 
     # 404 both when the task does not exist and when it is on a board
     # the user cannot access, so task IDs are not leaked.
-    task = get_object_or_404(accessible_tasks_for(user), id=task_id)
+    task = get_object_or_404(
+        accessible_tasks_for(user),
+        id=task_id,
+    )
 
     if not _can_manage_assignment(user, task):
         return _assignment_forbidden(task)
@@ -434,11 +526,14 @@ def task_assign(request, task_id):
     if request.method == "DELETE":
         if task.assigned_to_id:
             task.assignees.remove(task.assigned_to_id)
+
         task.assigned_to = None
         task.save(update_fields=["assigned_to", "updated_at"])
+
         return Response(AssignmentTaskSerializer(task).data)
 
     input_serializer = AssignTaskInputSerializer(data=request.data)
+
     if not input_serializer.is_valid():
         return Response(
             input_serializer.errors,
@@ -467,9 +562,20 @@ def task_assign(request, task_id):
             status=status.HTTP_400_BAD_REQUEST,
         )
 
+    old_assignee_ids = set(
+        task.assignees.values_list("id", flat=True)
+    )
+
     task.assigned_to = assignee
     task.save(update_fields=["assigned_to", "updated_at"])
     task.assignees.add(assignee)
+
+    notify_new_task_assignees(
+        task,
+        old_assignee_ids,
+        user,
+    )
+
     return Response(AssignmentTaskSerializer(task).data)
 
 
@@ -480,7 +586,10 @@ def tasks_assigned_to_me(request):
     if not user:
         return _unauthorized()
 
-    multi_assigned = Task.assignees.through.objects.filter(user=user).values("task_id")
+    multi_assigned = Task.assignees.through.objects.filter(
+        user=user,
+    ).values("task_id")
+
     tasks = accessible_tasks_for(user).filter(
         Q(assigned_to=user) | Q(id__in=multi_assigned)
     ).order_by(
@@ -488,8 +597,14 @@ def tasks_assigned_to_me(request):
         "id",
     )
 
-    tasks = tasks.select_related("project", "project_manager").prefetch_related("assignees")
-    return Response(AssignmentTaskSerializer(tasks, many=True).data)
+    tasks = tasks.select_related(
+        "project",
+        "project_manager",
+    ).prefetch_related("assignees")
+
+    return Response(
+        AssignmentTaskSerializer(tasks, many=True).data
+    )
 
 
 @api_view(["GET"])
@@ -499,13 +614,21 @@ def tasks_created_by_me(request):
     if not user:
         return _unauthorized()
 
-    tasks = accessible_tasks_for(user).filter(created_by=user).order_by(
+    tasks = accessible_tasks_for(user).filter(
+        created_by=user,
+    ).order_by(
         "-created_at",
         "-id",
     )
 
-    tasks = tasks.select_related("project", "project_manager").prefetch_related("assignees")
-    return Response(AssignmentTaskSerializer(tasks, many=True).data)
+    tasks = tasks.select_related(
+        "project",
+        "project_manager",
+    ).prefetch_related("assignees")
+
+    return Response(
+        AssignmentTaskSerializer(tasks, many=True).data
+    )
 
 
 def can_edit_task(user, task):
@@ -518,7 +641,11 @@ def can_edit_task(user, task):
             or task.board.owner_id == user.id
             or task.assignees.filter(id=user.id).exists()
         )
-    return TeamMember.objects.filter(team_id=task.board.team_id, user=user).exists()
+
+    return TeamMember.objects.filter(
+        team_id=task.board.team_id,
+        user=user,
+    ).exists()
 
 
 @api_view(["GET", "PATCH"])
@@ -535,7 +662,11 @@ def task_by_id(request, task_id):
     if not user:
         return _unauthorized()
 
-    task = get_object_or_404(accessible_tasks_for(user), id=task_id)
+    task = get_object_or_404(
+        accessible_tasks_for(user),
+        id=task_id,
+    )
+
     if request.method == "GET":
         return Response(TaskDetailSerializer(task).data)
 
@@ -544,7 +675,15 @@ def task_by_id(request, task_id):
             {"detail": "You do not have permission to modify this task."},
             status=status.HTTP_403_FORBIDDEN,
         )
-    task, error = save_task(board=task.board, user=user, data=request.data, instance=task)
+
+    task, error = save_task(
+        board=task.board,
+        user=user,
+        data=request.data,
+        instance=task,
+    )
+
     if error:
         return error
+
     return Response(TaskDetailSerializer(task).data)

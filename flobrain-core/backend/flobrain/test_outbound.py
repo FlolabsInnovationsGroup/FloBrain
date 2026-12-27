@@ -68,7 +68,13 @@ class AdapterTransportTests(SimpleTestCase):
         self.assertEqual(result.generated_response, "hi")
 
     @override_settings(MULTIMODAL_SERVICE_URL="http://35.153.90.219:8000", MULTIMODAL_API_KEY="")
-    def test_without_a_key_behaviour_is_unchanged(self):
+    def test_prompts_are_never_sent_over_public_http_even_without_a_key(self):
+        result, urlopen = self._generate()
+        urlopen.assert_not_called()
+        self.assertIn("not secure", result.generated_response)
+
+    @override_settings(MULTIMODAL_SERVICE_URL="http://127.0.0.1:8000", MULTIMODAL_API_KEY="")
+    def test_loopback_http_is_allowed_for_local_development(self):
         _, urlopen = self._generate()
         urlopen.assert_called_once()
         self.assertIsNone(urlopen.call_args.args[0].get_header("Authorization"))
@@ -85,3 +91,18 @@ class TransportCheckTests(TestCase):
     @override_settings(MULTIMODAL_SERVICE_URL="https://ai.example.com", MULTIMODAL_API_KEY="k")
     def test_quiet_for_https(self):
         self.assertEqual(self._ids(), [])
+
+    @override_settings(MULTIMODAL_SERVICE_URL="http://35.153.90.219:8000", MULTIMODAL_API_KEY="")
+    def test_warns_for_public_http_even_without_a_key(self):
+        self.assertEqual(self._ids(), ["keys.W002"])
+
+    def _missing_url_ids(self):
+        return [m.id for m in run_checks() if m.id == "keys.E003"]
+
+    @override_settings(MULTIMODAL_SERVICE_URL="", DEBUG=False)
+    def test_missing_url_is_an_error_outside_debug(self):
+        self.assertEqual(self._missing_url_ids(), ["keys.E003"])
+
+    @override_settings(MULTIMODAL_SERVICE_URL="", DEBUG=True)
+    def test_missing_url_is_allowed_in_debug(self):
+        self.assertEqual(self._missing_url_ids(), [])

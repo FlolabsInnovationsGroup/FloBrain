@@ -63,7 +63,8 @@ def tasks_for_teams(notion_team_ids):
 
 
 def member_for_user(user):
-    if not user.email:
+    # Email-matched Notion data needs a confirmed address (see link_members_to_users).
+    if not user.email or getattr(user, "email_verified_at", None) is None:
         return None
     email = user.email.lower()
     return (

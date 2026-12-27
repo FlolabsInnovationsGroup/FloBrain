@@ -1,3 +1,4 @@
+import logging
 import uuid
 
 from django.shortcuts import render
@@ -16,7 +17,11 @@ from .serializers import (
 from flobrain.api_support import JWTUserRateThrottle
 from users.views import get_user_from_request
 from users.models import User
+from notifications.services import notify
+
+logger = logging.getLogger(__name__)
 from flobrain.api_errors import bad_request, forbidden, not_found, unauthorized, validation_error
+from .permissions import can_create_teams
 
 
 class TeamListCreateView(APIView):
@@ -38,6 +43,10 @@ class TeamListCreateView(APIView):
         user = get_user_from_request(request)
         if not user:
             return unauthorized()
+
+        # Creating a team makes the creator its lead, so it is not open to everyone.
+        if not can_create_teams(user):
+            return forbidden("Only admins and team leads approved by an admin can create teams.")
 
         serializer = TeamCreateSerializer(
             data=request.data,
@@ -119,11 +128,22 @@ class TeamMemberView(APIView):
 
         serializer = TeamAddMemberSerializer(
             data=request.data,
-            context={"team": team}
+            context={"team": team, "user": user}
         )
 
         if serializer.is_valid():
-            serializer.save()
+            member = serializer.save()
+            logger.info(
+                "Team %s: user %s added user %s as %s",
+                team.id, user.id, member.user_id, member.role,
+            )
+            notify(
+                user=member.user,
+                type="team_added",
+                title="Added to a team",
+                message=f'{user.username or user.email} added you to the team "{team.name}" as {member.role}.',
+                link=f"/leadership/teams/{team.id}",
+            )
             team = Team.objects.get(id=team.id)
             return Response(
                 TeamDetailSerializer(team).data,

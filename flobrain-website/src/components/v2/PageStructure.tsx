@@ -22,6 +22,7 @@ import {
 import { V2RightRail } from "./V2RightRail";
 import { V2Sidebar } from "./V2Sidebar";
 import { V2TopBar } from "./V2TopBar";
+import { EmailConfirmationBanner } from "@/components/auth/EmailConfirmationBanner";
 
 export type PageStructureProps = {
   children?: ReactNode;
@@ -137,6 +138,7 @@ export function PageStructure({ children, leftPanel, rightPanel }: PageStructure
             </div>
           ) : null}
           <div className="fb-v2-content" data-slot="content">
+            <EmailConfirmationBanner />
             {showLeadershipNav && showSearch ? (
               <LeadershipSearch
                 value={searchQuery}

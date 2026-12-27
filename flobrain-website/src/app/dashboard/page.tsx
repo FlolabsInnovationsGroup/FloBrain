@@ -12,6 +12,7 @@ import { TokenUsage } from "./components/token-usage";
 import { WorkflowEngine } from "./components/workflow-engine";
 import { MotionProvider, Reveal, Stagger, StaggerItem } from "@/components/motion";
 import { ThemeToggle } from "@/components/layout/ThemeToggle";
+import { EmailConfirmationBanner } from "@/components/auth/EmailConfirmationBanner";
 
 export default function Dashboard() {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
@@ -23,6 +24,7 @@ export default function Dashboard() {
         className="fb-page fb-page--dashboard min-h-screen px-4 pt-6 pb-24 sm:px-6 sm:pt-8 sm:pb-28 md:p-8"
       >
         <div className="max-w-7xl mx-auto w-full overflow-x-clip">
+          {isAuthenticated ? <EmailConfirmationBanner /> : null}
           {/* Mobile Header */}
           <div className="md:hidden mb-6">
             <div className="flex items-center justify-between mb-5">

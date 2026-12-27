@@ -3,9 +3,11 @@ BE-01  GET /api/users/        people directory (create team/task, add people)
 BE-10  GET /api/interns/      interns list with real project/hours/specialization
 
 Visibility (no org-wide email harvesting by ordinary accounts):
-- admins see everyone;
-- team leads see everyone (they build teams and assign work);
-- everyone else sees only people who share a team with them.
+- admins and holders of the global ``team_lead`` role (granted by an admin)
+  see everyone: they build teams and assign work;
+- everyone else, including leads of a team, sees only people who share a team
+  with them. Leading a team is not enough, so a self-made team can't unlock
+  the whole directory (security report finding 5).
 Interns: admins see all interns; others see interns of teams they belong to.
 """
 import uuid
@@ -37,7 +39,9 @@ def _display_name(user):
 
 def directory_scope(user):
     """Users the requester may look up."""
-    if is_admin(user) or TeamMember.objects.filter(user=user, role="lead").exists():
+    from teams.permissions import can_create_teams
+
+    if can_create_teams(user):
         return User.objects.all()
     my_teams = TeamMember.objects.filter(user=user).values("team_id")
     co_member_ids = TeamMember.objects.filter(team_id__in=my_teams).values("user_id")
@@ -174,7 +178,7 @@ def build_intern_rows(memberships):
     for m in memberships:
         u = m.user
         profile = context["profiles"].get(u.id)
-        project = context["task_project"].get(u.id) or context["team_project"].get(m.team_id)
+        project = context["task_project"].get((u.id, m.team_id)) or context["team_project"].get(m.team_id)
         notion_member = context["notion_members"].get(u.id)
         data.append({
             "id": str(u.id),
@@ -223,8 +227,10 @@ def _intern_context(user_ids, team_ids):
     open_qs = Task.objects.exclude(status=Task.STATUS_DONE).select_related("project")
     for task in open_qs.filter(assigned_to_id__in=user_ids).order_by("-updated_at"):
         open_tasks[task.assigned_to_id].add(task.id)
-        if task.project_id and task.assigned_to_id not in task_project:
-            task_project[task.assigned_to_id] = task.project
+        # Per (user, team): a lead must not learn the name of a project on another team.
+        key = (task.assigned_to_id, task.project.team_id if task.project_id else None)
+        if task.project_id and key not in task_project:
+            task_project[key] = task.project
     for row in through.objects.filter(user_id__in=user_ids, task__in=open_qs).values("user_id", "task_id"):
         open_tasks[row["user_id"]].add(row["task_id"])
 

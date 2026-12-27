@@ -5,6 +5,11 @@ import { AuthProvider } from "@/contexts/AuthContext";
 
 const { push } = vi.hoisted(() => ({ push: vi.fn() }));
 
+// The logo is a static SVG import, which has no size in the test environment.
+vi.mock("next/image", () => ({
+  default: ({ alt }: { alt: string }) => <span role="img" aria-label={alt} />,
+}));
+
 vi.mock("next/navigation", () => ({
   useRouter: () => ({
     push,

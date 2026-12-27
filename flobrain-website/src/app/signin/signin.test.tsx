@@ -28,6 +28,11 @@ vi.mock("next/navigation", () => ({
   }),
 }));
 
+// The logo is a static SVG import, which has no size in the test environment.
+vi.mock("next/image", () => ({
+  default: ({ alt }: { alt: string }) => <span role="img" aria-label={alt} />,
+}));
+
 vi.mock("next/link", () => ({
   default: ({ children, href }: { children: React.ReactNode; href: string }) => (
     <a href={href}>{children}</a>
@@ -124,5 +129,17 @@ describe("Login Component", () => {
     expect(
       await screen.findByText("The email or password you entered is incorrect. Please try again.")
     ).toBeInTheDocument();
+  });
+
+  it("shows the lockout message instead of 'incorrect password' when the account is locked", async () => {
+    signIn.mockResolvedValueOnce({
+      error: "Too many failed sign-in attempts. Try again in 15 minutes.",
+      status: 429,
+    });
+    renderWithAuth(<SignInCard />);
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "user@example.com" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "Secret-123" } });
+    fireEvent.click(screen.getByRole("button", { name: /sign in|log in/i }));
+    expect(await screen.findByText(/Too many failed sign-in attempts/)).toBeInTheDocument();
   });
 });
