@@ -173,6 +173,14 @@ Keep the secret key if connections should survive a restart. With `localhost` as
 
 **Yes.** Three routes, easiest first.
 
+### Quickest look: the live demo
+
+```powershell
+.venv\Scripts\python.exe scripts\demo.py
+```
+
+This starts the backend on a throwaway database and the gateway with OAuth on, both on `127.0.0.1` only, and serves a page at `http://127.0.0.1:8780` that plays the assistant: it signs in through the gateway's own sign-in page, then calls the four tools. The page shows the demo account and the `claude mcp add` command for trying the same server from Claude Code. It needs both virtual environments, like `e2e_live.py`. Ctrl+C stops it and deletes what it made. The demo uses the test embedding model, so search matches words, not meaning.
+
 ### Route 1: a local client (no public address at all)
 
 Claude Code or Claude Desktop on the same computer reaches the gateway directly, over `http://127.0.0.1` or over stdio (the client starts the gateway itself). Use way A or B and the steps in section 5. Start here.
