@@ -140,7 +140,10 @@ def save_task(*, board, user, data, instance=None):
                 allowed_primary_ids.add(None)
             elif user.id not in old_ids and user.id in new_ids:
                 allowed_primary_ids.add(user.id)
-            if new_primary_id not in allowed_primary_ids:
+            # Older tasks may have multiple assignees but no legacy primary
+            # (`assigned_to`) set. In that case there is no existing primary
+            # to reassign; keep self-only membership checks above in force.
+            if current_primary_id is not None and new_primary_id not in allowed_primary_ids:
                 return None, Response(
                     {"detail": "Only a team lead can reassign the primary assignee."},
                     status=status.HTTP_403_FORBIDDEN,
