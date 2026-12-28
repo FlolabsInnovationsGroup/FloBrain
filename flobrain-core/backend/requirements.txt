@@ -9,6 +9,7 @@ python-dotenv>=1.0
 pymongo>=4.0
 SQLAlchemy
 chromadb>=0.4.0
+tokenizers>=0.15,<1
 networkx>=3.0
 opencv-python-headless
 pydantic
