@@ -243,7 +243,13 @@ class UsageAndDashboardErrorFormatTests(_Base):
 
 class ContactErrorFormatTests(ErrorFormatAssertions, TestCase):
     def test_validation_is_plain_field_map_with_lists(self):
-        response = APIClient().post("/api/contact/", {"email": "nope"}, format="json")
+        with patch("contact.views.ContactRateThrottle.allow_request", return_value=True):
+            response = APIClient().post(
+                "/api/contact/",
+                {"email": "nope"},
+                format="json",
+            )
+
         self.assertFieldErrors(response, 422, "email")
 
     def test_delivery_failure_is_detail(self):
@@ -253,9 +259,20 @@ class ContactErrorFormatTests(ErrorFormatAssertions, TestCase):
             "companyType": "other",
             "message": "Hello there, this is a message.",
         }
-        with patch(
-            "contact.views.ContactView._send_notification", side_effect=RuntimeError("SMTP-SECRET")
-        ), self.assertLogs("contact.views", level="ERROR"):
-            response = APIClient().post("/api/contact/", payload, format="json")
+
+        with (
+            patch("contact.views.ContactRateThrottle.allow_request", return_value=True),
+            patch(
+                "contact.views.ContactView._send_notification",
+                side_effect=RuntimeError("SMTP-SECRET"),
+            ),
+            self.assertLogs("contact.views", level="ERROR"),
+        ):
+            response = APIClient().post(
+                "/api/contact/",
+                payload,
+                format="json",
+            )
+
         self.assertDetail(response, 503)
         self.assertNotIn("SMTP-SECRET", response.content.decode())
