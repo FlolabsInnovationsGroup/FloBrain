@@ -108,10 +108,12 @@ def _do_request(
 ) -> dict:
     """Execute an HTTP POST and return the parsed JSON body.
 
-    Refuses to send an Authorization header over plain HTTP unless the
-    destination is explicitly permitted by credentials_allowed().
+    Refuses to send requests over plain HTTP unless the destination is
+    explicitly permitted by credentials_allowed().
     """
-    if "Authorization" in headers and not credentials_allowed(url):
+    # Prompts and uploads are private too, not only the key: never plain http to a
+    # public host, with or without an Authorization header.
+    if not credentials_allowed(url):
         raise InsecureTransportError(INSECURE_TRANSPORT_MESSAGE)
 
     all_headers = {
@@ -495,7 +497,7 @@ class MultimodalLLMAdapter:
             )
 
             raise MultimodalServiceError(
-                "The AI service returned an empty response.",
+                "The AI service returned an invalid response.",
                 status_code=502,
             )
 

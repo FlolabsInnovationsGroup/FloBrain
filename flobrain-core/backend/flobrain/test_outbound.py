@@ -227,3 +227,21 @@ class TransportCheckTests(TestCase):
     )
     def test_quiet_for_https(self):
         self.assertEqual(self._ids(), [])
+
+    @override_settings(
+        MULTIMODAL_SERVICE_URL="http://35.153.90.219:8000",
+        MULTIMODAL_API_KEY="",
+    )
+    def test_warns_for_public_http_even_without_a_key(self):
+        self.assertEqual(self._ids(), ["keys.W002"])
+
+    def _missing_url_ids(self):
+        return [m.id for m in run_checks() if m.id == "keys.E003"]
+
+    @override_settings(MULTIMODAL_SERVICE_URL="", DEBUG=False)
+    def test_missing_url_is_an_error_outside_debug(self):
+        self.assertEqual(self._missing_url_ids(), ["keys.E003"])
+
+    @override_settings(MULTIMODAL_SERVICE_URL="", DEBUG=True)
+    def test_missing_url_is_allowed_in_debug(self):
+        self.assertEqual(self._missing_url_ids(), [])

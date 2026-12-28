@@ -2,6 +2,8 @@
 Auth serializers for register/login using users.models.User.
 """
 from django.contrib.auth.hashers import make_password, check_password
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers
 
 from flobrain.sanitize import PlainTextField
@@ -13,6 +15,19 @@ _UserManager = getattr(User, "objects")
 _DoesNotExist = getattr(User, "DoesNotExist", Exception)
 
 
+def _normalize_email(value):
+    return (value or "").strip().lower()
+
+
+def _check_password_strength(password, *, email="", username=""):
+    """Run settings.AUTH_PASSWORD_VALIDATORS (length, common, numeric, similarity)."""
+    probe = User(email=email or "", username=username or "")
+    try:
+        validate_password(password, user=probe)
+    except DjangoValidationError as exc:
+        raise serializers.ValidationError(list(exc.messages))
+
+
 class RegisterSerializer(serializers.Serializer):
     """Accepts name, email, password. Phone optional (stored in username or ignored)."""
     name = serializers.CharField(max_length=150, required=True)
@@ -21,9 +36,19 @@ class RegisterSerializer(serializers.Serializer):
     phone = serializers.CharField(required=False, allow_blank=True)
 
     def validate_email(self, value):
-        if _UserManager.filter(email=value).exists():
+        value = _normalize_email(value)
+        if _UserManager.filter(email__iexact=value).exists():
             raise serializers.ValidationError("Email is already registered.")
         return value
+
+    def validate(self, attrs):
+        try:
+            _check_password_strength(
+                attrs["password"], email=attrs.get("email", ""), username=attrs.get("name", "")
+            )
+        except serializers.ValidationError as exc:
+            raise serializers.ValidationError({"password": exc.detail})
+        return attrs
 
     def create(self, validated_data):
         user = _UserManager.create(
@@ -34,14 +59,18 @@ class RegisterSerializer(serializers.Serializer):
         return user
 
 
+_DUMMY_HASH = make_password("flobrain-timing-equaliser")
+
+
 class LoginSerializer(serializers.Serializer):
     email = serializers.EmailField()
     password = serializers.CharField(write_only=True)
 
     def validate(self, attrs):
-        try:
-            user = _UserManager.get(email=attrs["email"])
-        except _DoesNotExist:
+        user = _UserManager.filter(email__iexact=_normalize_email(attrs["email"])).first()
+        if user is None:
+            # Same work as a wrong password, so timing doesn't reveal which emails exist.
+            check_password(attrs["password"], _DUMMY_HASH)
             raise serializers.ValidationError("Invalid credentials")
         if not check_password(attrs["password"], user.password_hash):
             raise serializers.ValidationError("Invalid credentials")
@@ -56,17 +85,24 @@ class ProfileSerializer(serializers.Serializer):
     specialization = PlainTextField(max_length=100, multiline=False, required=False, allow_blank=True)
 
     def validate_email(self, value):
+        value = _normalize_email(value)
         user = self.context.get("user")
-        if user and _UserManager.filter(email=value).exclude(id=user.id).exists():
+        if user and _UserManager.filter(email__iexact=value).exclude(id=user.id).exists():
             raise serializers.ValidationError("Email is already in use.")
         return value
 
     def update(self, instance, validated_data):
         if "username" in validated_data:
             instance.username = validated_data["username"] or instance.email
-        if "email" in validated_data:
+        fields = ["username", "email"]
+        self.email_changed = False
+        if "email" in validated_data and validated_data["email"] != _normalize_email(instance.email):
             instance.email = validated_data["email"]
-        instance.save(update_fields=["username", "email"])
+            # A new address must be confirmed again before email-matched data is linked.
+            instance.email_verified_at = None
+            fields.append("email_verified_at")
+            self.email_changed = True
+        instance.save(update_fields=fields)
         if "specialization" in validated_data:
             from .models import UserProfile
 
@@ -86,6 +122,18 @@ class ChangePasswordSerializer(serializers.Serializer):
         if not user or not check_password(value, user.password_hash):
             raise serializers.ValidationError("Current password is incorrect.")
         return value
+
+    def validate(self, attrs):
+        user = self.context.get("user")
+        try:
+            _check_password_strength(
+                attrs["new_password"],
+                email=getattr(user, "email", ""),
+                username=getattr(user, "username", "") or "",
+            )
+        except serializers.ValidationError as exc:
+            raise serializers.ValidationError({"new_password": exc.detail})
+        return attrs
 
     def save(self, **kwargs):
         user = self.context["user"]

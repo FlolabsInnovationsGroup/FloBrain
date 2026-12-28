@@ -7,6 +7,7 @@ from rest_framework.test import APIClient
 from teams.models import Team, TeamMember
 from users.jwt_utils import make_access_token, make_refresh_token
 from users.models import User
+from teams.testing import grant_team_lead
 
 URL = "/api/teams/"
 
@@ -16,9 +17,9 @@ class TeamListCreateViewTests(TestCase):
     def setUp(self):
         self.client = APIClient()
 
-        self.user = User.objects.create(
+        self.user = grant_team_lead(User.objects.create(
             email="me@example.com", password_hash="x"
-        )
+        ))
         self.other_user = User.objects.create(
             email="other@example.com", password_hash="x"
         )

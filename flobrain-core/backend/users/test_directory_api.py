@@ -15,7 +15,7 @@ from users.models import Role, User, UserProfile, UserRole
 
 
 def make_user(name):
-    return User.objects.create(username=name, email=f"{name}@example.test", password_hash="x")
+    return User.objects.create(username=name, email=f"{name}@example.test", password_hash="x", email_verified_at=timezone.now())
 
 
 class Base(TestCase):
@@ -28,6 +28,9 @@ class Base(TestCase):
         self.admin = make_user("admin")
         admin_role, _ = Role.objects.get_or_create(name="admin")
         UserRole.objects.create(user=self.admin, role=admin_role)
+        # The lead is an admin-approved team lead (global team_lead role).
+        lead_role, _ = Role.objects.get_or_create(name="team_lead")
+        UserRole.objects.create(user=self.lead, role=lead_role)
 
         self.team = Team.objects.create(name="Alpha", created_by=self.lead)
         TeamMember.objects.create(team=self.team, user=self.lead, role="lead")
@@ -60,6 +63,15 @@ class DirectoryTests(Base):
         self.assertIn("stranger", self.names())
         self.auth(self.admin)
         self.assertIn("stranger", self.names())
+
+    def test_leading_a_team_alone_does_not_unlock_the_directory(self):
+        # Security report finding 5: a lead without the admin-granted team_lead
+        # role sees only co-members, like everyone else.
+        plain_lead = make_user("plainlead")
+        TeamMember.objects.create(team=self.team, user=plain_lead, role="lead")
+        self.auth(plain_lead)
+        self.assertNotIn("stranger", self.names())
+        self.assertIn("member", self.names())
 
     def test_user_without_team_sees_only_self(self):
         loner = make_user("loner")

@@ -127,3 +127,42 @@ class Todo(models.Model):
 
     def __str__(self):
         return self.title
+
+class CalendarReminderLog(models.Model):
+    """Tracks reminder emails sent for a specific event occurrence."""
+
+    event = models.ForeignKey(
+        CalendarEvent,
+        on_delete=models.CASCADE,
+        related_name="reminder_logs",
+    )
+    occurrence_start = models.DateTimeField()
+    reminder_minutes = models.PositiveIntegerField()
+    recipient_email = models.EmailField()
+    sent_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "calendar_reminder_logs"
+        constraints = [
+            models.UniqueConstraint(
+                fields=[
+                    "event",
+                    "occurrence_start",
+                    "reminder_minutes",
+                    "recipient_email",
+                ],
+                name="calendar_reminder_once_per_recipient",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=["event", "occurrence_start"],
+                name="cal_reminder_event_occ_idx",
+            ),
+        ]
+
+    def __str__(self):
+        return (
+            f"Reminder for event {self.event_id} "
+            f"at {self.occurrence_start} to {self.recipient_email}"
+        )

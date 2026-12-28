@@ -1,3 +1,4 @@
+
 "use client";
 
 import {
@@ -13,7 +14,12 @@ import { usePathname } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Pause, Play, Square, X } from "lucide-react";
 import { DesignScrollbar } from "@/components/v2/tasks/DesignScrollbar";
-import { fetchProjects, fetchTasksAssignedToMe, v2Keys, type ProjectApi } from "@/lib/v2-api";
+import {
+  fetchProjects,
+  fetchTasksAssignedToMe,
+  v2Keys,
+  type ProjectApi,
+} from "@/lib/v2-api";
 import { LogTimeModal, StopSaveModal } from "./TimerModals";
 import {
   type TimeEntry,
@@ -22,24 +28,27 @@ import {
   formatClock,
   startTimer,
   stopTimer,
+  pauseTimer,
+  resumeTimer,
 } from "./timeEntries";
 import "./timer.css";
 
 type Aside = { text?: string; pill?: string } | null;
 const AsideContext = createContext<(aside: Aside) => void>(() => {});
 
-/** Lets a view put text (e.g. "Week total: 4h 40m") on the sub-tab row. */
 export function TimerAside({ text, pill }: { text?: string; pill?: string }) {
   const setAside = useContext(AsideContext);
+
   useEffect(() => {
     setAside({ text, pill });
     return () => setAside(null);
   }, [setAside, text, pill]);
+
   return null;
 }
 
 type Paused = {
-  taskId: number;
+  taskId: number | null;
   projectId: number | null;
   title: string;
   carry: number;
@@ -51,11 +60,6 @@ const SUB_TABS = [
   { label: "History", href: "/time/history" },
 ] as const;
 
-/**
- * Shared Flo-Timer chrome for every Timer screen: tab, task input with project
- * picker, Weekly/Monthly toggle, timer controls, Projects/Goals/History tabs
- * and the scrolling content area. Rendered once from time/layout.tsx.
- */
 export function TimerShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const queryClient = useQueryClient();
@@ -75,6 +79,7 @@ export function TimerShell({ children }: { children: ReactNode }) {
     queryKey: ["v2", "time", "running"],
     queryFn: fetchRunningEntry,
   });
+
   const runningEntry = running.data ?? null;
 
   const tasks = useQuery({
@@ -82,6 +87,7 @@ export function TimerShell({ children }: { children: ReactNode }) {
     queryFn: fetchTasksAssignedToMe,
     enabled: !!taskText,
   });
+
   const projects = useQuery({
     queryKey: v2Keys.projects,
     queryFn: fetchProjects,
@@ -90,7 +96,9 @@ export function TimerShell({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!runningEntry) return;
+
     const id = window.setInterval(() => setNow(Date.now()), 1000);
+
     return () => window.clearInterval(id);
   }, [runningEntry]);
 
@@ -104,8 +112,17 @@ export function TimerShell({ children }: { children: ReactNode }) {
   }
 
   const start = useMutation({
-    mutationFn: (vars: { taskId: number; projectId: number | null }) =>
-      startTimer(vars.taskId, vars.projectId),
+    mutationFn: (vars: {
+      taskId: number | null;
+      projectId: number | null;
+      taskLabel?: string;
+    }) =>
+      startTimer({
+        ...(vars.taskId !== null
+          ? { task_id: vars.taskId }
+          : { task_label: vars.taskLabel }),
+        project_id: vars.projectId ?? undefined,
+      }),
     onSuccess: () => {
       setError(null);
       setPaused(null);
@@ -116,72 +133,131 @@ export function TimerShell({ children }: { children: ReactNode }) {
 
   const stop = useMutation({
     mutationFn: stopTimer,
-    onError: (err) => setError(describeError(err, "Unable to stop the timer.")),
+    onSuccess: (done) => {
+      setSaved({
+        entry: done,
+        seconds: carry + (done.duration_seconds ?? 0),
+      });
+
+      setPaused(null);
+      setCarry(0);
+      setError(null);
+      refresh();
+    },
+    onError: (err) => {
+      setError(describeError(err, "Unable to stop the timer."));
+      refresh();
+    },
   });
 
   const segment = runningEntry
-    ? Math.max(0, Math.floor((now - new Date(runningEntry.started_at).getTime()) / 1000))
+    ? Math.max(
+        0,
+        Math.floor(
+          (now - new Date(runningEntry.started_at).getTime()) / 1000
+        )
+      )
     : 0;
+
+  const pause = useMutation({
+    mutationFn: pauseTimer,
+    onSuccess: () => {
+      if (!runningEntry) return;
+
+      setPaused({
+        taskId: runningEntry.task_id,
+        projectId: runningEntry.project_id,
+        title:
+          runningEntry.task_title ??
+          runningEntry.task_label ??
+          runningEntry.description ??
+          "Untitled task",
+        carry: carry + segment,
+      });
+
+      setSaved(null);
+      setError(null);
+      refresh();
+    },
+    onError: (err) =>
+      setError(describeError(err, "Unable to pause the timer.")),
+  });
+
+  const resume = useMutation({
+    mutationFn: resumeTimer,
+    onSuccess: () => {
+      if (paused) {
+        setCarry(paused.carry);
+      }
+
+      setPaused(null);
+      setError(null);
+      refresh();
+    },
+    onError: (err) =>
+      setError(describeError(err, "Unable to resume the timer.")),
+  });
+
   const elapsed = paused ? paused.carry : carry + segment;
   const isRunning = !!runningEntry;
-  const busy = start.isPending || stop.isPending;
+  const busy =
+    start.isPending ||
+    stop.isPending ||
+    pause.isPending ||
+    resume.isPending;
 
   function handlePlay() {
     setError(null);
+
     if (paused) {
-      start.mutate({ taskId: paused.taskId, projectId: paused.projectId });
-      setCarry(paused.carry);
+      resume.mutate();
       return;
     }
-    const wanted = taskText.trim().toLowerCase();
-    const task = tasks.data?.find((item) => item.title.trim().toLowerCase() === wanted);
+
+    const wanted = taskText.trim();
+
     if (!wanted) {
       setError("Enter a task name to start the timer.");
       return;
     }
-    if (!task) {
-      setError("Pick one of your assigned tasks to start the timer.");
-      return;
-    }
-    setCarry(0);
-    start.mutate({ taskId: Number(task.id), projectId: project?.id ?? null });
-  }
 
-  function handlePause() {
-    if (!runningEntry) return;
-    const entry = runningEntry;
-    stop.mutate(undefined, {
-      onSuccess: (done) => {
-        setPaused({
-          taskId: entry.task_id,
-          projectId: entry.project_id,
-          title: entry.task_title,
-          carry: carry + (done.duration_seconds ?? 0),
-        });
-        setSaved(null);
-        refresh();
-      },
+    const task = tasks.data?.find(
+      (item) => item.title.trim().toLowerCase() === wanted.toLowerCase()
+    );
+
+    setCarry(0);
+
+    start.mutate({
+      taskId: task ? Number(task.id) : null,
+      projectId: project?.id ?? null,
+      taskLabel: task ? undefined : wanted,
     });
   }
 
-  function handleStop() {
-    if (runningEntry) {
-      stop.mutate(undefined, {
-        onSuccess: (done) => {
-          setSaved({ entry: done, seconds: carry + (done.duration_seconds ?? 0) });
-          setPaused(null);
-          setCarry(0);
-          refresh();
-        },
-      });
-    } else if (paused) {
-      setPaused(null);
-      setCarry(0);
-    }
+  function handlePause() {
+    if (!runningEntry || busy) return;
+
+    setError(null);
+    pause.mutate();
   }
 
+ function handleStop() {
+  setError(null);
+
+  if ((runningEntry || paused) && !busy) {
+    stop.mutate();
+  } else if (!runningEntry && !paused) {
+    setError("No active timer session was found.");
+  }
+}
+
   const calendarView =
-    pathname === "/time/weekly" ? "weekly" : pathname === "/time/monthly" ? "monthly" : null;
+    pathname === "/time/weekly"
+      ? "weekly"
+      : pathname === "/time/monthly"
+        ? "monthly"
+        : null;
+
   const canStop = isRunning || !!paused;
 
   return (
@@ -194,17 +270,36 @@ export function TimerShell({ children }: { children: ReactNode }) {
               type="text"
               placeholder="Enter task name..."
               aria-label="Task name"
-              value={paused ? paused.title : (runningEntry?.task_title ?? taskText)}
+              value={
+                paused
+                  ? paused.title
+                  : runningEntry
+                    ? runningEntry.task_title ??
+                      runningEntry.task_label ??
+                      runningEntry.description ??
+                      taskText
+                    : taskText
+              }
               readOnly={isRunning || !!paused}
               onChange={(event) => setTaskText(event.target.value)}
               onFocus={() => setPickerOpen(true)}
-              onBlur={() => window.setTimeout(() => setPickerOpen(false), 120)}
+              onBlur={() =>
+                window.setTimeout(() => setPickerOpen(false), 120)
+              }
             />
+
             {pickerOpen && !isRunning && !paused ? (
-              <div className="fb-v2-timer-picker" role="listbox" aria-label="Assigned projects">
+              <div
+                className="fb-v2-timer-picker"
+                role="listbox"
+                aria-label="Assigned projects"
+              >
                 {projects.data && projects.data.length > 0 ? (
                   <>
-                    <p className="fb-v2-timer-picker-head">ASSIGNED PROJECTS</p>
+                    <p className="fb-v2-timer-picker-head">
+                      ASSIGNED PROJECTS
+                    </p>
+
                     {projects.data.map((item) => (
                       <button
                         key={item.id}
@@ -219,7 +314,9 @@ export function TimerShell({ children }: { children: ReactNode }) {
                         }}
                       >
                         <span>{item.name}</span>
-                        <span className="fb-v2-timer-badge">{item.status.toUpperCase()}</span>
+                        <span className="fb-v2-timer-badge">
+                          {item.status.toUpperCase()}
+                        </span>
                       </button>
                     ))}
                   </>
@@ -232,6 +329,7 @@ export function TimerShell({ children }: { children: ReactNode }) {
                           ? "Unable to load your projects"
                           : "No projects assigned to you yet"}
                     </p>
+
                     {projects.isPending ? null : (
                       <p>
                         {projects.isError
@@ -241,6 +339,7 @@ export function TimerShell({ children }: { children: ReactNode }) {
                     )}
                   </div>
                 )}
+
                 <button
                   type="button"
                   className="fb-v2-timer-picker-manual"
@@ -256,7 +355,11 @@ export function TimerShell({ children }: { children: ReactNode }) {
             ) : null}
           </div>
 
-          <div className="fb-v2-timer-toggle" role="group" aria-label="Calendar view">
+          <div
+            className="fb-v2-timer-toggle"
+            role="group"
+            aria-label="Calendar view"
+          >
             <Link
               href="/time/weekly"
               className="fb-v2-timer-action"
@@ -264,6 +367,7 @@ export function TimerShell({ children }: { children: ReactNode }) {
             >
               Weekly
             </Link>
+
             <Link
               href="/time/monthly"
               className="fb-v2-timer-action"
@@ -277,12 +381,13 @@ export function TimerShell({ children }: { children: ReactNode }) {
             type="button"
             className="fb-v2-timer-ctl fb-v2-timer-action-accent"
             aria-label={paused ? "Resume timer" : "Start timer"}
-            disabled={busy || isRunning}
+            disabled={busy || (isRunning && !paused)}
             data-dim={isRunning || !!paused}
             onClick={handlePlay}
           >
             <Play size={10} fill="currentColor" aria-hidden />
           </button>
+
           <button
             type="button"
             className="fb-v2-timer-ctl"
@@ -293,6 +398,7 @@ export function TimerShell({ children }: { children: ReactNode }) {
           >
             <Pause size={10} fill="currentColor" aria-hidden />
           </button>
+
           <button
             type="button"
             className="fb-v2-timer-ctl"
@@ -303,6 +409,7 @@ export function TimerShell({ children }: { children: ReactNode }) {
           >
             <Square size={11} fill="currentColor" aria-hidden />
           </button>
+
           <span className="fb-v2-timer-clock">{formatClock(elapsed)}</span>
         </div>
 
@@ -318,10 +425,14 @@ export function TimerShell({ children }: { children: ReactNode }) {
               key={tab.href}
               href={tab.href}
               className="fb-v2-timer-subtab"
-              aria-current={pathname.startsWith(tab.href) ? "page" : undefined}
+              aria-current={
+                pathname.startsWith(tab.href) ? "page" : undefined
+              }
               onClick={(event) => {
-                // Clicking the active History tab opens its range menu.
-                if (tab.href === "/time/history" && pathname.startsWith(tab.href)) {
+                if (
+                  tab.href === "/time/history" &&
+                  pathname.startsWith(tab.href)
+                ) {
                   event.preventDefault();
                   window.dispatchEvent(new Event(HISTORY_TAB_EVENT));
                 }
@@ -330,10 +441,17 @@ export function TimerShell({ children }: { children: ReactNode }) {
               {tab.label}
             </Link>
           ))}
+
           {paused ? (
-            <span className="fb-v2-timer-paused">PAUSED · press play to resume</span>
+            <span className="fb-v2-timer-paused">
+              PAUSED · press play to resume
+            </span>
           ) : null}
-          {aside?.text ? <span className="fb-v2-timer-aside">{aside.text}</span> : null}
+
+          {aside?.text ? (
+            <span className="fb-v2-timer-aside">{aside.text}</span>
+          ) : null}
+
           {aside?.pill ? (
             <span className="fb-v2-timer-tab fb-v2-timer-pill">
               {aside.pill}
@@ -359,8 +477,12 @@ export function TimerShell({ children }: { children: ReactNode }) {
             }}
           />
         ) : null}
+
         {logOpen ? (
-          <LogTimeModal projects={projects.data ?? []} onClose={() => setLogOpen(false)} />
+          <LogTimeModal
+            projects={projects.data ?? []}
+            onClose={() => setLogOpen(false)}
+          />
         ) : null}
       </div>
     </AsideContext.Provider>

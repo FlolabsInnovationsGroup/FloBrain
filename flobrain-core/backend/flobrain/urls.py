@@ -35,6 +35,7 @@ urlpatterns = [
     path("", include("brain.urls")),
     path("", include("model_registry.urls")),
     path("", include("contact.urls")),
+    path("api/notifications/", include("notifications.urls")),
 
     #masterclasses
     path("api/masterclasses/", include("masterclasses.urls")),

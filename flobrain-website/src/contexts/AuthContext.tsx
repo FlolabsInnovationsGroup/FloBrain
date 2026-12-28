@@ -48,7 +48,10 @@ type AuthContextValue = {
   userId: string | null;
   isAuthenticated: boolean;
   isLoading: boolean;
-  login: (email: string, password: string) => Promise<{ ok: boolean; error?: string; fieldErrors?: Record<string, string> }>;
+  login: (
+    email: string,
+    password: string
+  ) => Promise<{ ok: boolean; error?: string; status?: number; fieldErrors?: Record<string, string> }>;
   register: (payload: {
     name: string;
     email: string;
@@ -79,6 +82,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return {
         ok: false,
         error: res.error ?? "Sign in failed",
+        status: res.status,
         fieldErrors: res.fieldErrors,
       };
     }

@@ -9,7 +9,7 @@ from .models import MemoryNode
 from .sorter import distribute_to_tiers
 from .tier_1 import evict_from_active_buffer, save_to_active_buffer
 from .tier_2 import delete_vectors, get_collection, index_node
-from .tier_3 import delete_from_cold_storage, list_archived_uris, migrate_to_cold_storage
+from .tier_3 import delete_from_cold_storage, list_archived_uris, migrate_to_cold_storage, node_vault_uri
 
 RECONCILE_BATCH_SIZE = 500
 
@@ -57,7 +57,7 @@ def save_memory(
 
         if node.tier_level == 1:
             save_to_active_buffer(node)
-    elif node.index_status != MemoryNode.INDEX_INDEXED and not node.metadata.get("vault_uri"):
+    elif node.index_status != MemoryNode.INDEX_INDEXED and not node_vault_uri(node.id, node.metadata):
         index_node(node)
 
     return node
@@ -73,7 +73,7 @@ def purge_owner_memories(owner_id: str) -> Callable[[], None]:
     """
     rows = list(MemoryNode.objects.filter(owner_id=owner_id).values_list("id", "metadata"))
     node_ids = [node_id for node_id, _metadata in rows]
-    vault_uris = [(metadata or {}).get("vault_uri") for _node_id, metadata in rows]
+    vault_uris = [node_vault_uri(node_id, metadata) for node_id, metadata in rows]
     MemoryNode.objects.filter(owner_id=owner_id).delete()
 
     def cleanup() -> None:
@@ -114,7 +114,7 @@ def reconcile_memory(dry_run: bool = False, archive: bool = False) -> Dict[str, 
     for node in MemoryNode.objects.filter(
         index_status__in=[MemoryNode.INDEX_PENDING, MemoryNode.INDEX_FAILED]
     ).iterator():
-        if (node.metadata or {}).get("vault_uri"):
+        if node_vault_uri(node.id, node.metadata):
             continue
         if dry_run or index_node(node):
             counts["reindexed"] += 1
@@ -151,8 +151,8 @@ def reconcile_memory(dry_run: bool = False, archive: bool = False) -> Dict[str, 
         else:
             counts["archive"] = "checked"
             referenced = {
-                (metadata or {}).get("vault_uri")
-                for metadata in MemoryNode.objects.filter(metadata__has_key="vault_uri").values_list("metadata", flat=True)
+                node_vault_uri(node_id, metadata)
+                for node_id, metadata in MemoryNode.objects.filter(metadata__has_key="vault_uri").values_list("id", "metadata")
             }
             for uri in uris:
                 if uri in referenced:
