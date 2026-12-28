@@ -4,22 +4,24 @@ Read this first every session. Update it before you stop. Commit it with the cod
 
 ## Current task
 
-- Roadmap ID: S0 scaffold plus S1.1 core models, in one PR to `main` (the lead's decision, 2026-12-28; over the 400-line limit, S1.1 is its own commit). Code complete, awaiting review; second approver M2.
-- Branch: `feat/memory-s0-scaffold`, with `origin/main` at `2658f777` merged in.
-- Started on: 2026-12-25 (planned 2026-12-15).
+- Merged 2026-12-30: S0 scaffold plus S1.1 with "spaces" (PR #419), and the `tokenizers` bound (PR #420).
+- Next PRs, both from `origin/main` at `db39c60e`:
+  - `docs/memory-s1-1-contracts`: the shared docs brought in line with S1.1 and "spaces", ADR-023 proposed, ADR-024.
+  - `feat/memory-r3-embed` (this branch): R3 part 1, `embed()` only.
+- Local only: `feat/memory-r3-pgvector` and `feat/memory-r3-index-tables` (migrations 0002 and 0003). They wait until pgvector is confirmed on staging and production. Rebase them onto `origin/main` first.
 
 ## Last green run
 
-- Date: 2026-12-30, Windows, Python 3.12.10, the environment values of `core-backend-ci.yml` plus `CHANNEL_LAYER=inmemory` and an empty `MULTIMODAL_API_KEY`.
-- SQLite: `manage.py check` no errors; `makemigrations --check --dry-run` `No changes detected`; `manage.py test universal_memory` `Ran 183 tests  OK (skipped=124)`; whole backend in nine parallel parts, 1308 tests, all OK, 124 skipped (a single run collects the same 1308).
-- Postgres 15 (throwaway container): `manage.py test universal_memory` `Ran 183 tests  OK (skipped=121)`, including the three concurrency tests that skip on SQLite.
-- Migration 0001: forward, `migrate universal_memory zero`, forward again, on SQLite (`S11MigrationTests`) and on Postgres 15. Rewritten 2026-12-30: whoever applied the older 0001 runs `migrate universal_memory zero` on the old code first, or drops the `um_*` tables.
-- Not run: Python 3.11 (CI does that); the whole backend on Postgres.
+- Date: 2026-12-31, branch `feat/memory-r3-embed` on `origin/main` `db39c60e`, Windows, Python 3.12.10, SQLite, the environment values of `core-backend-ci.yml` plus `CHANNEL_LAYER=inmemory` and an empty `MULTIMODAL_API_KEY`.
+- Whole backend in parallel parts: 1403 tests, all OK, 124 skipped (a single run collects the same 1403). `manage.py check` no errors; `makemigrations --check --dry-run` `No changes detected`.
+- `embed()` against Chroma's own code on the same model files: 70 texts, no difference. `RealEmbeddingModelTests` repeats a small part of this and skips where the model is not downloaded, as in CI.
+- Not run on Postgres: R3 part 1 touches no database.
 
 ## Done since last merge
 
-- Nothing merged. On the branch: the pack and skeletons, the scaffold, and S1.1: the eight models, migration `0001_initial`, `events/emit.py`, `policies/defaults.py`, `services/domain.py`, `services/spaces.py`, a read-only `admin.py`, `test_s1_1_models.py` un-skipped, `test_s1_1_domain.py` and `test_s1_1_categories.py` new.
-- Not implemented: routes, `services/authz.py` (M2), job state machine (M3), extraction (M4), any adapter, `embedding` and `search` columns (R3).
+- PR #419: the pack and skeletons, the scaffold, and S1.1: the eight models, migration `0001_initial`, `events/emit.py`, `policies/defaults.py`, `services/domain.py`, `services/spaces.py`, a read-only `admin.py`, `test_s1_1_models.py` un-skipped, `test_s1_1_domain.py` and `test_s1_1_categories.py` new.
+- On this branch: `retrieval/embeddings.py` and `um_download_embedding_model`.
+- Not implemented on `main`: routes, `services/authz.py` (M2) and the job state machine (M3), all in review as PRs #435 to #439; extraction (M4), any adapter, `embedding` and `search` columns (R3).
 
 ## Decisions made in this seat
 
@@ -39,6 +41,7 @@ Read this first every session. Update it before you stop. Commit it with the cod
   - **M3:** `tags`, `category` and `space_is_new` can be saved on the candidate or passed as `edits`. A name the reviewer typed that does not exist raises `InvalidClaim` unless `space_is_new` is true. An unknown suggestion goes to "Other", or to none if the owner has no "Other".
   - A category is created only by an approval that stores a memory. Its name never goes into events or the admin.
   - Not built: endpoints or service methods to list, create, rename or delete categories, or to move an existing memory. No seat owns them yet.
+- 2026-12-28, R3 part 1: `embed()` never downloads. `manage.py um_download_embedding_model` fetches the model once, checks its SHA-256 and installs two files into `RETRIEVAL_EMBED_MODEL_DIR`. Without them `embed()` raises `EmbeddingError`, which R5 turns into keyword-only search.
 
 ## Open questions / blocked on
 
@@ -50,9 +53,12 @@ Read this first every session. Update it before you stop. Commit it with the cod
 | M3 | Pass a reviewer's rewrite of the claim through `edits`, or it is not counted as an edit. | 2026-12-28 |
 | M2 (security review) | ADR-012: `create_manual` needs only `memory:propose`, so an organization `member` can add an active memory without `memory:approve`. | 2026-12-28 |
 | M1 | `ImportJob.created_by` is `CASCADE`, so deleting a user also deletes the jobs and candidates they made in an organization space; the memories stay. `03-CONTRACTS.md` 3.8 says team data is untouched. | 2026-12-28 |
+| DevOps, before R4 | The image build or a shared volume has to run `um_download_embedding_model` (about 90 MB) and set `RETRIEVAL_EMBED_MODEL_DIR` to a folder the `flobrain` user can read. | 2026-12-28 |
+| DevOps | `main` bounds `tokenizers` below 1.0 since PR #420. VERIFY which version production ran before: with 1.0 or later, memories saved meanwhile are marked `failed` for indexing. `memory_reconcile --dry-run` counts them, without the flag it repairs them. | 2026-12-28 |
 
 ## Gotchas discovered
 
+- `main` needs `livekit-api` and `nh3` since late December: run `pip install -r requirements.txt` after pulling, or nothing starts.
 - `memory/tests.py:24-29` asserts the legacy app has only `tests.py` and `testing.py` as `test*.py`; never add test files there.
 - `core-backend-ci.yml` triggers on `main` and `development`; since PRs target `main`, every PR gets CI without a workflow change.
 - `manage.py test` on Windows needs `CHANNEL_LAYER=inmemory` or Channels tries `redis:6379`.
@@ -69,8 +75,8 @@ Read this first every session. Update it before you stop. Commit it with the cod
 
 ## Next steps
 
-1. Get the PR reviewed (two approvals, M2 second) and merged.
-2. Then a docs PR for `00-shared/`: the S1.1 decisions above, ADR-010 test method, the ADR-008 note on `api_errors.py`, `owner_team` `CASCADE` to `PROTECT` in `03-CONTRACTS.md` 3.1 and 3.8, `09-TEST-PLAN.md` rows for `test_s0_scaffold.py` and `test_s1_1_domain.py`, status and dates in `STATE.md`.
+1. Get the docs PR and the `embed()` PR merged.
+2. Get pgvector confirmed on staging and production, then open the PR for migration 0002.
 3. Settle the account-deletion question with M2 before `UM_ENABLED` goes on.
 
 ## Added 2026-12-23
