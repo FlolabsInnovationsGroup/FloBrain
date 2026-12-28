@@ -32,7 +32,7 @@ def _trusted_notion_member(user):
     matcher is still used for the dashboard's other read-only numbers.
     """
     email = (user.email or "").strip().lower()
-    if not email:
+    if not email or getattr(user, "email_verified_at", None) is None:
         return None
     return (
         NotionMember.objects.filter(email=email)

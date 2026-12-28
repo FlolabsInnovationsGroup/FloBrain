@@ -20,6 +20,8 @@ import MemberMultiSelect from "./MemberMultiSelect";
 import type { Member } from "./types";
 import "./CreateTeamForm.css";
 import { apiErrorMessage } from "@/lib/api/common";
+import { NoPermissionState } from "@/components/states";
+import { canCreateTeams, useCurrentUser } from "@/hooks/useCurrentUser";
 
 type TeamForm = {
   name: string;
@@ -94,6 +96,7 @@ function Field({ id, label, error, children }: FieldProps) {
 }
 
 export default function CreateTeamForm() {
+  const { data: currentUser } = useCurrentUser();
   const [form, setForm] = useState<TeamForm>(emptyForm);
   const [errors, setErrors] = useState<FormErrors>({});
   const [memberQuery, setMemberQuery] = useState("");
@@ -148,6 +151,12 @@ export default function CreateTeamForm() {
     </option>
   ));
   const leaderPlaceholder = leaders.isLoading && leaders.users.length === 0 ? "Loading people…" : null;
+
+  if (!canCreateTeams(currentUser)) {
+    return (
+      <NoPermissionState description="Only admins and team leads approved by an admin can create teams. Ask an admin if you need to set up a team." />
+    );
+  }
 
   return (
     <form noValidate onSubmit={handleSubmit} className="fb-v2-form-card">

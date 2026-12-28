@@ -1,4 +1,5 @@
 import os
+import re
 import uuid
 import time
 import random
@@ -12,6 +13,33 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from django.conf import settings
 
 logger = logging.getLogger(__name__)
+
+
+# Metadata keys only the server may set. A client-supplied value would let a caller
+# point delete/read at someone else's archive object (security report finding 7).
+RESERVED_METADATA_KEYS = frozenset({"vault_uri", "minhash_signature"})
+
+
+def archive_key_for(node_id: str) -> str:
+    return f"archive/node_{node_id}_{uuid.uuid4().hex[:8]}.zst.enc"
+
+
+def node_vault_uri(node_id, metadata) -> Optional[str]:
+    """The node's archive URI, only if it is the object the server wrote for this node.
+
+    Every get/delete goes through this check instead of trusting stored metadata: the
+    URI must be in the configured bucket and its key must embed this node's id in the
+    server-generated pattern ``archive/node_<node id>_<8 hex>.zst.enc``.
+    """
+    uri = (metadata or {}).get("vault_uri")
+    if not uri:
+        return None
+    prefix = f"s3://{settings.MEMORY_COLD_STORAGE_BUCKET}/"
+    expected = re.escape(f"archive/node_{node_id}_") + r"[0-9a-f]{8}\.zst\.enc"
+    if not isinstance(uri, str) or not uri.startswith(prefix) or not re.fullmatch(expected, uri[len(prefix):]):
+        logger.warning("[Tier 3] Ignoring vault_uri that does not belong to node %s", node_id)
+        return None
+    return uri
 
 
 def retry_on_network_error(max_retries: int = 4, initial_delay: float = 1.0, backoff_factor: float = 2.0):
@@ -119,7 +147,7 @@ class Tier3ColdStorageManager:
 
             compressed = self.compressor.compress(raw_text.encode('utf-8'))
             encrypted = self.cipher.encrypt(compressed)
-            key = f"archive/node_{node_id}_{uuid.uuid4().hex[:8]}.zst.enc"
+            key = archive_key_for(node_id)
             vault_uri = self.storage.put_object(key, encrypted)
 
             return vault_uri

@@ -1,5 +1,5 @@
 """System check: warn at startup when provider-key encryption is not configured."""
-from django.core.checks import Warning, register
+from django.core.checks import Error, Warning, register
 
 from .crypto import _get_encryption_key
 
@@ -30,14 +30,22 @@ def multimodal_transport_check(app_configs, **kwargs):
     from flobrain.outbound import credentials_allowed
 
     url = getattr(settings, "MULTIMODAL_SERVICE_URL", "")
-    sends_secrets = bool(getattr(settings, "MULTIMODAL_API_KEY", "")) or bool(
-        getattr(settings, "USE_CREDENTIALED_LLM", False)
-    )
-    if url and sends_secrets and not credentials_allowed(url):
+    if not url:
+        if getattr(settings, "DEBUG", False):
+            return []
+        # Error, not Warning: `manage.py migrate` (run on every deploy) stops here.
+        return [
+            Error(
+                "MULTIMODAL_SERVICE_URL is not set, so AI chat cannot work.",
+                hint="Set it to the multimodal service's https address.",
+                id="keys.E003",
+            )
+        ]
+    if not credentials_allowed(url):
         return [
             Warning(
                 "AI chat calls will be refused: MULTIMODAL_SERVICE_URL uses plain http, "
-                "so the API key / request tokens would be sent unencrypted.",
+                "so prompts and the API key / request tokens would be sent unencrypted.",
                 hint=(
                     "Put the multimodal service behind https, or set MULTIMODAL_ALLOW_HTTP=True "
                     "only if the URL is on a private network (VPC-internal address)."

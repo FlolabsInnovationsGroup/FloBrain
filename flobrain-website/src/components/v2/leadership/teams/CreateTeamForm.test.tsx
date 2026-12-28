@@ -116,6 +116,7 @@ beforeEach(() => {
     prefetch: vi.fn(),
     forward: vi.fn(),
     refresh: vi.fn(),
+    bfcacheId: "test",
   });
 });
 

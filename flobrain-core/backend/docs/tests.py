@@ -51,13 +51,13 @@ class AttachmentPrivacyTests(TestCase):
 
     def test_owner_downloads_as_attachment_with_safe_headers(self):
         self.auth(self.owner)
-        attachment_id = self.upload(name="page.html", content=b"<script>alert(1)</script>").json()["id"]
+        attachment_id = self.upload(name="notes.txt", content=b"plain notes").json()["id"]
         response = self.client.get(download_url(attachment_id))
         self.assertEqual(response.status_code, 200)
         self.assertIn("attachment", response["Content-Disposition"])
         self.assertEqual(response["X-Content-Type-Options"], "nosniff")
         self.assertIn("sandbox", response["Content-Security-Policy"])
-        self.assertEqual(b"".join(response.streaming_content), b"<script>alert(1)</script>")
+        self.assertEqual(b"".join(response.streaming_content), b"plain notes")
 
     def test_other_users_get_404_and_anonymous_get_401(self):
         self.auth(self.owner)

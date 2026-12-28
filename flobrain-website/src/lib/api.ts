@@ -101,6 +101,19 @@ export const api = {
     });
   },
 
+  /** POST /api/auth/verify-email/ with the token from the confirmation email. */
+  async verifyEmail(token: string) {
+    return this.request<{ message: string; email_verified: boolean }>("/api/auth/verify-email/", {
+      method: "POST",
+      json: { token },
+    });
+  },
+
+  /** POST /api/auth/verify-email/resend/ — sends a new confirmation email (signed-in user). */
+  async resendVerificationEmail() {
+    return this.request<{ message: string }>("/api/auth/verify-email/resend/", { method: "POST" });
+  },
+
   async refreshToken(refresh: string) {
     return this.request<{ access: string }>("/api/auth/refresh/", {
       method: "POST",
@@ -111,21 +124,37 @@ export const api = {
   // --- Profile (requires auth) ---
 
   async getProfile() {
-    return this.request<{ id: string; fullName: string; email: string }>("/api/profile/");
+    return this.request<{
+      id: string;
+      fullName: string;
+      email: string;
+      email_verified?: boolean;
+      can_create_teams?: boolean;
+    }>("/api/profile/");
   },
 
   async updateProfile(body: { fullName?: string; email?: string }) {
-    return this.request<{ id: string; fullName: string; email: string }>("/api/profile/", {
+    return this.request<{ id: string; fullName: string; email: string; email_verified?: boolean }>("/api/profile/", {
       method: "PATCH",
       json: body,
     });
   },
 
   async changePassword(currentPassword: string, newPassword: string) {
-    return this.request<{ message: string }>("/api/profile/change-password/", {
+    const res = await this.request<{
+      message: string;
+      access_token?: string;
+      refresh_token?: string;
+    }>("/api/profile/change-password/", {
       method: "POST",
       json: { current_password: currentPassword, new_password: newPassword },
     });
+    // A password change ends every earlier session; keep this one with the new tokens.
+    if (typeof window !== "undefined" && res.data?.access_token && res.data.refresh_token) {
+      localStorage.setItem("flobrain_access_token", res.data.access_token);
+      localStorage.setItem("flobrain_refresh_token", res.data.refresh_token);
+    }
+    return res;
   },
 
   async deleteAccount(password: string) {

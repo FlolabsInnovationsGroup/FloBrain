@@ -11,6 +11,8 @@ env/
 node_modules/
 .env
 .env.*
+# Templates with placeholder values only (never real secrets).
+!.env.example
 .vscode/
 dist/
 coverage/
