@@ -4,27 +4,34 @@ Read this first every session. Update it before you stop. Commit it with the cod
 
 ## Current task
 
-- Roadmap ID: scaffold PR from `BRIEF.md` (S0). Code complete and committed locally; not pushed, no PR yet. Next: S1.1.
-- Branch: `feat/memory-s0-scaffold`, from `origin/main` at `de13d0e7`.
+- Roadmap ID: S0 scaffold plus S1.1 core models, in one PR to `main` (the lead's decision, 2026-12-28; over the 400-line limit, S1.1 is its own commit). Code complete, awaiting review; second approver M2.
+- Branch: `feat/memory-s0-scaffold`, with `origin/main` at `2658f777` merged in.
 - Started on: 2026-12-25 (planned 2026-12-15).
 
 ## Last green run
 
-- Date: 2026-12-25, Windows, Python 3.12.10, SQLite, the environment values of `core-backend-ci.yml` plus `CHANNEL_LAYER=inmemory` and an empty `MULTIMODAL_API_KEY`.
-- `python manage.py check`: one existing warning (`keys.W001`), no errors. `makemigrations --check --dry-run`: `No changes detected`.
-- `python manage.py test universal_memory`: `Ran 140 tests  OK (skipped=127)`.
-- Whole backend, run as eight parallel parts: 1194 tests, all OK, 127 skipped. A single run collects the same 1194.
-- Not run: Python 3.11 (CI does that), Postgres.
+- Date: 2026-12-28, Windows, Python 3.12.10, the environment values of `core-backend-ci.yml` plus `CHANNEL_LAYER=inmemory` and an empty `MULTIMODAL_API_KEY`.
+- SQLite: `manage.py check` no errors; `makemigrations --check --dry-run` `No changes detected`; `manage.py test universal_memory` `Ran 165 tests  OK (skipped=123)`; whole backend in nine parallel parts, 1290 tests, all OK, 123 skipped (a single run collects the same 1290).
+- Postgres 15 (throwaway container): `manage.py test universal_memory` `Ran 165 tests  OK (skipped=121)`, including the two concurrency tests that skip on SQLite.
+- Migration 0001: forward, `migrate universal_memory zero`, forward again, on SQLite and on Postgres 15.
+- Not run: Python 3.11 (CI does that); the whole backend on Postgres.
 
 ## Done since last merge
 
-- Nothing merged. On the branch: the pack and skeletons, then the scaffold: `apps.py`, `urls.py` behind `UM_ENABLED`, `urls_testing.py`, `adapters/base.py` (interface only), `api/envelope.py`, the `UM_*` settings, the `api/v2/` include, `CLAUDE.md`, `tests/test_s0_scaffold.py` (12 tests).
-- Not implemented: models, migrations, routes, services, any adapter.
+- Nothing merged. On the branch: the pack and skeletons, the scaffold, and S1.1: the seven models, migration `0001_initial`, `events/emit.py`, `policies/defaults.py`, `services/domain.py`, a read-only `admin.py`, `test_s1_1_models.py` un-skipped, `test_s1_1_domain.py` new.
+- Not implemented: routes, `services/authz.py` (M2), job state machine (M3), extraction (M4), any adapter, `embedding` and `search` columns (R3).
 
 ## Decisions made in this seat
 
 - 2026-12-14: pack recommends new app `universal_memory` (ADR-002), trunk-based branching from `origin/main` with PRs to `main` (ADR-001, decided), Team as organization (ADR-004). All twelve ADRs decided by the lead on 2026-12-14; `03-CONTRACTS.md` approved (S0.2).
 - 2026-12-25 (approved with the scaffold plan): `api/envelope.py` ships in the scaffold, as `DEPENDENCIES.md` promises. `00-shared/*` stays untouched in the scaffold PR because other seats hold identical copies; corrections go in a docs PR once they have pulled `main`.
+- 2026-12-28, in S1.1 where the pack was silent (to be written into `03-CONTRACTS.md` and `04-INTERFACES.md` by the docs PR):
+  - `CandidateClaim(kind, subject, predicate, value, language="en")` is defined in `services/domain.py`.
+  - Extra domain exceptions: `MissingScope` (403), `InvalidClaim` (400, has `errors`), `InvalidMemoryState` (409).
+  - Approving without an edit confirms only `explicit` claims; `inferred` and `imported_summary` keep their own status. An edit of kind, subject, predicate or value makes any claim `user_confirmed`; a tag edit does not.
+  - A duplicate candidate becomes `skipped` and its `committed_memory` points at the existing memory, so approving it again gives the same answer.
+  - `claim_hash()` in `models/memories.py` is the hash for both `content_hash` and M4's `dedup_key`.
+  - Global policies (no space) have unique names, `um_policy_unique_global_name`.
 
 ## Open questions / blocked on
 
@@ -32,14 +39,19 @@ Read this first every session. Update it before you stop. Commit it with the cod
 |---|---|---|
 | DevOps | V5 quarantine storage, V6 chroma topology | 2026-12-14 |
 | PRD/OpenAPI owner | companion files (none available) | 2026-12-14 |
-| M1 with M2, before the S1.1 PR | ADR-011 `PROTECT` on `MemorySpace.owner_team`: `Team.created_by` cascades from `User`, so deleting the account of a user whose team has an org space would raise `ProtectedError` in `users/views.py` `DeleteAccountView`. From reading the code; VERIFY with a test. | 2026-12-25 |
+| M1 with M2 and the `users/` owners, before `UM_ENABLED` goes on | ADR-011 `PROTECT`: deleting the account of a user who created a team with an organization space raises `ProtectedError`, which `DeleteAccountView` does not handle. Confirmed by `test_team_with_memories_cannot_be_deleted`. Harmless while the flag is off. | 2026-12-25 |
+| M3 | `PATCH candidates/{id}/` accepts `tags`, but `MemoryCandidate` has no `tags` column. `approve_candidate(edits={"tags": [...]})` works; storing them earlier needs a column. Also pass a reviewer's rewrite through `edits`, or it is not counted as an edit. | 2026-12-28 |
+| M2 (security review) | ADR-012: `create_manual` needs only `memory:propose`, so an organization `member` can add an active memory without `memory:approve`. | 2026-12-28 |
+| M1 | `ImportJob.created_by` is `CASCADE`, so deleting a user also deletes the jobs and candidates they made in an organization space; the memories stay. `03-CONTRACTS.md` 3.8 says team data is untouched. | 2026-12-28 |
 
 ## Gotchas discovered
 
 - `memory/tests.py:24-29` asserts the legacy app has only `tests.py` and `testing.py` as `test*.py`; never add test files there.
 - `core-backend-ci.yml` triggers on `main` and `development`; since PRs target `main`, every PR gets CI without a workflow change.
 - `manage.py test` on Windows needs `CHANNEL_LAYER=inmemory` or Channels tries `redis:6379`.
-- `settings.py:325` defaults `MULTIMODAL_SERVICE_URL` to a public IP; local `.env` must override it to an unroutable address.
+- `MULTIMODAL_SERVICE_URL` has no default since 2026-12-28 (`main`); with `DEBUG=False`, `manage.py check` fails without it.
+- `docker run` from Git Bash rewrites container paths; prefix it with `MSYS_NO_PATHCONV=1`.
+- `docker-compose.yml` on `main` now requires `DB_PASS` and `REDIS_PASSWORD` in `.env`.
 - Python 3.12 installs all requirements and runs the suite; CI is 3.11.
 - The test database for SQLite is in-memory (`file:memorydb_default?mode=memory`), so migration tests that need a file DB must use `TransactionTestCase`.
 - `UM_ENABLED` is read when `universal_memory/urls.py` is imported, so `override_settings(UM_ENABLED=True)` alone still gives 404. API tests use `@override_settings(ROOT_URLCONF="universal_memory.urls_testing")`; new includes go in `routes`, not `urlpatterns`.
@@ -50,9 +62,9 @@ Read this first every session. Update it before you stop. Commit it with the cod
 
 ## Next steps
 
-1. Push `feat/memory-s0-scaffold` and open the PR to `main` (needs the lead's go-ahead); second approver M2.
-2. After it merges, a docs PR for `00-shared/`: ADR-010 test method, the ADR-008 note on `api_errors.py`, `owner_team` `CASCADE` to `PROTECT` in `03-CONTRACTS.md` 3.1 and 3.8, a `09-TEST-PLAN.md` row for `test_s0_scaffold.py`, milestone dates in `STATE.md`.
-3. Settle the ADR-011 account-deletion question, then plan `feat/memory-s1-1-core-models`: models as in `03-CONTRACTS.md` section 3 plus the 9.1 columns, `services/domain.py`, `events/emit.py`, `policies/defaults.py`, migration 0001, `test_s1_1_models.py` un-skipped.
+1. Get the PR reviewed (two approvals, M2 second) and merged.
+2. Then a docs PR for `00-shared/`: the S1.1 decisions above, ADR-010 test method, the ADR-008 note on `api_errors.py`, `owner_team` `CASCADE` to `PROTECT` in `03-CONTRACTS.md` 3.1 and 3.8, `09-TEST-PLAN.md` rows for `test_s0_scaffold.py` and `test_s1_1_domain.py`, status and dates in `STATE.md`.
+3. Settle the account-deletion question with M2 before `UM_ENABLED` goes on.
 
 ## Added 2026-12-23
 
