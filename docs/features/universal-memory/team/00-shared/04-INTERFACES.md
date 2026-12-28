@@ -69,6 +69,19 @@ class VersionConflict(DomainError):         # stale expected_version
 class InvalidCandidateState(DomainError): ...
 class DuplicateActiveClaim(DomainError):    # unique active claim constraint hit
     def __init__(self, existing_memory_id: UUID): ...
+class MissingScope(DomainError):            # ctx.scopes lacks the scope -> 403
+    def __init__(self, scope: str): ...
+class InvalidClaim(DomainError):            # bad claim, edit or evidence -> 400, errors as in serializer.errors
+    def __init__(self, errors: dict[str, list[str]]): ...
+class InvalidMemoryState(DomainError): ...  # not active, or superseded by itself -> 409
+
+@dataclass(frozen=True)
+class CandidateClaim:
+    kind: str
+    subject: str        # 1..255
+    predicate: str      # 1..255
+    value: str          # 1..4000
+    language: str = "en"
 
 @dataclass(frozen=True)
 class CommitResult:
@@ -81,25 +94,35 @@ class MemoryDomainService:
 
     def approve_candidate(self, ctx: "AuthContext", candidate_id: UUID, *, edits: dict | None = None,
                           actor_id: UUID) -> CommitResult: ...
+    # Scope memory:approve. edits: kind, subject, predicate, value, tags; anything else is InvalidClaim.
     # transactional: locks candidate, validates evidence refs, applies edits, creates CanonicalMemory +
     # SourceEvidence rows, sets candidate.status="applied", committed_memory, emits memory.created/approved.
     # Idempotent: an already-applied candidate returns CommitResult(created=False, outcome="applied").
     # Raises NotInScope, InvalidCandidateState. DuplicateActiveClaim is caught internally -> outcome "skipped".
 
     def create_manual(self, ctx: "AuthContext", claim: "CandidateClaim", *, tags: list[str], actor_id: UUID) -> UUID: ...
+    # Scope memory:propose (ADR-012). Returns the existing memory's id when the space already holds the claim.
     # creates ImportJob(method="manual") + candidate(claim_type="explicit") + approve_candidate in one transaction.
 
     def update_memory(self, ctx: "AuthContext", memory_id: UUID, *, changes: dict, expected_version: int,
                       actor_id: UUID) -> "CanonicalMemory": ...
+    # Scope memory:update. changes: kind, subject, predicate, value, tags, valid_from, valid_until.
     # select_for_update; raises VersionConflict(current) if expected_version != row.version; version += 1; emits memory.edited.
+    # Raises DuplicateActiveClaim when the edit equals another active memory. No change -> no new version, no event.
 
     def revoke_memory(self, ctx: "AuthContext", memory_id: UUID, *, actor_id: UUID) -> None: ...
-    # status -> revoked, emits memory.revoked, schedules index removal hook (S4.2 listens).
+    # Scope memory:delete. status -> revoked, emits memory.revoked. Repeating it does nothing.
+    # Index removal is not implemented: there is no index yet, S4.2 adds it here.
 
     def supersede(self, ctx: "AuthContext", old_id: UUID, new_id: UUID, *, actor_id: UUID) -> None: ...
+    # Scope memory:update. Both must be active, else InvalidMemoryState.
 ```
 
-Also from M1: `universal_memory/events/emit.py::record_event(space, event_type: str, *, actor=None, memory=None, candidate=None, import_job=None, payload: dict | None = None, request_id: str = "") -> MemoryEvent`. It raises on unknown `event_type` and refuses payload keys named `value`, `quote`, `content`, `input_text`.
+The service checks `ctx.scopes` and filters by `ctx.space_id`; it does not re-read membership. Workers call `recheck()` (section 3) before they call it. It reads only `space_id`, `scopes` and `request_id` from the context.
+
+Also from M1: `universal_memory/events/emit.py::record_event(space, event_type: str, *, actor=None, memory=None, candidate=None, import_job=None, payload: dict | None = None, request_id: str = "") -> MemoryEvent`. It raises `ValueError` on an unknown `event_type`, on a row from another space, and on payload keys named `value`, `quote`, `content`, `input_text` at any depth. It checks key names only: never put text under another key.
+
+And: `universal_memory/models/__init__.py::claim_hash(kind, subject, predicate, value) -> str` for `content_hash` and `dedup_key`; `universal_memory/policies/defaults.py::policy_snapshot(policy=None) -> dict` for `ImportJob.policy_snapshot`.
 
 Stub strategy for consumers before M1 lands: `tests/fakes.py::FakeDomainService` with the same methods backed by dicts, returning `CommitResult`. M3's review tests inject it; M4 does not call the domain service.
 
@@ -383,7 +406,7 @@ Pinned later (S4), listed so names are reserved: `services/retrieval.py::Retriev
 
 ## 9. Feature flag and test fakes
 
-- `UM_ENABLED` (ADR-010): `universal_memory/urls.py` returns an empty `urlpatterns` when false, so the feature is dark on `main` until the S1 exit gate.
+- `UM_ENABLED` (ADR-010): `universal_memory/urls.py` returns an empty `urlpatterns` when false, so the feature is dark on `main` until the S1 exit gate. API tests use `@override_settings(ROOT_URLCONF="universal_memory.urls_testing")`; overriding `UM_ENABLED` alone still gives 404 (ADR-010). New includes go in `routes`, not `urlpatterns`.
 - `tests/fakes.py` (M4 owns the file; each seat adds its own fake in a PR M4 reviews within a day): `FakeDomainService`, `make_ctx`, `StaticScopeMixin`, `FakeSpaceRepository`, `FakeExtractionClient`, `InMemoryAdapter`, `FakeQuarantine`.
 - `tests/factories.py` (M4): `user()`, `team(with_members=...)`, `space()`, `job()`, `candidate()`, `memory()`, `evidence()`. Plain functions over `objects.create`; no factory library (none in `requirements.txt`).
 - Settings override used by every test module that touches extraction: `@override_settings(UM_EXTRACTION_CLIENT="universal_memory.tests.fakes.FakeExtractionClient")`.

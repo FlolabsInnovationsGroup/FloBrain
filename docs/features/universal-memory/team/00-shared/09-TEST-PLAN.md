@@ -36,12 +36,17 @@ Why not under `memory/`: `memory/tests.py:24-29` asserts that app directory hold
 | S0.2 | Conflicting requirements have documented decisions. | review | `n/a (07-DECISIONS-NEEDED.md)` | `n/a` | M1 |
 | S0.2 | No developer independently changes shared authentication or canonical schema contracts. | review | `n/a (05-CONVENTIONS.md section 6 two-approval files)` | `n/a` | M1 |
 | S0.3 | Every memory operation has a clear owning service, and developers can implement separate tasks without creating competing sources of truth. | review | `n/a (04-INTERFACES.md section 1 import rules)` | `n/a` | M1 |
+| S0.3 | [ADR-010, ADR-008, 04-INTERFACES.md section 6] The app is dark by default; the error envelope and adapter interface match the contracts. | contract | `universal_memory/tests/test_s0_scaffold.py` | `whole module, 12 tests` | M1 |
 | S1.1 | The models can represent the approved canonical memory structure. | unit | `universal_memory/tests/test_s1_1_models.py` | `test_models_represent_canonical_structure` | M1 |
 | S1.1 | Personal and organization records remain separated. | unit | `universal_memory/tests/test_s1_1_models.py` | `test_personal_and_org_records_separated` | M1 |
 | S1.1 | Invalid ownership relationships cannot be created through normal application writes. | unit | `universal_memory/tests/test_s1_1_models.py` | `test_invalid_ownership_rejected` | M1 |
 | S1.1 | Existing application migrations continue to work. | integration | `universal_memory/tests/test_s1_1_models.py` | `test_existing_migrations_still_apply` | M1 |
 | S1.1 | Tests verify creation, updates, relationships, constraints, and deletion behavior. | unit | `universal_memory/tests/test_s1_1_models.py` | `test_crud_relationships_constraints_deletion` | M1 |
 | S1.1 | [08-SECURITY.md section 1] MemoryEvent payloads never carry memory values. | security | `universal_memory/tests/test_s1_1_models.py` | `test_event_payload_refuses_values` | M1 |
+| S1.1 | [ADR-011] A team with memories cannot be deleted. | unit | `universal_memory/tests/test_s1_1_models.py` | `test_team_with_memories_cannot_be_deleted` | M1 |
+| S1.1 | [08-SECURITY.md] The admin never shows memory text. | security | `universal_memory/tests/test_s1_1_models.py` | `test_admin_never_shows_memory_text` | M1 |
+| S1.1 | [05-CONVENTIONS.md section 4] Migration 0001 reverses and applies again. | integration | `universal_memory/tests/test_s1_1_models.py` | `test_migration_reverses_and_reapplies` | M1 |
+| S1.1 | [04-INTERFACES.md section 2] `MemoryDomainService` behaviour: approval, duplicates, scopes, versions, rollback. The two concurrency tests need Postgres and skip on SQLite. | unit | `universal_memory/tests/test_s1_1_domain.py` | `whole module, 22 tests` | M1 |
 | S1.2 | Personal users cannot read organization memory without authorization. | security | `universal_memory/tests/test_s1_2_authz.py` | `test_personal_user_cannot_read_org_memory` | M2 |
 | S1.2 | Organization members cannot access unrelated organizations. | security | `universal_memory/tests/test_s1_2_authz.py` | `test_member_cannot_access_unrelated_org` | M2 |
 | S1.2 | Users cannot change ownership by modifying request bodies. | security | `universal_memory/tests/test_s1_2_authz.py` | `test_ownership_not_changed_by_request_body` | M2 |

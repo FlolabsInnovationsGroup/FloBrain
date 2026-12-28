@@ -35,6 +35,8 @@ Every non-2xx response from a Universal Memory endpoint:
 
 Helper: `universal_memory/api/envelope.py` exposes `error(status, code, detail, errors=None)` and wraps `api_support.unauthorized()` so the `code` key is added. Owner M1.
 
+Difference from the rest of the backend: `flobrain/api_errors.py` (on `main` since 2026-12-18) returns validation errors as bare fields, `{"field": ["message"]}`. Universal Memory keeps them under `errors` next to `detail` and `code` (ADR-008), so use `envelope.error(...)` here, not `api_errors.validation_error(...)`.
+
 ## 2. Route families
 
 Prefix `{p}` is one of:
@@ -87,7 +89,11 @@ All write endpoints: `throttle_scope = "v2_write"`; uploads `"v2_upload"`.
 | `POST {p}/candidates/{candidate_id}/defer/` | `memory:approve` | `{}` | 200 `Candidate` |
 | `POST {p}/imports/{job_id}/candidates/batch/` | `memory:approve` | `{"decisions": [{"candidate_id": "uuid", "action": "approve" \| "reject" \| "skip" \| "defer", "edits": {...}?}]}` (max 200, PROPOSED) | 200 `{"counts": {"approved": n, "applied": n, "skipped": n, "rejected": n, "conflicted": n, "failed": n}, "results": [{"candidate_id", "outcome", "memory_id"?, "error"?}]}` |
 
-Approval is idempotent: approving an already `applied` candidate returns 200 with the same `memory_id` and does not create a second memory (S1.5 acceptance). Roadmap S1.5 requires the six counts above, reported separately.
+Approval is idempotent: approving an already `applied` candidate returns 200 with the same `memory_id` and does not create a second memory (S1.5 acceptance). A candidate whose claim the space already holds becomes `skipped`, and the response carries the existing `memory_id`, also when approved again.
+
+Open for S1.5 (M3): `PATCH` accepts `tags`, but `MemoryCandidate` has no `tags` column. Tags can be passed at approval, `approve_candidate(edits={"tags": [...]})`; keeping them earlier needs a column (ask M1). Pass a reviewer's rewrite through `edits` as well: a claim changed on the candidate row beforehand does not count as an edit.
+
+ Roadmap S1.5 requires the six counts above, reported separately.
 
 ### 2.3 Memory records (S1.6, M2)
 
@@ -164,7 +170,7 @@ Common: every model has `id = UUIDField(primary_key=True, default=uuid.uuid4, ed
 | id | UUID pk | no | pk | | no (`MemoryNode.id` is a char key) |
 | kind | CharField(16) choices `personal`, `organization` (`project` reserved, PROPOSED) | no | yes | | no |
 | owner_user | FK `users.User`, `on_delete=CASCADE`, related `memory_spaces` | yes | yes | set when kind=personal | partially (`owner_id` string, not FK) |
-| owner_team | FK `teams.Team`, `on_delete=CASCADE`, related `memory_spaces` | yes | yes | set when kind=organization | no |
+| owner_team | FK `teams.Team`, `on_delete=PROTECT` (ADR-011), related `memory_spaces` | yes | yes | set when kind=organization | no |
 | access_policy | JSONField default dict | no | | role to scope overrides (S7.5) | no |
 | default_sensitivity | CharField(16) default `normal` | no | | | no |
 | created_at, updated_at | | | | | |
@@ -177,7 +183,7 @@ Constraints: `UniqueConstraint(fields=["owner_user"], condition=Q(kind="personal
 |---|---|---|---|
 | id | UUID pk | no | |
 | space | FK `MemorySpace`, `CASCADE`, related `policies` | yes | null means a global default row |
-| name | CharField(64) | no | unique with space |
+| name | CharField(64) | no | unique with space (`um_policy_unique_name_per_space`); unique among global rows too (`um_policy_unique_global_name`), because SQL treats null spaces as distinct |
 | require_review | BooleanField default True | no | roadmap D |
 | allow_external_extraction | BooleanField default True | no | roadmap E, S7.1 |
 | retain_raw_archive | BooleanField default False | no | ADR-007 |
@@ -277,8 +283,8 @@ Index: `(memory)`, `(import_job)`. Nothing here exists today (`source_chat_id`/`
 | requires_review | BooleanField default True | no | |
 | conflicts | JSONField default list | no | memory ids (S5.2 later) |
 | sensitivity | CharField(16) default `normal` | no | backend-assigned |
-| dedup_key | CharField(64) | no | sha256 of `kind|subject|predicate|value` normalized; makes persistence idempotent |
-| committed_memory | FK `CanonicalMemory`, `SET_NULL`, related `from_candidates` | yes | set when applied |
+| dedup_key | CharField(64) | no | `claim_hash(kind, subject, predicate, value)` from `universal_memory.models`, the same function as `CanonicalMemory.content_hash`; makes persistence idempotent |
+| committed_memory | FK `CanonicalMemory`, `SET_NULL`, related `from_candidates` | yes | the memory this candidate became (`applied`), or the existing one it duplicated (`skipped`). A candidate the reviewer skipped has none |
 | reviewed_by | FK `users.User`, `SET_NULL` | yes | |
 | reviewed_at | DateTimeField | yes | |
 | review_note | CharField(500) blank | no | |
@@ -307,8 +313,8 @@ Index `(space, created_at)`, `(memory, created_at)`.
 
 | Delete this | Effect |
 |---|---|
-| `users.User` | cascades personal `MemorySpace`, its memories, jobs, candidates, events; evidence via memory. Team-owned data untouched. (Account deletion orchestration for derived stores is S7.4.) |
-| `teams.Team` | cascades the organization space and everything in it. VERIFY with lead: roadmap S7.5 says organization-owned records may need preserving; `PROTECT` is the alternative. |
+| `users.User` | cascades personal `MemorySpace`, its memories, jobs, candidates, events; evidence via memory. In an organization space the memories stay (`created_by` becomes null), but the import jobs the user created there go, with their candidates (`ImportJob.created_by` is `CASCADE`). Raises `ProtectedError` when the user created a team that has an organization space, because `Team.created_by` cascades into the protected team: ADR-023. (Account deletion orchestration for derived stores is S7.4.) |
+| `teams.Team` | refused with `ProtectedError` while the team has an organization space (ADR-011). Delete or hand over the space first. |
 | `MemorySpace` | cascades; only via orchestration, never from an endpoint in S1 to S4 |
 | `ImportJob` | cascades candidates; memories and evidence keep `SET_NULL` references |
 | `CanonicalMemory` | API never hard-deletes in S1 to S4; `DELETE` sets `status=revoked`. Hard delete cascades evidence. |
@@ -380,6 +386,7 @@ The extraction model returns this document. The backend validates it with `unive
 Validation rules enforced by the backend, not the model:
 
 1. `claim_type` decides `verification_status` on the committed memory: `explicit -> explicit`, user approval raises it to `user_confirmed`; `assistant_suggested`, `third_party`, `hypothetical` can never become `user_confirmed` without an explicit user edit, and they default to `requires_review = true` and `recommended_action = review` (roadmap S1.4 "Assistant-generated suggestions are not automatically treated as explicit user facts").
+   As implemented in `services/domain.py` (S1.1), approval without an edit gives: `explicit` -> `user_confirmed`; `inferred` -> `inferred`; `assistant_suggested` -> `assistant_suggested`; `imported_summary` -> `imported_summary`; `third_party` and `hypothetical` -> `unverified`. An edit of `kind`, `subject`, `predicate` or `value`, at approval or later, gives `user_confirmed`. An edit of `tags` alone changes nothing.
 2. Every candidate needs at least one evidence item. Each `record_id` must name a record in the chunk that was sent, `span_start < span_end <= len(record.text)`, and `record.text[span_start:span_end] == quote`. Fail any of these and the candidate is dropped and counted in `progress.failed` with reason `fabricated_evidence` (security test 10).
 3. `confidence` outside `[0, 1]`, unknown `kind` or `claim_type`, or more than 50 candidates per chunk (PROPOSED) rejects the response.
 4. The backend sets `sensitivity` (S7.2 classifier later; S1 default from policy) and `dedup_key`. The model's text never sets ownership, space or sensitivity.

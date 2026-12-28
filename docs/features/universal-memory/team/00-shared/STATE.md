@@ -1,6 +1,6 @@
 # Team STATE (living)
 
-Updated by whoever merges to `main`. Last update: 2026-12-23 (18 December change requests integrated; nothing merged yet).
+Updated by whoever merges to `main`. Last update: 2026-12-28 (S0 scaffold and S1.1 in review as PR #419; nothing merged yet).
 
 ## Decisions log (one line each; detail in 07-DECISIONS-NEEDED.md)
 
@@ -22,14 +22,17 @@ Updated by whoever merges to `main`. Last update: 2026-12-23 (18 December change
 | 2026-12-23 | ADR-013 to 018 | DECIDED: one app with `retrieval/` subpackage; pgvector replaces Chroma (ADR-005 superseded); one read path + legacy move + retirement; retrieval before imports; data classes D0 to D3 with buddy ceilings and opt-in; chat capture right after S1 gate | lead |
 | 2026-12-23 | ADR-019 to 022 | OPEN: embeddings location (model service owner), OKF repo and content owner, room space, plan caps and D3 | outside the team |
 | 2026-12-25 | cycle 2 | DECIDED: ship the first version, then write the S5 to S8 pack (10-RETRIEVAL-PLAN.md section 13); no S5 to S8 code before that | lead |
+| 2026-12-28 | S1.1 | Scaffold and models ship in one PR, over the 400-line limit | lead |
+| 2026-12-28 | ADR-008, ADR-010 | Notes added: difference from `api_errors.py`; API tests use `urls_testing.py`, not `override_settings(UM_ENABLED=True)` | M1 |
+| 2026-12-28 | ADR-023 | PROPOSED: hand a team over when its creator deletes their account | M1, needs M2 and the `users/` owner |
 
 ## Milestones
 
 | # | Milestone | Proposed date | Status | Evidence (PR, test output) |
 |---|---|---|---|---|
 | M0 | Pack ratified, ADRs 1 to 12 decided, bundles sent | 2026-12-14 | done | this file, 07-DECISIONS-NEEDED.md |
-| M1 | Scaffold merged (`INSTALLED_APPS`, `api/v2/` include, `CLAUDE.md`, skeletons skip in CI) | 2026-12-16 | pending | |
-| M2 | Models merged (S1.1) | 2026-12-18 | pending | |
+| M1 | Scaffold merged (`INSTALLED_APPS`, `api/v2/` include, `CLAUDE.md`, skeletons skip in CI) | 2026-12-16 | in review, late | PR #419 |
+| M2 | Models merged (S1.1) | 2026-12-18 | in review, late | PR #419 |
 | M3 | Authz and jobs on real models (S1.2, S1.3) | 2026-12-22 | pending | |
 | M4 | Paste-to-memory slice green (S1.4, S1.5, Flow A with fake client) | 2026-12-30 | pending | |
 | M5 | S1 exit gate (S1.6; Flow A against Postgres and a worker) | 2027-01-08 | pending | |
@@ -49,7 +52,7 @@ Status values: `not started`, `in progress`, `in review`, `merged`, `blocked`.
 | S0.1 | Inspect the existing Django backend | M1 | done in pack, awaiting M1 ratification | |
 | S0.2 | Review and pin memory contracts | M1 | done (APPROVED, provisional on companion files) | |
 | S0.3 | Establish module boundaries | M1 | done (04-INTERFACES.md section 1, FILES-I-OWN.md files) | |
-| S1.1 | Memory database models | M1 | not started | `feat/memory-s1-1-core-models` |
+| S1.1 | Memory database models | M1 | in review | `feat/memory-s0-scaffold`, PR #419 |
 | S1.2 | Personal and organization authorization | M2 | not started | `feat/memory-s1-2-authz` |
 | S1.3 | Import API and job lifecycle | M3 | not started | `feat/memory-s1-3-import-jobs` |
 | S1.4 | Extraction service | M4 | not started | `feat/memory-s1-4-extraction` |
@@ -70,7 +73,7 @@ Status values: `not started`, `in progress`, `in review`, `merged`, `blocked`.
 | R0 | Decisions recorded and countersigned | M1 | in progress (ADR-013 to 018 decided; countersignature pending) | |
 | R1 | Model service fixes (worker) + client adaptation | model service owner; M4 | not started, `NEEDS MODEL SERVICE OWNER` | |
 | R2 | Question set and runner | M4 | not started | |
-| R3 | pgvector, embed(), rt_* tables | M1 | not started, `NEEDS DEVOPS` | |
+| R3 | pgvector, embed(), rt_* tables | M1 | in progress: `embed()` only; the tables wait, `NEEDS DEVOPS` | |
 | R4 | Memories index + legacy move | M2, M1 | not started | |
 | R5 | Hybrid search + RRF | M2 | not started | |
 | R6 | Router + multi-query | M3 | not started | |
@@ -113,6 +116,8 @@ Status values: `not started`, `in progress`, `in review`, `merged`, `blocked`.
 | 2026-12-23 | M4 | model service: errors as errors, reply limit parameter, token usage, plan/rerank/summarise capabilities (R1) | NEEDS MODEL SERVICE OWNER |
 | 2026-12-23 | M3 | buddy call tokens, manifests, ceilings for the gateway HTTP path | NEEDS BUDDY PLATFORM OWNER |
 | 2026-12-23 | M1 | OKF repo location and content owner (ADR-020) | platform owner |
+| 2026-12-28 | M1 | ADR-023, account deletion with team memories; blocks turning on `UM_ENABLED` | M1, M2, `users/` owner |
+| 2026-12-28 | M3 | `tags` on candidates: contract accepts them, the model has no column | M3 to say if S1.5 needs it |
 
 ## Skeleton run 2026-12-23 (after the R-task skeletons)
 

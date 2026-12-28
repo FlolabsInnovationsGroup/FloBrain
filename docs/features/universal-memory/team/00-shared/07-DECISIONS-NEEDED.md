@@ -2,7 +2,7 @@
 
 One ADR per unresolved question. Status values: `OPEN`, `DECIDED <date>`, `SUPERSEDED`. The lead (M1) decides unless stated. Record the decision inline under "Decision" and copy a one-liner to `00-shared/STATE.md`.
 
-Deadline convention: "day one" is 2026-12-15. ADR-001 to ADR-012 were decided on 2026-12-14 (ADR-005 later superseded by ADR-014); ADR-013 to ADR-018 were decided on 2026-12-23 when the 18 December change requests were integrated; ADR-019 to ADR-022 are OPEN and owned outside the four seats. the "Decision:" lines below are binding. Reopen one only with a new entry and a note in `00-shared/STATE.md`.
+Deadline convention: "day one" is 2026-12-15. ADR-001 to ADR-012 were decided on 2026-12-14 (ADR-005 later superseded by ADR-014); ADR-013 to ADR-018 were decided on 2026-12-23 when the 18 December change requests were integrated; ADR-019 to ADR-022 are OPEN and owned outside the four seats. the "Decision:" lines below are binding. Reopen one only with a new entry and a note in `00-shared/STATE.md`. ADR-023 is PROPOSED (2026-12-28).
 
 ---
 
@@ -146,6 +146,8 @@ Recommendation: `{"detail", "code", "errors"?}` as in `03-CONTRACTS.md` section 
 
 Decision: `{"detail", "code", "errors"?}` as in `03-CONTRACTS.md` section 1.1, built on `api_support`'s `detail`; the OpenAPI file wins if it ever arrives and differs (V3).
 
+Note 2026-12-28: `flobrain/api_errors.py` arrived on `main` on 2026-12-18 with a different shape for validation errors (bare fields, no `detail` or `code`). The decision stands for Universal Memory routes; `api/envelope.py` builds on `api_errors.error_response`.
+
 ---
 
 ## ADR-009 Stages in scope and cycle length
@@ -169,6 +171,8 @@ Context: merges to `main` before the S1 exit gate would expose half-built routes
 Recommendation: `UM_ENABLED` (default `False`) read in `universal_memory/urls.py`; when false, `urlpatterns = []` so routes 404. Tests set it true via `override_settings`.
 
 Decision: `UM_ENABLED` setting, default `False`, read in `universal_memory/urls.py`; when false `urlpatterns = []` so routes 404; tests set it true with `override_settings`; turned on in the environment at the S1 exit gate.
+
+Correction 2026-12-28: `override_settings(UM_ENABLED=True)` alone does not work, because Django reads `urlpatterns` once, at import. API tests use `@override_settings(ROOT_URLCONF="universal_memory.urls_testing")`, which mounts the same `routes` list. Nothing else in the decision changes.
 
 ---
 
@@ -256,6 +260,24 @@ Status: OPEN. `room` is reserved as a `MemorySpace.kind` and as a column in the 
 ## ADR-022 Plan caps and D3 handling
 
 Status: OPEN for product. Until decided: ceiling = model window minus answer room minus fixed prompt, then the caller's ceiling; D3 items omitted and counted; `AIModel` gets a `context_window` field (R8, additive).
+
+---
+
+## ADR-023 Account deletion when the user created a team with memories
+
+Status: PROPOSED 2026-12-28. Decider: M1 with M2 and the owner of `users/` and `teams/`. Deadline: before `UM_ENABLED` is turned on in any shared environment.
+
+Context: `Team.created_by` is `CASCADE`, so deleting an account already deletes every team that user created, for all its members. With ADR-011 the delete now fails instead when such a team has an organization space: `ProtectedError`, which `DeleteAccountView` (`users/views.py`) does not handle. Proved by `test_s1_1_models.py::test_team_with_memories_cannot_be_deleted`. No organization space can exist while the flag is off.
+
+Options:
+
+1. Hand the team over. Inside the account deletion transaction, `created_by` moves to another `lead`, else to the longest-standing `member`. A team with nobody else in it is deleted together with its space.
+2. Refuse with 409 and name the teams. The user then has no way forward: `teams/views.py` has no endpoint to hand over or delete a team.
+3. Return ADR-011 to `CASCADE`. One person leaving deletes the memories of everyone else in the team.
+
+Recommendation: option 1. It keeps what belongs to the team, always lets a person delete their account, and also fixes the loss of teams that happens today. Open points: whether an `intern` may inherit a team when nobody else is left, and whether the new owner is told.
+
+It changes `users/` or `teams/` (two approvals, `05-CONVENTIONS.md` section 6).
 
 ---
 
