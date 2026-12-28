@@ -225,6 +225,16 @@ Status: DECIDED 2026-12-23 (lead). Context: the guide proposes a second app `ret
 
 Status: DECIDED 2026-12-23 (lead). Context: Chroma is a per-machine folder (V6), filters cannot live in SQL, and the new store has no code yet. Decision: Postgres with pgvector for every new index; image `pgvector/pgvector:pg15`; `CREATE EXTENSION IF NOT EXISTS vector` in a migration; 384-dim embeddings kept; generated `tsvector` with GIN; HNSW cosine. The legacy `memory/` app keeps Chroma until R12. `NEEDS DEVOPS` for staging, production and CI. Blocked until DevOps confirms: R3.
 
+Update 2026-12-28 (lead): R3 is no longer blocked. The dev image, the CI job and migration `0002` are built in this repo. One gate is left, before `0002` merges to `main`: the deploy runs `migrate` first, so a database that cannot enable pgvector stops every deploy. `DEPLOYMENT.md` names Amazon RDS, which ships pgvector but only lets an `rds_superuser` enable it. Someone with access runs this as the application's database user, on staging and production:
+
+```sql
+SELECT version();
+SELECT name, default_version, installed_version FROM pg_available_extensions WHERE name = 'vector';
+SELECT pg_has_role(current_user, 'rds_superuser', 'member');
+```
+
+If the last answer is false, an administrator runs `CREATE EXTENSION vector;` once in that database. Version 0.8.0 or newer is needed for R5 (`04-INTERFACES.md` section 8).
+
 ## ADR-015 One read path, legacy move, retirement date
 
 Status: DECIDED 2026-12-23 (lead). Decision: from R9 the main chat recalls only through the gateway from the new store, behind `RETRIEVAL_V2` (default off). `um_import_legacy` moves `MemoryNode` rows once (skipping `is_excluded` and superseded rows; `content_hash` makes it repeatable; moved rows arrive `active`, `user_confirmed`, `data_class` D2, `category` `uncategorised`). The old store is read-only from the moment the move starts. The old recall and app are removed in R12, two weeks after the flag is on in production.

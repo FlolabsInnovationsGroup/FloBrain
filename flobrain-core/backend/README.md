@@ -96,6 +96,9 @@ docker compose up --build
 "Port is already allocated"
 If you see an error about port 5432 or 8000 being in use, make sure you don't have another Postgres instance or Django server running on your machine.
 
+"Universal Memory needs the pgvector extension"
+Your database container still uses the old `postgres:15` image. Run `docker compose up -d db` to replace it; your data is kept. If Postgres then warns about a "collation version mismatch", run `REINDEX DATABASE flobrain_db;` and `ALTER DATABASE flobrain_db REFRESH COLLATION VERSION;`.
+
 ### 7. Running without Docker (local venv)
 If you run Django on your machine (e.g. `python manage.py runserver`) instead of in Docker:
 
@@ -107,5 +110,7 @@ If you run Django on your machine (e.g. `python manage.py runserver`) instead of
    *(Wrong: `pip install requirments.txt` — that tries to install a package named "requirments.txt".)*
 
 2. **PostgreSQL** must be running locally, and in `flobrain/settings.py` (or via env) set `DB_HOST=localhost` (or `127.0.0.1`). Otherwise you'll see `Error loading psycopg2 or psycopg module` if the driver isn't installed, or connection errors if Postgres isn't running.
+
+   It also needs the [pgvector](https://github.com/pgvector/pgvector#installation) extension; `migrate` stops with a message if it is missing.
 
 **Recommended:** Use Docker (`docker compose up`) so Postgres and the app run together without local installs.

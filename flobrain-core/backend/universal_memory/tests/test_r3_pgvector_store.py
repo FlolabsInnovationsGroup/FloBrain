@@ -7,6 +7,7 @@ Rule: a test leaves ``self.skipTest`` only in the PR, by the owning seat, that i
 Each docstring quotes the acceptance criterion it proves. Keep the docstrings.
 """
 import hashlib
+import importlib
 import io
 import tarfile
 import tempfile
@@ -16,11 +17,19 @@ from unittest import mock, skipUnless
 import numpy as np
 from django.conf import settings
 from django.core.management import CommandError, call_command
-from django.test import SimpleTestCase, TestCase, override_settings
+from django.db import DataError, ProgrammingError, connection, transaction
+from django.db.migrations.executor import MigrationExecutor
+from django.test import SimpleTestCase, TestCase, TransactionTestCase, override_settings
+from pgvector.django import CosineDistance
 from tokenizers import Tokenizer, models, pre_tokenizers
 
+from universal_memory.models import CanonicalMemory
 from universal_memory.retrieval import embeddings
 from universal_memory.retrieval.embeddings import EMBEDDING_DIMENSIONS, EmbeddingError, embed
+from universal_memory.tests.test_s1_1_domain import DomainTestCase, make_candidate, make_space
+
+ON_POSTGRES = connection.vendor == "postgresql"
+NEEDS_POSTGRES = "needs PostgreSQL with pgvector: runs in the test-postgres CI job"
 
 REAL_MODEL = all((Path(settings.RETRIEVAL_EMBED_MODEL_DIR) / name).is_file() for name in embeddings.MODEL_FILES)
 
@@ -73,7 +82,11 @@ class EmbedTestCase(SimpleTestCase):
 class R3PgvectorStoreTestsDb(TestCase):
     def test_vector_extension_available_on_postgres(self):
         """R3: SELECT '[1,2,3]'::vector works in dev, CI and staging, and the search tests run on Postgres in CI."""
-        self.skipTest("R3 not implemented")
+        if not ON_POSTGRES:
+            self.skipTest(NEEDS_POSTGRES)
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT '[1,2,3]'::vector <=> '[1,2,3]'::vector")
+            self.assertEqual(cursor.fetchone()[0], 0)
 
     def test_index_tables_rebuild_from_sources(self):
         """R3: Each table can be rebuilt from its source by one command, and the row counts match the source."""
@@ -174,3 +187,135 @@ class RealEmbeddingModelTests(SimpleTestCase):
         np.testing.assert_allclose(tea[:6], [-0.0277, -0.02447, 0.01606, 0.03571, -0.02814, -0.02844], atol=1e-4)
         self.assertGreater(tea @ question, 0.6)
         self.assertLess(tea @ room, 0.2)
+
+
+def axis(*numbers):
+    """A vector of zeros with the given first numbers."""
+    return [*map(float, numbers), *[0.0] * (EMBEDDING_DIMENSIONS - len(numbers))]
+
+
+class IndexedMemoryTestCase(DomainTestCase):
+    def add(self, value, vector):
+        """An approved memory whose vector is filled in, as the R4 worker will do."""
+        memory_id = self.approve(make_candidate(self.space, value)).memory_id
+        CanonicalMemory.objects.filter(id=memory_id).update(embedding=vector)
+        return memory_id
+
+    def vector(self, memory_id):
+        return CanonicalMemory.objects.get(id=memory_id).embedding
+
+
+class StaleVectorTests(IndexedMemoryTestCase):
+    """A vector never outlives the text or the status it was made for. Runs on every database."""
+
+    def test_column_matches_the_model(self):
+        self.assertEqual(CanonicalMemory._meta.get_field("embedding").dimensions, EMBEDDING_DIMENSIONS)
+        self.assertIsNone(self.vector(self.approve(make_candidate(self.space)).memory_id))
+
+    def test_edit_clears_the_vector_only_when_the_text_changes(self):
+        memory_id = self.add("oolong", axis(1))
+        self.update(memory_id, {"tags": ["drinks"]})
+        self.assertEqual(list(self.vector(memory_id)), axis(1))
+        self.update(memory_id, {"value": "sencha"}, version=2)
+        self.assertIsNone(self.vector(memory_id))
+
+    def test_revoke_and_supersede_clear_the_vector(self):
+        revoked, old, new = (self.add(value, axis(1)) for value in ("oolong", "sencha", "matcha"))
+        self.service.revoke_memory(self.ctx, revoked, actor_id=self.user.id)
+        self.service.supersede(self.ctx, old, new, actor_id=self.user.id)
+        self.assertEqual([self.vector(m) is None for m in (revoked, old, new)], [True, True, False])
+
+
+@skipUnless(ON_POSTGRES, NEEDS_POSTGRES)
+class MemorySearchTests(IndexedMemoryTestCase):
+    def nearest(self, vector):
+        rows = CanonicalMemory.objects.filter(space=self.space, embedding__isnull=False)
+        return list(rows.order_by(CosineDistance("embedding", vector)).values_list("id", flat=True))
+
+    def keyword(self, text):
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT id FROM um_memories WHERE space_id = %s AND search @@ websearch_to_tsquery('english', %s)",
+                [self.space.id, text],
+            )
+            return {row[0] for row in cursor.fetchall()}
+
+    def test_finds_by_vector_and_by_keyword(self):
+        tea, room = self.add("oolong teas", axis(1, 0.1)), self.add("the server room", axis(0, 1))
+        self.assertEqual(self.nearest(axis(1)), [tea, room])
+        self.assertEqual(self.nearest(axis(0, 1)), [room, tea])
+        self.assertEqual(self.keyword("tea"), {tea})  # word forms match
+        self.assertEqual(self.keyword("drinks -server"), {tea})  # the predicate counts too
+
+    def test_memories_out_of_use_are_not_found(self):
+        revoked, old, new = (self.add(f"{value} tea", axis(1)) for value in ("oolong", "sencha", "matcha"))
+        self.assertEqual(self.keyword("tea"), {revoked, old, new})
+        self.service.revoke_memory(self.ctx, revoked, actor_id=self.user.id)
+        self.service.supersede(self.ctx, old, new, actor_id=self.user.id)
+        self.assertEqual(self.keyword("tea"), {new})
+        self.assertEqual(self.nearest(axis(1)), [new])
+
+    def test_edited_text_is_searchable_at_once(self):
+        memory_id = self.add("oolong", axis(1))
+        self.update(memory_id, {"value": "sencha"})
+        self.assertEqual((self.keyword("oolong"), self.keyword("sencha")), (set(), {memory_id}))
+
+    def test_other_sizes_are_refused(self):
+        with self.assertRaises(DataError), transaction.atomic():
+            self.add("oolong", [1.0, 2.0])
+
+    def test_both_indexes_fit_their_queries(self):
+        queries = {
+            "um_memory_embedding_hnsw": ("SELECT id FROM um_memories ORDER BY embedding <=> %s::vector LIMIT 5", str(axis(1))),
+            "um_memory_search_gin": ("SELECT id FROM um_memories WHERE search @@ websearch_to_tsquery('english', %s)", "tea"),
+        }
+        with connection.cursor() as cursor:
+            cursor.execute("SET LOCAL enable_seqscan = off")
+            for index, (query, value) in queries.items():
+                cursor.execute("EXPLAIN " + query, [value])
+                self.assertIn(index, str(cursor.fetchall()))
+
+
+class SearchMigrationTests(TransactionTestCase):
+    def migrate(self, name):
+        MigrationExecutor(connection).migrate([("universal_memory", name)])
+
+    def columns(self):
+        with connection.cursor() as cursor:
+            return {c.name for c in connection.introspection.get_table_description(cursor, "um_memories")}
+
+    def test_back_and_forward_keeps_the_memories(self):
+        self.addCleanup(self.migrate, "0002_memory_search_columns")
+        user, space = make_space("a@example.test")
+        memory = CanonicalMemory.objects.create(
+            space=space, created_by=user, kind="fact", subject="user", predicate="drinks", value="oolong", content_hash="h"
+        )
+        added = {"embedding", "search"} if ON_POSTGRES else {"embedding"}
+        self.assertLessEqual(added, self.columns())
+        self.migrate("0001_initial")
+        self.assertFalse({"embedding", "search"} & self.columns())
+        self.migrate("0002_memory_search_columns")
+        self.assertLessEqual(added, self.columns())
+        memory.refresh_from_db()
+        self.assertEqual((memory.value, memory.embedding), ("oolong", None))
+
+
+class EnablePgvectorTests(SimpleTestCase):
+    def enable(self, row, error=None):
+        editor = mock.MagicMock()
+        editor.connection.vendor = "postgresql"
+        cursor = editor.connection.cursor.return_value.__enter__.return_value
+        cursor.fetchone.return_value = row
+        cursor.execute.side_effect = [None, error]
+        importlib.import_module("universal_memory.migrations.0002_memory_search_columns").enable_pgvector(None, editor)
+        return cursor.execute.call_count
+
+    def test_only_creates_the_extension_when_needed(self):
+        self.assertEqual(self.enable(("0.8.0",)), 1)
+        self.assertEqual(self.enable((None,)), 2)
+
+    def test_says_what_to_do_when_it_cannot(self):
+        with self.assertRaisesMessage(RuntimeError, "not available on this server"):
+            self.enable(None)
+        with self.assertRaisesMessage(RuntimeError, "CREATE EXTENSION vector"):
+            self.enable((None,), ProgrammingError("permission denied"))

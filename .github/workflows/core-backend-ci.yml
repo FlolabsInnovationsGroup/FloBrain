@@ -69,3 +69,53 @@ jobs:
 
     - name: Test (all apps)
       run: python manage.py test --noinput
+
+  # Universal Memory search and row locks only exist on PostgreSQL, so those
+  # tests skip in the job above and run here (same image as docker-compose.yml).
+  test-postgres:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: pgvector/pgvector:pg15
+        env:
+          POSTGRES_DB: flobrain_db
+          POSTGRES_USER: flo_user
+          POSTGRES_PASSWORD: ci-only-not-a-secret
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U flo_user -d flobrain_db"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DB_ENGINE: postgresql
+      DB_HOST: localhost
+      DB_NAME: flobrain_db
+      DB_USER: flo_user
+      DB_PASS: ci-only-not-a-secret
+      DEBUG: "False"
+      SECRET_KEY: ci-only-not-a-secret-core-backend-key-0123456789abcdef
+      CHANNEL_LAYER: inmemory
+      MONGO_HOST: 10.255.255.1
+      MULTIMODAL_SERVICE_URL: http://10.255.255.1:9
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Set up Python 3.11
+      uses: actions/setup-python@v5
+      with:
+        python-version: "3.11"
+        cache: 'pip'
+        cache-dependency-path: flobrain-core/backend/requirements.txt
+
+    - name: Install dependencies
+      run: |
+        python -m pip install --upgrade pip
+        pip install -r requirements.txt
+
+    - name: Test Universal Memory on PostgreSQL
+      run: python manage.py test universal_memory --noinput

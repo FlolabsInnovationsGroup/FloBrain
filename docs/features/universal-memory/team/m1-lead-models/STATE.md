@@ -5,23 +5,22 @@ Read this first every session. Update it before you stop. Commit it with the cod
 ## Current task
 
 - Merged 2026-12-30: S0 scaffold plus S1.1 with "spaces" (PR #419), and the `tokenizers` bound (PR #420).
-- Next PRs, both from `origin/main` at `db39c60e`:
-  - `docs/memory-s1-1-contracts`: the shared docs brought in line with S1.1 and "spaces", ADR-023 proposed, ADR-024.
-  - `feat/memory-r3-embed` (this branch): R3 part 1, `embed()` only.
-- Local only: `feat/memory-r3-pgvector` and `feat/memory-r3-index-tables` (migrations 0002 and 0003). They wait until pgvector is confirmed on staging and production. Rebase them onto `origin/main` first.
+- In review: PR #440 (shared docs) and PR #441 (`feat/memory-r3-embed`, R3 part 1).
+- `feat/memory-r3-pgvector` (this branch, on top of #441): R3 part 2, pgvector, `embedding` and `search` on `um_memories`, CI job `test-postgres`. On 2026-12-31 M1 decided to go ahead on the assumption that pgvector can be enabled; the check in "Open questions" still has to happen before the merge.
+- `feat/memory-r3-index-tables`: R3 part 3, on top of this branch.
 
 ## Last green run
 
-- Date: 2026-12-31, branch `feat/memory-r3-embed` on `origin/main` `db39c60e`, Windows, Python 3.12.10, SQLite, the environment values of `core-backend-ci.yml` plus `CHANNEL_LAYER=inmemory` and an empty `MULTIMODAL_API_KEY`.
-- Whole backend in parallel parts: 1403 tests, all OK, 124 skipped (a single run collects the same 1403). `manage.py check` no errors; `makemigrations --check --dry-run` `No changes detected`.
+- Date: 2026-12-31, on `origin/main` `db39c60e`, Windows, Python 3.12.10, the environment values of `core-backend-ci.yml` plus `CHANNEL_LAYER=inmemory` and an empty `MULTIMODAL_API_KEY`.
+- SQLite, whole backend in parallel parts (a single run collects the same numbers), all OK: `feat/memory-r3-embed` 1403 (124 skipped), `feat/memory-r3-pgvector` 1414 (129 skipped).
+- Postgres 15 with pgvector, `manage.py test universal_memory`: `feat/memory-r3-pgvector` 202 OK (120 skipped). Earlier, with the same migration files: 0002 back and forward with 5,004 memories (2026-12-28), none lost. The CI job `test-postgres` has not run on GitHub yet.
 - `embed()` against Chroma's own code on the same model files: 70 texts, no difference. `RealEmbeddingModelTests` repeats a small part of this and skips where the model is not downloaded, as in CI.
-- Not run on Postgres: R3 part 1 touches no database.
 
 ## Done since last merge
 
 - PR #419: the pack and skeletons, the scaffold, and S1.1: the eight models, migration `0001_initial`, `events/emit.py`, `policies/defaults.py`, `services/domain.py`, `services/spaces.py`, a read-only `admin.py`, `test_s1_1_models.py` un-skipped, `test_s1_1_domain.py` and `test_s1_1_categories.py` new.
-- On this branch: `retrieval/embeddings.py` and `um_download_embedding_model`.
-- Not implemented on `main`: routes, `services/authz.py` (M2) and the job state machine (M3), all in review as PRs #435 to #439; extraction (M4), any adapter, `embedding` and `search` columns (R3).
+- On this branch: `retrieval/embeddings.py`, `um_download_embedding_model`, migration `0002_memory_search_columns`.
+- Not implemented on `main`: routes, `services/authz.py` (M2) and the job state machine (M3), all in review as PRs #435 to #439; extraction (M4), any adapter, the `rt_*` tables (R3 part 3).
 
 ## Decisions made in this seat
 
@@ -42,6 +41,7 @@ Read this first every session. Update it before you stop. Commit it with the cod
   - A category is created only by an approval that stores a memory. Its name never goes into events or the admin.
   - Not built: endpoints or service methods to list, create, rename or delete categories, or to move an existing memory. No seat owns them yet.
 - 2026-12-28, R3 part 1: `embed()` never downloads. `manage.py um_download_embedding_model` fetches the model once, checks its SHA-256 and installs two files into `RETRIEVAL_EMBED_MODEL_DIR`. Without them `embed()` raises `EmbeddingError`, which R5 turns into keyword-only search.
+- 2026-12-28, R3 part 2: not blocked on DevOps any more (ADR-014 update). Migration `0002` stops with a clear message if pgvector cannot be enabled. `search` is null unless the memory is active, and `domain.py` clears `embedding` when the text changes or the memory is revoked or superseded, so nothing out of use can be found.
 
 ## Open questions / blocked on
 
@@ -55,6 +55,9 @@ Read this first every session. Update it before you stop. Commit it with the cod
 | M1 | `ImportJob.created_by` is `CASCADE`, so deleting a user also deletes the jobs and candidates they made in an organization space; the memories stay. `03-CONTRACTS.md` 3.8 says team data is untouched. | 2026-12-28 |
 | DevOps, before R4 | The image build or a shared volume has to run `um_download_embedding_model` (about 90 MB) and set `RETRIEVAL_EMBED_MODEL_DIR` to a folder the `flobrain` user can read. | 2026-12-28 |
 | DevOps | `main` bounds `tokenizers` below 1.0 since PR #420. VERIFY which version production ran before: with 1.0 or later, memories saved meanwhile are marked `failed` for indexing. `memory_reconcile --dry-run` counts them, without the flag it repairs them. | 2026-12-28 |
+| Whoever manages the RDS databases, **before `0002` merges to `main`** | Can the application's user enable pgvector on staging and production? Queries in ADR-014. If not, an administrator runs `CREATE EXTENSION vector;` first. Otherwise `migrate` fails and stops every deploy. | 2026-12-28 |
+| M4 | `core-backend-ci.yml` gained the job `test-postgres` in R3 part 2. It is your file: please review. | 2026-12-28 |
+| M2, for R4 and R5 | Write vectors only for the version that was embedded, and use `hnsw.iterative_scan` in `vector_search` (0 of 3 own memories found without it). Both in `04-INTERFACES.md` section 8. | 2026-12-28 |
 
 ## Gotchas discovered
 
@@ -71,12 +74,13 @@ Read this first every session. Update it before you stop. Commit it with the cod
 - `.env.example` carries a placeholder `MULTIMODAL_API_KEY`; copied into `.env` it fails `flobrain.test_outbound...test_without_a_key_behaviour_is_unchanged`. Leave it empty locally. CI is not affected.
 - `flobrain/api_errors.py` (on `main` since 2026-12-18) returns validation errors as bare fields; ADR-008 nests them under `errors`. The envelope keeps ADR-008 and builds on `error_response`.
 - `test_skeleton_health.py` requires every module in `tests/` to start with `test_`, so it will fail when M4 adds `fakes.py` and `factories.py`. M4 owns the fix.
+- PostgreSQL refuses to change the type of `subject`, `predicate`, `value` or `status` on `um_memories` while the generated `search` column uses them. Such a migration must drop `search` first and add it again.
 - Three `flobrain.test_cors` tests take 30 s each on this machine; run them as separate processes.
 
 ## Next steps
 
-1. Get the docs PR and the `embed()` PR merged.
-2. Get pgvector confirmed on staging and production, then open the PR for migration 0002.
+1. Get PRs #440 and #441 merged.
+2. Get pgvector confirmed on staging and production, then merge migration 0002.
 3. Settle the account-deletion question with M2 before `UM_ENABLED` goes on.
 
 ## Added 2026-12-23

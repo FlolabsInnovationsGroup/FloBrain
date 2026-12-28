@@ -460,8 +460,8 @@ Binding. Details and reasoning in `10-RETRIEVAL-PLAN.md`.
 | `CanonicalMemory` | `data_class` | SmallIntegerField, choices 0 to 3, default 2, indexed | ADR-017; backend-assigned, never from the client |
 | `CanonicalMemory` | `category` | CharField(32), choices PROPOSED: `work`, `personal`, `preferences`, `people`, `projects`, `decisions`, `health`, `finance`, `uncategorised`; default `uncategorised`, indexed | C5; a filter before ranking |
 | `CanonicalMemory` | `proposed_by_buddy` | CharField(64), null, indexed | C31; set only on buddy proposals |
-| `CanonicalMemory` | `embedding` | `pgvector` `VectorField(dimensions=384)`, null | R4; filled by a worker; null on SQLite (field is skipped when the vendor is not postgresql) |
-| `CanonicalMemory` | `search` | generated `tsvector` column with a GIN index, Postgres only, created by a `RunSQL` migration guarded by vendor | R3 |
+| `CanonicalMemory` | `embedding` | `pgvector` `VectorField(dimensions=384)`, null | column from R3 (migration 0002), filled by the R4 worker. On SQLite the column exists and stays null, because Django selects every model field. Set to null by `domain.py` when the text changes or the memory is revoked or superseded |
+| `CanonicalMemory` | `search` | generated `tsvector` column with a GIN index, Postgres only, migration 0002, not a model field. Covers `subject`, `predicate` and `value`, and is null unless `status` is `active` | R3 |
 | `MemorySpace.kind` | choice `room` added, reserved | | ADR-021 |
 | `ImportJob.method` | choice `native_capture` added | | ADR-018 |
 | `MemoryEvent.event_type` | `memory.disclosed` already present; add `memory.proposed`, `capture.enabled`, `capture.disabled` | | R11 |

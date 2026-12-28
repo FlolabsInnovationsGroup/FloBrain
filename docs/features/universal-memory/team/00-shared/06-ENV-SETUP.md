@@ -143,6 +143,8 @@ From `flobrain-core/backend/`:
 docker compose up -d db redis mongodb
 ```
 
+The `db` image is `pgvector/pgvector:pg15` since R3; `docker compose up -d` replaces the old `postgres:15` container and keeps its data.
+
 Then in `.env` switch to Postgres and Redis:
 
 ```

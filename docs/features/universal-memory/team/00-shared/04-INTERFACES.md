@@ -341,7 +341,13 @@ def scope_for_website(channel) -> AuthContext: ...
 # retrieval/embeddings.py (M1)
 def embed(texts: list[str]) -> list[list[float]]: ...      # 384 numbers per text; the one place to swap the model
 
+# tasks/indexing.py (M2, R4): write a vector only if the text is still the one that was embedded:
+#   CanonicalMemory.objects.filter(id=..., version=version_read, status="active").update(embedding=vector)
+
 # retrieval/search.py (M2)
+# vector_search must run `SET LOCAL hnsw.iterative_scan = relaxed_order` (pgvector 0.8+) in its transaction.
+# Without it the index takes the nearest rows of ALL spaces first and filters by space afterwards: measured
+# 2026-12-28 with 5,000 memories in another space, 0 of 3 own memories came back; with it, 3 of 3.
 @dataclass(frozen=True)
 class Hit: key: str; index: str; query: str; kind: str; rank: int; score: float; row_id: str
 def vector_search(index: str, query: str, scope: AuthContext, k: int) -> list[Hit]: ...

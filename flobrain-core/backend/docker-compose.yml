@@ -1,6 +1,7 @@
 services:
   db:
-    image: postgres:15
+    # PostgreSQL 15 with the pgvector extension (Universal Memory search).
+    image: pgvector/pgvector:pg15
     container_name: flobrain_backend_db
     restart: always
     # Only this machine can reach it (Django on the host uses DB_HOST=localhost).

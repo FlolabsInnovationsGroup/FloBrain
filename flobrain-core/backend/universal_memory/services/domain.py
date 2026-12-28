@@ -215,6 +215,7 @@ class MemoryDomainService:
         if set(changed) & set(CLAIM_FIELDS):
             memory.content_hash = claim_hash(memory.kind, memory.subject, memory.predicate, memory.value)
             memory.verification_status = _Verification.USER_CONFIRMED
+            memory.embedding = None  # made from the old text
         memory.version += 1
         _save_unique(memory)
         _emit(
@@ -230,15 +231,16 @@ class MemoryDomainService:
     def revoke_memory(self, ctx: MemoryContext, memory_id: UUID, *, actor_id: UUID) -> None:
         """Take a memory out of use at once. Revoking it again does nothing.
 
-        The row stays (physical deletion is S7.4). There is no search index yet;
-        S4.2 adds its removal here.
+        The row stays (physical deletion is S7.4). Its vector is cleared here, and
+        the database clears its search words when the status changes.
         """
         _require(ctx, "memory:delete")
         memory = _lock_memory(ctx, memory_id, include_gone=True)
         if memory.status in (_Memory.REVOKED, _Memory.DELETED):
             return
         memory.status = _Memory.REVOKED
-        memory.save(update_fields=["status", "updated_at"])
+        memory.embedding = None
+        memory.save(update_fields=["status", "embedding", "updated_at"])
         _emit(
             ctx, memory.space, MemoryEvent.Type.MEMORY_REVOKED, actor_id, memory=memory,
             payload={"memory_id": str(memory.id)},
@@ -259,7 +261,8 @@ class MemoryDomainService:
             raise InvalidMemoryState("Both memories must be active.")
         old.status = _Memory.SUPERSEDED
         old.superseded_by = new
-        old.save(update_fields=["status", "superseded_by", "updated_at"])
+        old.embedding = None
+        old.save(update_fields=["status", "superseded_by", "embedding", "updated_at"])
         _emit(
             ctx, old.space, MemoryEvent.Type.MEMORY_SUPERSEDED, actor_id, memory=old,
             payload={"memory_id": str(old.id), "superseded_by": str(new.id)},

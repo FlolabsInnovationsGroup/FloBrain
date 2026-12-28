@@ -152,7 +152,7 @@ PRs target `main`, which is already in the workflow's `pull_request.branches` li
 ## 7b. Added 2026-12-23
 
 - Two flags, both default off until R12: `UM_ENABLED` (routes) and `RETRIEVAL_V2` (readers use the gateway and the pgvector store).
-- CI gains a Postgres service using `pgvector/pgvector:pg15` (M4 with M1 approval, `NEEDS DEVOPS` for the image in staging and production). Search and access tests run on Postgres; on SQLite they skip with a visible reason, never pass silently.
+- CI job `test-postgres` runs `manage.py test universal_memory` on `pgvector/pgvector:pg15` (added with R3). Search and access tests run on Postgres; on SQLite they skip with a visible reason, never pass silently.
 - `docker-compose.yml` `db` image changes from `postgres:15` to `pgvector/pgvector:pg15` in R3 (two approvals).
 - Every number is a setting (`RETRIEVAL_*`); a PR that adds a constant inside a function is sent back.
 - Every search function takes an `AuthContext`; a PR with a search that does not is sent back.

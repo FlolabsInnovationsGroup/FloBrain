@@ -3,6 +3,7 @@ import hashlib
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.db.models import Q
+from pgvector.django import VectorField
 
 from .base import SameSpaceMixin, UUIDModel
 from .choices import MemoryKind, Sensitivity
@@ -109,6 +110,10 @@ class CanonicalMemory(SameSpaceMixin, UUIDModel):
         related_name="memories",
     )
     updated_at = models.DateTimeField(auto_now=True)
+    # From retrieval.embeddings.embed(), filled by a worker (R4). Null means "not
+    # indexed yet" or "not active". Always null on SQLite. PostgreSQL also has a
+    # generated ``search`` column for keywords, see migration 0002.
+    embedding = VectorField(dimensions=384, null=True, editable=False)
 
     class Meta:
         db_table = "um_memories"

@@ -29,6 +29,10 @@ starting together would race.
 ## Required infrastructure
 
 - **PostgreSQL (RDS):** `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASS`.
+  - The `vector` extension (pgvector, 0.8.0 or newer) must be enabled in this
+    database. `migrate` does it if `DB_USER` has `rds_superuser`. Otherwise an
+    administrator runs `CREATE EXTENSION vector;` once, **before** the deploy
+    that contains `universal_memory.0002`, or that deploy's migrate task fails.
 - **Redis (ElastiCache, same VPC):** needed for V2.
   - Real-time chat. Without Redis the WebSocket handshake fails with HTTP 500.
     REST chat still works, but nothing is pushed live.
