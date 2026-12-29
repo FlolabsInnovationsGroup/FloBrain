@@ -126,3 +126,16 @@ class MemoryLink(models.Model):
         indexes = [
             models.Index(fields=['source', 'target', 'weight']),
         ]
+
+
+class ReviewReceipt(models.Model):
+    """One replaceable checkpoint per source. Never persist excerpts or predictions."""
+    node = models.OneToOneField(MemoryNode, primary_key=True, on_delete=models.CASCADE,
+                                related_name="review_receipt")
+    version = models.CharField(max_length=64)
+    state = models.CharField(max_length=24, default="queued")
+    due = models.DateTimeField(default=timezone.now, db_index=True)
+    lease = models.UUIDField(null=True)
+    attempts = models.PositiveIntegerField(default=0)
+    candidates = models.PositiveIntegerField(default=0)
+    unresolved = models.PositiveIntegerField(default=0)
