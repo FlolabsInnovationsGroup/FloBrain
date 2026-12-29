@@ -12,6 +12,7 @@ from users.models import User
 
 from .models import Chat, Message, MessageFeedback, QuickPrompt
 from .testing import capture_multimodal_requests
+from .llm.base import LLMResult
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.cache import cache

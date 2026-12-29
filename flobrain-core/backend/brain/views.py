@@ -627,13 +627,9 @@ class SendMessageView(APIView):
                 exc.status_code,
             )
 
-            return Response(
-                {
-                    "detail": (
-                        "The AI service is unavailable. Please try again."
-                    )
-                },
-                status=exc.status_code,
+            return error_response(
+                "The AI service is unavailable. Please try again.",
+                exc.status_code,
             )
 
         # The upstream service may return HTTP 200 even when OpenAI fails.
@@ -642,20 +638,20 @@ class SendMessageView(APIView):
             llm_result.generated_response or ""
         ).strip()
 
-        if generated_response.startswith(MULTIMODAL_FAILURE_PREFIX):
+        if (
+            llm_result.failed
+            or not generated_response
+            or generated_response.startswith(MULTIMODAL_FAILURE_PREFIX)
+        ):
             logger.warning(
                 "Multimodal service reported an upstream AI failure "
                 "for chat %s",
                 chat.id,
             )
-
-            return Response(
-                {
-                    "detail": (
-                        "The AI service is unavailable. Please try again."
-                    )
-                },
-                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            chat.save(update_fields=["updated_at"])
+            return error_response(
+                "The AI service is unavailable. Please try again.",
+                status.HTTP_503_SERVICE_UNAVAILABLE,
             )
 
         # Save the assistant message and usage record together.
@@ -683,14 +679,9 @@ class SendMessageView(APIView):
                 user.id,
             )
 
-            return Response(
-                {
-                    "detail": (
-                        "Your response could not be saved. "
-                        "Please try again."
-                    )
-                },
-                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            return error_response(
+                "Your response could not be saved. Please try again.",
+                status.HTTP_503_SERVICE_UNAVAILABLE,
             )
 
         # After recall, so a message never recalls itself in its own request.
