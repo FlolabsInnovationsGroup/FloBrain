@@ -40,6 +40,7 @@ urlpatterns = [
     #masterclasses
     path("api/masterclasses/", include("masterclasses.urls")),
     path("api/scorecards/", include("scorecards.urls")),
+    path("api/flo-cash/", include("rewards.urls")),
 
     # Personal Kanban task routesdocker compose exec web sh -c "grep -n -A65 -B10 'def get_user_from_request' users/views.py"
     path("api/tasks/", include("tasks.urls")),
