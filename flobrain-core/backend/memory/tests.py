@@ -806,7 +806,13 @@ class MemoryContextAssemblyTestCase(IsolatedVectorStoreMixin, TestCase):
             self.assertEqual(count_tokens(text), estimate)
 
 
-@override_settings(MEMORY_MIN_RELEVANCE=0.2, MEMORY_AUTO_CAPTURE=False, MEMORY_RECALL_ENABLED=True)
+@override_settings(
+    MEMORY_MIN_RELEVANCE=0.2,
+    MEMORY_AUTO_CAPTURE=False,
+    MEMORY_RECALL_ENABLED=True,
+    MULTIMODAL_API_KEY="test-multimodal-key",
+    MULTIMODAL_SERVICE_URL="https://ai.example.com",
+)
 class MemoryCorrectionTestCase(IsolatedVectorStoreMixin, TestCase):
     """T10: ACC-03 (correction and supersession) and ACC-08 row 4 (Mongo outage on PATCH)."""
 
@@ -922,7 +928,13 @@ class MemoryCorrectionTestCase(IsolatedVectorStoreMixin, TestCase):
         self.assertEqual(restored["metadata"]["raw_text"], "Synthetic old archived note ember-3321")
 
 
-@override_settings(MEMORY_MIN_RELEVANCE=0.2, MEMORY_AUTO_CAPTURE=False, MEMORY_RECALL_ENABLED=True)
+@override_settings(
+    MEMORY_MIN_RELEVANCE=0.2,
+    MEMORY_AUTO_CAPTURE=False,
+    MEMORY_RECALL_ENABLED=True,
+    MULTIMODAL_API_KEY="test-multimodal-key",
+    MULTIMODAL_SERVICE_URL="https://ai.example.com",
+)
 class MemoryExcludeDeleteTestCase(IsolatedVectorStoreMixin, TestCase):
     """T11 backend: ACC-05 (a, b, c without reconcile), ACC-04 rows 7-8, FM-17 detail fields."""
 

@@ -2,9 +2,10 @@ import json
 import logging
 from pathlib import Path
 
-from django.core.cache import cache
 from celery.exceptions import TimeoutError as CeleryTimeoutError
 from django.conf import settings
+from django.core.cache import cache
+from django.db import transaction
 from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -16,9 +17,17 @@ from memory.models import MemoryNode
 from memory.serializers import MemorySaveSerializer
 from memory.services import save_memory
 from users.views import get_user_from_request
+from usage.services import (
+    UsageLimitExceeded,
+    check_user_quota,
+    record_chat_usage,
+)
 
 from .llm import get_llm_adapter
-from .llm.multimodal_adapter import _format_messages_as_prompt
+from .llm.multimodal_adapter import (
+    MultimodalServiceError,
+    _format_messages_as_prompt,
+)
 from .models import Chat, Message, QuickPrompt, MessageFeedback
 from .serializers import (
     ChatCreateSerializer,
@@ -29,7 +38,12 @@ from .serializers import (
     QuickPromptSerializer,
     MessageFeedbackSerializer,
 )
-from flobrain.api_errors import error_response, not_found, unauthorized, validation_error
+from flobrain.api_errors import (
+    error_response,
+    not_found,
+    unauthorized,
+    validation_error,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -55,8 +69,13 @@ ALLOWED_DOCUMENT_EXTENSIONS = {".pdf", ".docx", ".txt"}
 MAX_ATTACHMENTS_PER_MESSAGE = 5
 DOCUMENT_EXTRACTION_TIMEOUT = 65
 
-# The adapter joins flattened messages with this separator; every budget counts it.
 PROMPT_SEPARATOR = "\n\n"
+
+# The multimodal service can return HTTP 200 when its underlying
+# perception/OpenAI service is unavailable.
+MULTIMODAL_FAILURE_PREFIX = (
+    "Perception system temporarily unavailable"
+)
 
 
 def _get_user_or_401(request):
@@ -171,8 +190,6 @@ def _build_memory_message(
     owner_id = str(user.id)
 
     try:
-        # Memories captured from messages already in the history window
-        # would be repeats.
         exclude_ids = list(
             MemoryNode.objects.filter(
                 owner_id=owner_id,
@@ -275,11 +292,9 @@ def _get_user_attachments(user, attachment_ids):
         )
     }
 
-    # Do not reveal whether an inaccessible attachment exists.
     if len(attachments_by_id) != len(attachment_ids):
         return None, not_found("One or more attachments were not found.")
 
-    # Preserve the order supplied by the client.
     attachments = [
         attachments_by_id[attachment_id]
         for attachment_id in attachment_ids
@@ -406,7 +421,6 @@ class ChatListView(APIView):
 
         chat = serializer.save()
 
-        # Return full detail so frontend can open the new chat with messages.
         detail = ChatDetailSerializer(
             chat,
             context={"request": request},
@@ -506,10 +520,43 @@ class SendMessageView(APIView):
         attachment_ids = ser.validated_data.get("attachment_ids", [])
 
         if len(attachment_ids) > MAX_ATTACHMENTS_PER_MESSAGE:
-            return validation_error({"attachment_ids": ["A maximum of five attachments is allowed."]})
+            return validation_error(
+                {
+                    "attachment_ids": [
+                        "A maximum of five attachments is allowed."
+                    ]
+                }
+            )
 
         if not text and not image and not attachment_ids:
-            return validation_error({"non_field_errors": ["text, image, or attachment_ids is required."]})
+            return validation_error(
+                {
+                    "non_field_errors": [
+                        "text, image, or attachment_ids is required."
+                    ]
+                }
+            )
+
+        # Check the user's configured monthly limits before processing.
+        try:
+            check_user_quota(user)
+
+        except UsageLimitExceeded as exc:
+            limit_name = (
+                "monthly token limit"
+                if exc.limit_type == "token"
+                else "monthly request limit"
+            )
+
+            return Response(
+                {
+                    "detail": (
+                        f"You have reached your {limit_name}. "
+                        "Please try again after your quota resets."
+                    )
+                },
+                status=status.HTTP_429_TOO_MANY_REQUESTS,
+            )
 
         # Verify attachment ownership and supported file extensions first.
         attachments, attachment_error = _get_user_attachments(
@@ -564,26 +611,78 @@ class SendMessageView(APIView):
         )
 
         if memory_message:
-            # Insert recalled memory after the base system prompt.
             llm_messages.insert(1, memory_message)
 
-        llm_result = get_llm_adapter().generate(
-            llm_messages,
-            model=model,
-        )
+        # Call the AI service. Do not save an assistant message if it fails.
+        try:
+            llm_result = get_llm_adapter().generate(
+                llm_messages,
+                model=model,
+            )
 
-        if llm_result.failed or not llm_result.generated_response.strip():
+        except MultimodalServiceError as exc:
+            logger.error(
+                "AI service request failed for chat %s with HTTP status %s",
+                chat.id,
+                exc.status_code,
+            )
+
+            return error_response(
+                "The AI service is unavailable. Please try again.",
+                exc.status_code,
+            )
+
+        # The upstream service may return HTTP 200 even when OpenAI fails.
+        # Do not persist that fallback as a successful assistant response.
+        generated_response = (
+            llm_result.generated_response or ""
+        ).strip()
+
+        if (
+            llm_result.failed
+            or not generated_response
+            or generated_response.startswith(MULTIMODAL_FAILURE_PREFIX)
+        ):
+            logger.warning(
+                "Multimodal service reported an upstream AI failure "
+                "for chat %s",
+                chat.id,
+            )
             chat.save(update_fields=["updated_at"])
             return error_response(
                 "The AI service is unavailable. Please try again.",
                 status.HTTP_503_SERVICE_UNAVAILABLE,
             )
 
-        Message.objects.create(
-            chat=chat,
-            role=Message.ROLE_ASSISTANT,
-            text=llm_result.generated_response,
-        )
+        # Save the assistant message and usage record together.
+        # If usage recording fails, the assistant message is rolled back too.
+        try:
+            with transaction.atomic():
+                assistant_message = Message.objects.create(
+                    chat=chat,
+                    role=Message.ROLE_ASSISTANT,
+                    text=llm_result.generated_response,
+                )
+
+                record_chat_usage(
+                    user=user,
+                    chat=chat,
+                    message=assistant_message,
+                    model=llm_result.model,
+                    total_tokens=llm_result.total_tokens,
+                )
+
+        except Exception:
+            logger.exception(
+                "Failed to save chat usage for chat %s and user %s",
+                chat.id,
+                user.id,
+            )
+
+            return error_response(
+                "Your response could not be saved. Please try again.",
+                status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
 
         # After recall, so a message never recalls itself in its own request.
         memory_capture = _capture_memory(user, user_message)
@@ -613,6 +712,7 @@ class SendMessageView(APIView):
             status=status.HTTP_200_OK,
         )
 
+
 class QuickPromptListView(APIView):
     """Return active, admin-managed quick prompts."""
 
@@ -640,6 +740,7 @@ class QuickPromptListView(APIView):
 
         return Response(prompts)
 
+
 class MessageFeedbackView(APIView):
     """
     Submit or update feedback for an assistant message.
@@ -649,14 +750,11 @@ class MessageFeedbackView(APIView):
     """
 
     def post(self, request, message_id):
-        # Authenticate the user.
         user, err = _get_user_or_401(request)
 
         if err:
             return err
 
-        # Only allow feedback on assistant messages belonging
-        # to chats owned by the authenticated user.
         message = (
             Message.objects.select_related("chat")
             .filter(
@@ -667,11 +765,9 @@ class MessageFeedbackView(APIView):
             .first()
         )
 
-        # Do not reveal whether an inaccessible message exists.
         if message is None:
             return not_found("Message not found.")
 
-        # Validate the feedback payload.
         serializer = MessageFeedbackSerializer(data=request.data)
 
         if not serializer.is_valid():
@@ -680,7 +776,6 @@ class MessageFeedbackView(APIView):
         rating = serializer.validated_data["rating"]
         comment = serializer.validated_data.get("comment", "")
 
-        # Create feedback or update the existing feedback.
         feedback, created = MessageFeedback.objects.update_or_create(
             message=message,
             user=user,
