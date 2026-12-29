@@ -586,3 +586,13 @@ ZOOM_CLIENT_ID = os.environ.get("ZOOM_CLIENT_ID", "")
 ZOOM_CLIENT_SECRET = os.environ.get("ZOOM_CLIENT_SECRET", "")
 # Domain used in iCalendar UIDs (calendar invites / .ics files).
 CALENDAR_UID_DOMAIN = os.environ.get("CALENDAR_UID_DOMAIN", "flobrain.app")
+
+# Enable only after the memory migration on all web and worker instances.
+MEMORY_REVIEW_ENABLED = os.getenv("MEMORY_REVIEW_ENABLED", "0") == "1"
+MEMORY_REVIEW_PROVIDER = os.getenv("MEMORY_REVIEW_PROVIDER", "")
+if MEMORY_REVIEW_ENABLED:
+    CELERY_BEAT_SCHEDULE["memory-review-due"] = {
+        "task": "flobrain.memory.review_due",
+        "schedule": 60,
+        "options": {"expires": 55},
+    }
