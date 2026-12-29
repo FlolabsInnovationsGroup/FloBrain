@@ -163,3 +163,44 @@ export function StrengthMeter({ password }: { password: string }) {
     </div>
   );
 }
+
+/** A 6-digit one-time code. Keeps digits only, so pasted text like "123 456" works. */
+export function CodeField({
+  label = "6-digit code",
+  id,
+  value,
+  onChange,
+  error,
+  disabled = false,
+}: {
+  label?: string;
+  id?: string;
+  value: string;
+  onChange: (value: string) => void;
+  error?: string | null;
+  disabled?: boolean;
+}) {
+  const generatedId = useId();
+  const fieldId = id ?? generatedId;
+  return (
+    <div className="fb-auth-field">
+      <label className="fb-auth-label" htmlFor={fieldId}>
+        {label}
+      </label>
+      <input
+        id={fieldId}
+        className={`fb-auth-input fb-auth-code${error ? " is-invalid" : ""}`}
+        type="text"
+        inputMode="numeric"
+        autoComplete="one-time-code"
+        maxLength={6}
+        placeholder="000000"
+        value={value}
+        disabled={disabled}
+        aria-invalid={Boolean(error)}
+        onChange={(event) => onChange(event.target.value.replace(/\D/g, "").slice(0, 6))}
+      />
+      {error ? <FieldError>{error}</FieldError> : null}
+    </div>
+  );
+}

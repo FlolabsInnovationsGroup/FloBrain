@@ -385,3 +385,32 @@ class UserProfile(models.Model):
     def for_user(cls, user):
         profile, _ = cls.objects.get_or_create(user=user)
         return profile
+
+
+class EmailCode(models.Model):
+    """A one-time code emailed to prove ownership of the address.
+
+    Only an HMAC of the code is stored. A code is single use, expires after
+    ``EMAIL_CODE_TTL_SECONDS`` and is dead after ``EMAIL_CODE_MAX_ATTEMPTS``
+    wrong guesses. Sending a new code retires the previous ones of that purpose.
+    """
+
+    PURPOSE_VERIFY_EMAIL = "verify_email"
+    PURPOSE_PASSWORD_RESET = "password_reset"
+    PURPOSE_CHOICES = [
+        (PURPOSE_VERIFY_EMAIL, "Verify email"),
+        (PURPOSE_PASSWORD_RESET, "Password reset"),
+    ]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="email_codes")
+    purpose = models.CharField(max_length=32, choices=PURPOSE_CHOICES)
+    code_hash = models.CharField(max_length=64)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    expires_at = models.DateTimeField()
+    attempts = models.PositiveSmallIntegerField(default=0)
+    used_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = "email_codes"
+        indexes = [models.Index(fields=["user", "purpose", "created_at"])]

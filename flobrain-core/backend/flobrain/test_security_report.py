@@ -26,6 +26,7 @@ from users.jwt_utils import make_access_token
 from users.models import BlacklistedRefreshToken, User
 
 STRONG = "Correct-Horse-Battery-9"
+from users.email_codes import SendResult
 
 
 def make_user(name, verified=True, **extra):
@@ -145,7 +146,7 @@ class EmailIdentityTests(_Base):
 
     def test_new_accounts_start_unverified_and_get_no_notion_data(self):
         NotionMember.objects.create(notion_id="m1", name="Victim", email="victim@example.test")
-        with mock.patch("users.views.send_verification_email") as send:
+        with mock.patch("users.email_codes.send_code", return_value=SendResult(sent=True)) as send:
             self.register("victim@example.test")
         send.assert_called_once()
         user = User.objects.get()
@@ -180,7 +181,7 @@ class EmailIdentityTests(_Base):
     def test_changing_email_needs_confirmation_again(self):
         user = make_user("owner")
         self.auth(user)
-        with mock.patch("users.views.send_verification_email") as send:
+        with mock.patch("users.email_codes.send_code", return_value=SendResult(sent=True)) as send:
             response = self.client.patch("/api/profile/", {"email": "Other@Example.test"}, format="json")
         self.assertEqual(response.status_code, 200, response.content)
         self.assertFalse(response.json()["email_verified"])
@@ -198,7 +199,7 @@ class EmailIdentityTests(_Base):
     def test_resend_confirmation(self):
         user = make_user("owner", verified=False)
         self.auth(user)
-        with mock.patch("users.views.send_verification_email", return_value=True) as send:
+        with mock.patch("users.email_codes.send_code", return_value=SendResult(sent=True)) as send:
             self.assertEqual(self.client.post("/api/auth/verify-email/resend/").status_code, 200)
         send.assert_called_once()
 
@@ -446,3 +447,24 @@ class TokenRevocationTests(_Base):
         user = User.objects.get()
         legacy = make_access_token(str(user.id))  # no session id
         self.assertEqual(self.get_profile(legacy), 200)
+
+
+class EmailSenderTests(_Base):
+    """Emails go out from EMAIL_FROM, never from the SMTP username (an SES access key)."""
+
+    @override_settings(
+        EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+        EMAIL_HOST="email-smtp.us-east-1.amazonaws.com",
+        EMAIL_HOST_USER="AKIAEXAMPLEKEY",
+        DEFAULT_FROM_EMAIL="FloBrain <no-reply@flobrain.ai>",
+        FRONTEND_URL="https://www.flobrain.ai",
+    )
+    def test_code_email_uses_the_configured_sender(self):
+        from django.core import mail
+
+        from users.email_codes import VERIFY_EMAIL, send_code
+
+        user = make_user("newcomer", verified=False)
+        self.assertTrue(send_code(user, VERIFY_EMAIL).sent)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].from_email, "FloBrain <no-reply@flobrain.ai>")

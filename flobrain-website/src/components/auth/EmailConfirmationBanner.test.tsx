@@ -43,7 +43,7 @@ describe("EmailConfirmationBanner", () => {
 
     expect(await screen.findByText("Confirm your email to see your Notion work")).toBeInTheDocument();
     expect(screen.getByText("pat@example.com")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Resend email" }));
+    fireEvent.click(screen.getByRole("button", { name: "Send a new code" }));
     expect(await screen.findByRole("status")).toHaveTextContent("on its way");
     expect(resendVerificationEmail).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("button", { name: "Sent" })).toBeDisabled();
@@ -53,7 +53,7 @@ describe("EmailConfirmationBanner", () => {
     vi.mocked(fetchProfile).mockResolvedValue(profile(false));
     resendVerificationEmail.mockResolvedValue({ error: "Too many requests.", status: 429 });
     renderWithProviders(<EmailConfirmationBanner />);
-    fireEvent.click(await screen.findByRole("button", { name: "Resend email" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Send a new code" }));
     expect(await screen.findByRole("status")).toHaveTextContent("Too many requests.");
   });
 

@@ -25,14 +25,17 @@ from .auth_security import (
     refresh_token_hash,
     revoke_all_tokens,
     revoke_session_of,
-    send_verification_email,
+    find_user_by_email,
     user_for_token,
     user_for_verification_token,
 )
+from . import email_codes
+from .email_codes import PASSWORD_RESET, VERIFY_EMAIL
 from .jwt_utils import decode_token
 from .models import User, UserPreferences, PresetPreferences, BlacklistedRefreshToken, UserRole
 from .serializers import (
     ChangePasswordSerializer,
+    PasswordResetConfirmSerializer,
     DeleteAccountSerializer,
     LoginSerializer,
     ProfileSerializer,
@@ -62,8 +65,11 @@ class RegisterView(APIView):
                 user = cast(User, serializer.save())
                 # Best effort: the account works without it, but email-matched data
                 # (the Notion mirror) is only linked once the address is confirmed.
-                send_verification_email(user)
-                return Response(issue_tokens(user), status=status.HTTP_201_CREATED)
+                sent = email_codes.send_code(user, VERIFY_EMAIL).sent
+                return Response(
+                    {**issue_tokens(user), "email_code_sent": sent},
+                    status=status.HTTP_201_CREATED,
+                )
             return validation_error(serializer.errors)
         except IntegrityError:
             return conflict("Email is already registered")
@@ -224,18 +230,51 @@ class RefreshView(APIView):
             return unauthorized("Invalid or expired token")
 
 
+def _field(request, name):
+    return request.data.get(name) if hasattr(request.data, "get") else None
+
+
+def _too_soon(retry_after: int):
+    response = error_response(
+        f"Please wait {retry_after} seconds before asking for another code.",
+        status.HTTP_429_TOO_MANY_REQUESTS,
+    )
+    response["Retry-After"] = str(retry_after)
+    return response
+
+
 class VerifyEmailView(APIView):
-    """POST {token}: confirm the address from the link in the verification email."""
+    """POST {code}: confirm the signed-in user's address with the emailed code.
+
+    POST {token} still accepts the link sent by earlier versions.
+    """
 
     throttle_classes = [AuthRateThrottle]
 
     def post(self, request):
-        token = request.data.get("token") if hasattr(request.data, "get") else None
+        code = _field(request, "code")
+        if code is not None:
+            user = get_user_from_request(request)
+            if not user:
+                return unauthorized()
+            if user.email_verified_at is not None:
+                return Response({"message": "Email is already confirmed.", "email_verified": True})
+            if not email_codes.is_code_shaped(code):
+                return validation_error({"code": ["Enter the 6-digit code from the email."]})
+            if email_codes.check_code(user, VERIFY_EMAIL, code) is None:
+                return bad_request("This code is wrong or has expired. Check the email or ask for a new code.")
+            return self._confirm(user)
+
+        token = _field(request, "token")
         if not isinstance(token, str) or not token or len(token) > 1000:
-            return validation_error({"token": ["This field is required."]})
+            return validation_error({"code": ["This field is required."]})
         user = user_for_verification_token(token)
         if user is None:
             return bad_request("This confirmation link is invalid or has expired.")
+        return self._confirm(user)
+
+    @staticmethod
+    def _confirm(user):
         if user.email_verified_at is None:
             user.email_verified_at = dj_timezone.now()
             user.save(update_fields=["email_verified_at"])
@@ -260,12 +299,78 @@ class ResendVerificationView(APIView):
             return unauthorized()
         if user.email_verified_at is not None:
             return Response({"message": "Email is already confirmed.", "email_verified": True})
-        if not send_verification_email(user):
+        result = email_codes.send_code(user, VERIFY_EMAIL)
+        if result.retry_after is not None:
+            return _too_soon(result.retry_after)
+        if not result.sent:
             return error_response(
                 "The confirmation email could not be sent. Please try again later.",
                 status.HTTP_503_SERVICE_UNAVAILABLE,
             )
-        return Response({"message": "Confirmation email sent.", "email_verified": False})
+        return Response({"message": "A new code is on its way.", "email_verified": False})
+
+
+RESET_REQUESTED_MESSAGE = "If an account uses this email, we've sent it a code."
+RESET_CODE_INVALID_MESSAGE = "This code is wrong or has expired. Check the email or ask for a new code."
+
+
+class PasswordResetRequestView(APIView):
+    """POST {email}: email a reset code. Answers the same for unknown addresses."""
+
+    throttle_classes = [AuthRateThrottle]
+
+    def post(self, request):
+        email = _field(request, "email")
+        if not isinstance(email, str) or not email.strip() or len(email) > 254 or "@" not in email:
+            return validation_error({"email": ["Enter a valid email address."]})
+        user = find_user_by_email(email)
+        if user is not None:
+            try:
+                from .tasks import send_password_reset_code
+
+                send_password_reset_code.delay(str(user.id))
+            except Exception:
+                logger.exception("Queueing the password reset code failed")
+        return Response({"message": RESET_REQUESTED_MESSAGE})
+
+
+class PasswordResetVerifyView(APIView):
+    """POST {email, code}: check the code; returns a reset_token for the next step."""
+
+    throttle_classes = [AuthRateThrottle]
+
+    def post(self, request):
+        email, code = _field(request, "email"), _field(request, "code")
+        if not isinstance(email, str) or not email.strip() or len(email) > 254:
+            return validation_error({"email": ["Enter a valid email address."]})
+        if not email_codes.is_code_shaped(code):
+            return validation_error({"code": ["Enter the 6-digit code from the email."]})
+        user = find_user_by_email(email)
+        used = email_codes.check_code(user, PASSWORD_RESET, code) if user else None
+        if user is None or used is None:
+            return bad_request(RESET_CODE_INVALID_MESSAGE)
+        return Response({"reset_token": email_codes.make_reset_token(user, used)})
+
+
+class PasswordResetConfirmView(APIView):
+    """POST {reset_token, new_password}: set the new password and sign out everywhere."""
+
+    throttle_classes = [AuthRateThrottle]
+
+    def post(self, request):
+        token = _field(request, "reset_token")
+        if not isinstance(token, str) or not token or len(token) > 1000:
+            return validation_error({"reset_token": ["This field is required."]})
+        user = email_codes.user_for_reset_token(token)
+        if user is None:
+            return bad_request("This reset session has expired. Ask for a new code.")
+        serializer = PasswordResetConfirmSerializer(data=request.data or {}, context={"user": user})
+        if not serializer.is_valid():
+            return validation_error(serializer.errors)
+        serializer.save()
+        revoke_all_tokens(user)
+        LoginLockout.clear(user.email)
+        return Response({"message": "Your password has been reset.", **issue_tokens(user)})
 
 def get_user_from_request(request) -> Optional[User]:
     """User for ``Authorization: Bearer <access_token>``, or None.
@@ -338,7 +443,7 @@ class ProfileView(APIView):
             return validation_error(serializer.errors)
         serializer.save()
         if getattr(serializer, "email_changed", False):
-            send_verification_email(user)
+            email_codes.send_code(user, VERIFY_EMAIL)
         return Response(_profile_payload(user))
 
 

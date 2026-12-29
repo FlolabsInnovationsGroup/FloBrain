@@ -109,9 +109,41 @@ export const api = {
     });
   },
 
-  /** POST /api/auth/verify-email/resend/ — sends a new confirmation email (signed-in user). */
+  /** POST /api/auth/verify-email/ with the 6-digit code from the email (signed-in user). */
+  async verifyEmailCode(code: string) {
+    return this.request<{ message: string; email_verified: boolean }>("/api/auth/verify-email/", {
+      method: "POST",
+      json: { code },
+    });
+  },
+
+  /** POST /api/auth/verify-email/resend/ — emails a new code (signed-in user). 429 = wait first. */
   async resendVerificationEmail() {
     return this.request<{ message: string }>("/api/auth/verify-email/resend/", { method: "POST" });
+  },
+
+  /** POST /api/auth/password-reset/ — answers the same whether or not the email has an account. */
+  async requestPasswordReset(email: string) {
+    return this.request<{ message: string }>("/api/auth/password-reset/", {
+      method: "POST",
+      json: { email },
+    });
+  },
+
+  /** POST /api/auth/password-reset/verify/ — exchanges the emailed code for a short-lived reset token. */
+  async verifyPasswordResetCode(email: string, code: string) {
+    return this.request<{ reset_token: string }>("/api/auth/password-reset/verify/", {
+      method: "POST",
+      json: { email, code },
+    });
+  },
+
+  /** POST /api/auth/password-reset/confirm/ — sets the new password; every old session ends. */
+  async confirmPasswordReset(resetToken: string, newPassword: string) {
+    return this.request<{ message: string }>("/api/auth/password-reset/confirm/", {
+      method: "POST",
+      json: { reset_token: resetToken, new_password: newPassword },
+    });
   },
 
   async refreshToken(refresh: string) {

@@ -88,7 +88,7 @@ def _send_event_reminder(
         send_mail(
             subject=subject,
             message=body,
-            from_email=settings.EMAIL_HOST_USER or None,
+            from_email=settings.DEFAULT_FROM_EMAIL,
             recipient_list=[recipient],
             fail_silently=False,
         )

@@ -876,3 +876,16 @@
     padding-right: 10px;
   }
 }
+
+/* One-time code: large, spaced digits that line up. */
+.fb-auth-code {
+  font-size: 1.25rem;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.5em;
+  text-align: center;
+}
+
+.fb-auth-resend {
+  margin-top: 0.75rem;
+  text-align: center;
+}

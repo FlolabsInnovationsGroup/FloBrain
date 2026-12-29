@@ -33,7 +33,8 @@ export const RegisterCard = memo(function RegisterCard() {
     try {
       const result = await doRegister({ name, email, password });
       if (result.ok) {
-        router.push("/dashboard");
+        // Next: enter the 6-digit code we just emailed.
+        router.push("/verify-email");
         return;
       }
       setError(result.error ?? "Registration failed");

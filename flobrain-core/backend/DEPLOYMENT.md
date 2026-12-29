@@ -63,7 +63,7 @@ Secrets:
 - `MULTIMODAL_API_KEY`
 - `MULTIMODAL_SERVICE_SECRET`
 - `NOTION_API_TOKEN`
-- `KIMAI_API_TOKEN`
+- `KIMAI_API_TOKEN` (optional; see "Kimai time tracking" below)
 - `SMTP_PASS`
 
 Plain settings:
@@ -118,3 +118,104 @@ secure" instead of sending anything, with or without a key, because the prompts
 themselves are private. `MULTIMODAL_SERVICE_URL` has no default: with
 `DEBUG=False`, `manage.py check` (and so `migrate`) fails with `keys.E003` until
 it is set.
+
+## Email (Amazon SES)
+
+Sign-up confirmation codes, password reset codes, calendar reminders and the
+contact form are sent over SMTP. Set on `web` and `worker` (reset codes are sent
+by the worker):
+
+| Setting | Value | Where |
+| --- | --- | --- |
+| `SMTP_HOST` | `email-smtp.<region>.amazonaws.com` | Plain setting |
+| `SMTP_PORT` | `465` (or `587` with `SMTP_USE_TLS=true`) | Plain setting |
+| `SMTP_USER` | SES SMTP username (an access key id, not an email address) | Secrets Manager |
+| `SMTP_PASS` | SES SMTP password | Secrets Manager |
+| `EMAIL_FROM` | `FloBrain <no-reply@flobrain.ai>`, a verified SES identity | Plain setting |
+| `FRONTEND_URL` | `https://www.flobrain.ai`, used in the email links | Plain setting |
+| `SALES_EMAIL` | Inbox that receives contact-form messages | Plain setting |
+| `SMTP_TIMEOUT_SECONDS` | Default `10` | Optional |
+| `EMAIL_CODE_TTL_SECONDS` | How long a sign-up or reset code works; default `600` | Optional |
+| `EMAIL_CODE_MAX_ATTEMPTS` | Wrong guesses before a code dies; default `5` | Optional |
+| `EMAIL_CODE_RESEND_SECONDS` / `EMAIL_CODE_MAX_PER_HOUR` | Default `60` / `5` codes per address | Optional |
+
+In SES: verify the `flobrain.ai` domain (DKIM records in DNS), add SPF and DMARC
+records, create SMTP credentials, and request production access. Until then SES
+only delivers to verified addresses.
+
+## Kimai time tracking (optional)
+
+Kimai is the open-source time-tracking engine behind the Flo-Timer. It runs as
+its own private ECS service with a MySQL database, and only the FloBrain backend
+talks to it. FloBrain keeps the timer and all hours in its own database; the
+Celery worker copies each time entry into Kimai in the background. Members never
+open Kimai. If Kimai is down or not configured, the timer keeps working and the
+sync catches up later (retries after 1, 2, 4 … 128 minutes, plus a sweep every
+2 minutes).
+
+```
+Website → FloBrain web (ECS) → Redis → Celery worker → Kimai (private ECS) → RDS MySQL
+                ↓                  ↑
+           PostgreSQL         Scheduler (retry sweep)
+```
+
+### Setting up Kimai (one time)
+
+1. **Database:** RDS MySQL 8.x, with a database `kimai` and a user `kimai`, in
+   private subnets.
+2. **Kimai service:** a separate ECS service running the official image
+   `kimai/kimai2:stable` on port 8001, with the settings below. Put Kimai's data
+   folder `/opt/kimai/var/data` on EFS so it survives restarts.
+3. **Keep it private:** only FloBrain should be able to reach Kimai. Two options:
+   - **Recommended:** an internal load balancer with an https certificate.
+     FloBrain then uses `https://…`.
+   - **Simpler:** ECS Service Connect / Cloud Map over plain http inside the VPC.
+     FloBrain then needs `KIMAI_ALLOW_HTTP=true`, because it refuses plain http
+     to Kimai otherwise.
+4. **Create the API token:** sign in to the Kimai web UI once as the admin, for
+   example through an SSM port-forward rather than opening it to the internet.
+   Go to Profile → API access and create a token. The account must be a
+   **super admin**, because FloBrain creates users and timesheets for members.
+
+| Kimai setting | Value |
+| --- | --- |
+| `DATABASE_URL` | `mysql://kimai:<password>@<rds-host>:3306/kimai?charset=utf8mb4&serverVersion=8.4.0` (in Secrets Manager) |
+| `APP_SECRET` | A long random string (in Secrets Manager) |
+| `TRUSTED_HOSTS` | The hostname FloBrain uses to reach Kimai, as a regex, e.g. `^kimai\.internal$`. If it doesn't match, Kimai rejects every request. |
+| `ADMINMAIL`, `ADMINPASS` | The first admin account (password in Secrets Manager) |
+
+### FloBrain settings for Kimai
+
+Set these on all three FloBrain services: `web`, `worker` and `scheduler`. The
+sync runs in the Celery worker and the retry sweep in the scheduler, and both
+need Redis. Without them, entries stay "pending" forever.
+
+| Setting | Value | Where |
+| --- | --- | --- |
+| `KIMAI_URL` | Kimai's private address, e.g. `https://kimai.internal` | Plain setting |
+| `KIMAI_API_TOKEN` | The token from step 4 | Secrets Manager |
+| `KIMAI_ALLOW_HTTP` | `true` only for the plain-http option | Plain setting |
+| `KIMAI_VERIFY_TLS` | Leave at `true` | Optional |
+| `KIMAI_ACTIVITY_ID` | An existing Kimai activity's id; empty means "FloBrain work" is created | Optional |
+| `KIMAI_SYNC_INTERVAL_SECONDS` | Default `120` | Optional |
+| `KIMAI_TIMEOUT_SECONDS` | Default `10` | Optional |
+| `KIMAI_CUSTOMER_COUNTRY` / `KIMAI_CUSTOMER_CURRENCY` | Default `US` / `USD`; used for the Kimai customers it creates | Optional; set to the billing country |
+| `REPORT_TIMEZONE` | Where days and weeks are cut for reports, e.g. `Africa/Lagos`; default `UTC` | Time reports |
+| `WEEK_START_DAY` | Default `monday` | Time reports |
+
+Leaving `KIMAI_URL` or `KIMAI_API_TOKEN` empty turns Kimai off; the timer keeps
+working.
+
+### After deploying
+
+Run these as one-off ECS tasks with the FloBrain image:
+
+1. `python manage.py kimai_sync --check` confirms FloBrain can reach Kimai and
+   the token works.
+2. `python manage.py kimai_sync --backfill` copies time entries made before
+   Kimai was connected.
+3. As an admin, open `GET /api/time/kimai/status/`. It should show
+   `reachable: true`, and the failed count should stay at 0.
+
+Kimai is licensed AGPL-3.0. Run it unmodified as a separate service, as above,
+and get the legal review the time-tracking research asked for before production.

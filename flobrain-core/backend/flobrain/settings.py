@@ -343,6 +343,11 @@ REFRESH_REUSE_GRACE_SECONDS = int(os.environ.get("REFRESH_REUSE_GRACE_SECONDS", 
 # first CORS_ALLOWED_ORIGINS entry.
 FRONTEND_URL = os.environ.get("FRONTEND_URL", "").strip().rstrip("/")
 EMAIL_VERIFICATION_MAX_AGE_SECONDS = int(os.environ.get("EMAIL_VERIFICATION_MAX_AGE_SECONDS", str(48 * 3600)))
+# One-time email codes (sign-up confirmation, password reset).
+EMAIL_CODE_TTL_SECONDS = int(os.environ.get("EMAIL_CODE_TTL_SECONDS", str(10 * 60)))
+EMAIL_CODE_MAX_ATTEMPTS = int(os.environ.get("EMAIL_CODE_MAX_ATTEMPTS", "5"))
+EMAIL_CODE_RESEND_SECONDS = int(os.environ.get("EMAIL_CODE_RESEND_SECONDS", "60"))
+EMAIL_CODE_MAX_PER_HOUR = int(os.environ.get("EMAIL_CODE_MAX_PER_HOUR", "5"))
 
 SPECTACULAR_SETTINGS = {
     "TITLE": "FloBrain Backend API",
@@ -355,10 +360,18 @@ SPECTACULAR_SETTINGS = {
 EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
 EMAIL_HOST = os.environ.get("SMTP_HOST", "")
 EMAIL_PORT = int(os.environ.get("SMTP_PORT", 465))
-EMAIL_USE_SSL = True
-EMAIL_USE_TLS = False
+# Port 465 = TLS from the start (SSL). Port 587 = STARTTLS: set SMTP_USE_TLS=true.
+EMAIL_USE_TLS = os.environ.get("SMTP_USE_TLS", "false").lower() == "true"
+EMAIL_USE_SSL = not EMAIL_USE_TLS
 EMAIL_HOST_USER = os.environ.get("SMTP_USER", "")
 EMAIL_HOST_PASSWORD = os.environ.get("SMTP_PASS", "")
+# Sender shown on every email. With Amazon SES the SMTP user is an access key,
+# not an address, so set EMAIL_FROM to a verified address or domain address,
+# e.g. "FloBrain <no-reply@flobrain.ai>".
+DEFAULT_FROM_EMAIL = os.environ.get("EMAIL_FROM", "") or EMAIL_HOST_USER or "webmaster@localhost"
+SERVER_EMAIL = DEFAULT_FROM_EMAIL
+# Seconds before a slow mail server gives up, so a sign-up request never hangs.
+EMAIL_TIMEOUT = int(os.environ.get("SMTP_TIMEOUT_SECONDS", "10"))
 SALES_EMAIL = os.environ.get("SALES_EMAIL", "")
 
 # LLM / multimodal worker. No built-in default: an unset URL must fail loudly
