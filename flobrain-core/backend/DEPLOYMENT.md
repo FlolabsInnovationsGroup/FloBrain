@@ -219,3 +219,27 @@ Run these as one-off ECS tasks with the FloBrain image:
 
 Kimai is licensed AGPL-3.0. Run it unmodified as a separate service, as above,
 and get the legal review the time-tracking research asked for before production.
+
+## LiveKit deployment
+
+Configure these environment variables in the AWS ECS task definition or
+Secrets Manager:
+
+- `LIVEKIT_URL`: LiveKit server URL.
+- `LIVEKIT_API_KEY`: LiveKit API key.
+- `LIVEKIT_API_SECRET`: LiveKit API secret. Store as a secret; never expose it
+  to the browser or commit it to source control.
+
+The backend issues room-scoped participant tokens valid for 15 minutes.
+Clients must request tokens from `POST /api/livekit/token/`.
+
+Request body for a chat room:
+`{"chat_room_id": 123}`
+
+Request body for a calendar meeting:
+`{"calendar_event_id": 123}`
+
+The LiveKit webhook endpoint is `POST /api/livekit/webhook/`.
+Configure the webhook URL in LiveKit Cloud and use the same API credentials.
+
+After changing requirements, rebuild and redeploy the backend image.

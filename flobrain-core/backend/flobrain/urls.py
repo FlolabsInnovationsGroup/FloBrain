@@ -47,6 +47,7 @@ urlpatterns = [
     path("api/reports/", include("tasks.report_urls")),
     path("api/time-entries/", include("time_tracking.api_urls")),
     path("api/chat/", include("chat.urls")),
+    path("api/livekit/", include("livekit_integration.urls")),
 
     # Swagger / API docs
     path(
