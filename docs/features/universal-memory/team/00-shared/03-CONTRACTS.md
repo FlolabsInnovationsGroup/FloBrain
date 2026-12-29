@@ -471,12 +471,22 @@ Binding. Details and reasoning in `10-RETRIEVAL-PLAN.md`.
 
 | Table | Model | One row | Filters (columns) |
 |---|---|---|---|
-| `rt_knowledge_chunks` | `KnowledgeChunk` | one `##` section of one OKF file | `file_path`, `heading_path`, `folder`, `type`, `tags` (JSON), `team`, `data_class`, `owner`, `review_by`, `stale`, `file_hash`, `text`, `embedding`, `search` |
-| `rt_history_chunks` | `HistoryChunk` | one turn, or one summary of about 20 older turns | `chat_kind` (`brain`, `room`), `chat_id`, `owner_id` (UUID, null), `room_id` (null), `first_message_id`, `last_message_id`, `date`, `text`, `embedding`, `search` |
-| `rt_document_chunks` | `DocumentChunk` | one chunk of an attachment's extracted text | `document_id`, `owner_id`, `chat_id` (null), `room_id` (null), `text`, `embedding`, `search` |
+| `rt_knowledge_chunks` | `KnowledgeChunk` | one `##` section of one OKF file | `file_path`, `heading_path`, `folder`, `type`, `tags` (JSON), `team`, `data_class`, `owner`, `review_by`, `stale`, `file_hash`, `position`, `text`, `embedding`, `search` (covers `heading_path` and `text`). `team` null means every team |
+| `rt_history_chunks` | `HistoryChunk` | one turn, or one summary of about 20 older turns | `brain_chat_id` with `owner_id`, or `room_id` (enforced by the database), `is_summary`, `first_message_id`, `last_message_id`, `date`, `position`, `text`, `embedding`, `search` |
+| `rt_document_chunks` | `DocumentChunk` | one chunk of an attachment's extracted text | `attachment_id`, `owner_id`, `position`, `text`, `embedding`, `search`. No chat or room column, see below |
 | `rt_retrieval_log` | `RetrievalLog` | one gateway request | `request_id`, `reader`, `user_id`, `buddy_id`, `purpose`, `plan` (JSON), `timings` (JSON), `counts` (JSON), `fallbacks` (JSON), `disclosure_id`, `created_at`; ids only, never text |
 
 Every table can be rebuilt from its source by one management command (`okf_ingest`, `rt_rebuild_history`, `rt_rebuild_documents`).
+
+Changed when built, 2026-12-29 (migration 0003, models in `retrieval/indexes/models.py`):
+
+- **Documents (M2, R5 and R9):** one file can be shared in several chats and rooms, which one `chat_id` and one `room_id` cannot say. Chunks are stored once per file. Search filters them by where the file is shared now: `attachment__in=ChatRoomResource.objects.filter(room=...).values("attachment")` for a room, `brain.Message.attachments` for a main chat. Unsharing works at once.
+- **Links are real foreign keys** with `CASCADE`: deleting a chat, room, file or account deletes its chunks. Deleting a team deletes its knowledge chunks; `SET_NULL` would have shown them to every team.
+- **History:** `brain_chat_id` or `room_id` replaces `chat_kind` and `chat_id`. `is_summary` tells a summary from a turn.
+- **`position`** (0, 1, 2...) numbers the pieces of one source. It is part of every unique key, so a retried job cannot store a piece twice.
+- **Writers (M4, R8):** `embed()` ignores text after 256 tokens, so split long turns and files. Take `owner` from `chat.user` and `attachment.uploaded_by`, never from a request.
+- **`RetrievalLog` (M3):** append-only. It refuses the keys `query`, `queries`, `question`, `text`, `value`, `quote`, `content` and `input_text` at any depth, so log the number of queries, not the queries.
+- **Not covered:** files uploaded straight into a room (`ChatAttachment` has no extracted text) and documents written in FloBrain (`docs.Document`).
 
 ### 9.3 New routes
 

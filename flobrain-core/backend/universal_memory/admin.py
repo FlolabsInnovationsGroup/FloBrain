@@ -8,6 +8,7 @@ from .models import (
     MemoryEvent,
     MemorySpace,
     ProcessingPolicy,
+    RetrievalLog,
     SourceEvidence,
 )
 
@@ -91,3 +92,12 @@ class MemoryEventAdmin(ReadOnlyAdmin):
         "request_id", "created_at",
     )
     list_filter = ("event_type",)
+
+
+# The rt_* chunk tables hold copies of private text, so they are not registered.
+@admin.register(RetrievalLog)
+class RetrievalLogAdmin(ReadOnlyAdmin):
+    list_display = (
+        "id", "request_id", "reader", "user_id", "buddy_id", "counts", "timings", "disclosure_id", "created_at",
+    )
+    list_filter = ("reader",)

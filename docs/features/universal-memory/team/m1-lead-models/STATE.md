@@ -6,21 +6,21 @@ Read this first every session. Update it before you stop. Commit it with the cod
 
 - Merged 2026-12-30: S0 scaffold plus S1.1 with "spaces" (PR #419), and the `tokenizers` bound (PR #420).
 - In review: PR #440 (shared docs) and PR #441 (`feat/memory-r3-embed`, R3 part 1).
-- `feat/memory-r3-pgvector` (this branch, on top of #441): R3 part 2, pgvector, `embedding` and `search` on `um_memories`, CI job `test-postgres`. On 2026-12-31 M1 decided to go ahead on the assumption that pgvector can be enabled; the check in "Open questions" still has to happen before the merge.
-- `feat/memory-r3-index-tables`: R3 part 3, on top of this branch.
+- `feat/memory-r3-pgvector` (on top of #441): R3 part 2, pgvector, `embedding` and `search` on `um_memories`, CI job `test-postgres`. On 2026-12-31 M1 decided to go ahead on the assumption that pgvector can be enabled; the check in "Open questions" still has to happen before the merge.
+- `feat/memory-r3-index-tables` (this branch, on top of `feat/memory-r3-pgvector`): R3 part 3, the `rt_*` tables, empty until R8 and R10 fill them. `test_index_tables_rebuild_from_sources` stays skipped until `rt_rebuild_history`, `rt_rebuild_documents` (M4) and `okf_ingest` (R10) exist.
 
 ## Last green run
 
 - Date: 2026-12-31, on `origin/main` `db39c60e`, Windows, Python 3.12.10, the environment values of `core-backend-ci.yml` plus `CHANNEL_LAYER=inmemory` and an empty `MULTIMODAL_API_KEY`.
-- SQLite, whole backend in parallel parts (a single run collects the same numbers), all OK: `feat/memory-r3-embed` 1403 (124 skipped), `feat/memory-r3-pgvector` 1414 (129 skipped).
-- Postgres 15 with pgvector, `manage.py test universal_memory`: `feat/memory-r3-pgvector` 202 OK (120 skipped). Earlier, with the same migration files: 0002 back and forward with 5,004 memories (2026-12-28), none lost. The CI job `test-postgres` has not run on GitHub yet.
+- SQLite, whole backend in parallel parts (a single run collects the same numbers), all OK: `feat/memory-r3-embed` 1403 (124 skipped), `feat/memory-r3-pgvector` 1414 (129 skipped), `feat/memory-r3-index-tables` 1430 (132 skipped).
+- Postgres 15 with pgvector, `manage.py test universal_memory`: `feat/memory-r3-pgvector` 202 OK (120 skipped), `feat/memory-r3-index-tables` 218 OK (120 skipped). Earlier, with the same migration files: 0002 back and forward with 5,004 memories (2026-12-28), none lost; 0003 back and forward (2026-12-30), tables and indexes removed and restored. The CI job `test-postgres` has not run on GitHub yet.
 - `embed()` against Chroma's own code on the same model files: 70 texts, no difference. `RealEmbeddingModelTests` repeats a small part of this and skips where the model is not downloaded, as in CI.
 
 ## Done since last merge
 
 - PR #419: the pack and skeletons, the scaffold, and S1.1: the eight models, migration `0001_initial`, `events/emit.py`, `policies/defaults.py`, `services/domain.py`, `services/spaces.py`, a read-only `admin.py`, `test_s1_1_models.py` un-skipped, `test_s1_1_domain.py` and `test_s1_1_categories.py` new.
-- On this branch: `retrieval/embeddings.py`, `um_download_embedding_model`, migration `0002_memory_search_columns`.
-- Not implemented on `main`: routes, `services/authz.py` (M2) and the job state machine (M3), all in review as PRs #435 to #439; extraction (M4), any adapter, the `rt_*` tables (R3 part 3).
+- On this branch: `retrieval/embeddings.py`, `um_download_embedding_model`, migrations `0002_memory_search_columns` and `0003_search_tables`.
+- Not implemented on `main`: routes, `services/authz.py` (M2) and the job state machine (M3), all in review as PRs #435 to #439; extraction (M4), any adapter, anything that fills or reads the `rt_*` tables.
 
 ## Decisions made in this seat
 
@@ -42,6 +42,7 @@ Read this first every session. Update it before you stop. Commit it with the cod
   - Not built: endpoints or service methods to list, create, rename or delete categories, or to move an existing memory. No seat owns them yet.
 - 2026-12-28, R3 part 1: `embed()` never downloads. `manage.py um_download_embedding_model` fetches the model once, checks its SHA-256 and installs two files into `RETRIEVAL_EMBED_MODEL_DIR`. Without them `embed()` raises `EmbeddingError`, which R5 turns into keyword-only search.
 - 2026-12-28, R3 part 2: not blocked on DevOps any more (ADR-014 update). Migration `0002` stops with a clear message if pgvector cannot be enabled. `search` is null unless the memory is active, and `domain.py` clears `embedding` when the text changes or the memory is revoked or superseded, so nothing out of use can be found.
+- 2026-12-29, R3 part 3 (approved plan): document chunks carry no chat or room, sharing is looked up at search time; deleting a team deletes its knowledge chunks; `position` and `is_summary` added; `chat_kind` dropped. Details in `03-CONTRACTS.md` 9.2.
 
 ## Open questions / blocked on
 

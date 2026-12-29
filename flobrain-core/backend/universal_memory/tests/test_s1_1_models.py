@@ -232,8 +232,9 @@ class S11MigrationTests(TransactionTestCase):
 
         before = tables()
         own = {name for name in before if name.startswith("um_")}
-        self.assertEqual(len(own), 8)
+        later = {name for name in before if name.startswith("rt_")}  # from 0003
+        self.assertEqual((len(own), len(later)), (8, 4))
         self._migrate([("universal_memory", None)])
-        self.assertEqual(tables(), before - own)
+        self.assertEqual(tables(), before - own - later)
         self._migrate([("universal_memory", "0001_initial")])
-        self.assertEqual(tables(), before)
+        self.assertEqual(tables(), before - later)

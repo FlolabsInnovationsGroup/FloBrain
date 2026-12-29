@@ -277,15 +277,18 @@ class MemorySearchTests(IndexedMemoryTestCase):
 
 
 class SearchMigrationTests(TransactionTestCase):
-    def migrate(self, name):
-        MigrationExecutor(connection).migrate([("universal_memory", name)])
+    def migrate(self, name=None):
+        """To the named migration, or to the newest one."""
+        executor = MigrationExecutor(connection)
+        newest = executor.loader.graph.leaf_nodes("universal_memory")
+        executor.migrate([("universal_memory", name)] if name else newest)
 
     def columns(self):
         with connection.cursor() as cursor:
             return {c.name for c in connection.introspection.get_table_description(cursor, "um_memories")}
 
     def test_back_and_forward_keeps_the_memories(self):
-        self.addCleanup(self.migrate, "0002_memory_search_columns")
+        self.addCleanup(self.migrate)
         user, space = make_space("a@example.test")
         memory = CanonicalMemory.objects.create(
             space=space, created_by=user, kind="fact", subject="user", predicate="drinks", value="oolong", content_hash="h"
@@ -298,6 +301,15 @@ class SearchMigrationTests(TransactionTestCase):
         self.assertLessEqual(added, self.columns())
         memory.refresh_from_db()
         self.assertEqual((memory.value, memory.embedding), ("oolong", None))
+
+    def test_search_tables_back_and_forward(self):
+        self.addCleanup(self.migrate)
+        tables = {"rt_knowledge_chunks", "rt_history_chunks", "rt_document_chunks", "rt_retrieval_log"}
+        self.assertLessEqual(tables, set(connection.introspection.table_names()))
+        self.migrate("0002_memory_search_columns")
+        self.assertFalse(tables & set(connection.introspection.table_names()))
+        self.migrate()
+        self.assertLessEqual(tables, set(connection.introspection.table_names()))
 
 
 class EnablePgvectorTests(SimpleTestCase):

@@ -4,15 +4,16 @@ from universal_memory.models import MemoryEvent
 REFUSED_PAYLOAD_KEYS = frozenset({"value", "quote", "content", "input_text"})
 
 
-def _refuse_text(node) -> None:
+def refuse_text(node, keys: frozenset[str] = REFUSED_PAYLOAD_KEYS) -> None:
+    """ValueError when a text-bearing key appears at any depth. Checks key names only."""
     if isinstance(node, dict):
         for key, child in node.items():
-            if str(key).lower() in REFUSED_PAYLOAD_KEYS:
-                raise ValueError(f"Event payloads never carry memory text: {str(key).lower()!r}.")
-            _refuse_text(child)
+            if str(key).lower() in keys:
+                raise ValueError(f"Log payloads never carry text: {str(key).lower()!r}.")
+            refuse_text(child, keys)
     elif isinstance(node, (list, tuple)):
         for child in node:
-            _refuse_text(child)
+            refuse_text(child, keys)
 
 
 def record_event(
@@ -35,7 +36,7 @@ def record_event(
     if event_type not in MemoryEvent.Type.values:
         raise ValueError(f"Unknown event type: {event_type!r}.")
     payload = payload or {}
-    _refuse_text(payload)
+    refuse_text(payload)
     for related in (memory, candidate, import_job):
         if related is not None and related.space_id != space.pk:
             raise ValueError("The event refers to a row in another memory space.")
