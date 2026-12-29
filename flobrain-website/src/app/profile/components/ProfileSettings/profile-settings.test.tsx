@@ -198,8 +198,8 @@ describe("ProfileSettings Component", () => {
       status: 200,
     });
     render(<ProfileSettings />);
-    fireEvent.click(await screen.findByText("Resend confirmation email"));
-    expect(await screen.findByRole("status")).toHaveTextContent("Confirmation email sent");
+    fireEvent.click(await screen.findByText("Send a new code"));
+    expect(await screen.findByRole("status")).toHaveTextContent("on its way");
     expect(api.resendVerificationEmail).toHaveBeenCalledTimes(1);
   });
 });

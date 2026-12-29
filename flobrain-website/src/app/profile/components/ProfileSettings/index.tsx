@@ -225,7 +225,7 @@ export default function ProfileSettings() {
           {!emailVerified && (
             <div className="mt-2 space-y-1">
               <p className={settingsTextMuted}>
-                Not confirmed yet. Your Notion tasks and hours appear once you open the link we emailed you.
+                Not confirmed yet. Your Notion tasks and hours appear once you enter the code we emailed you.
               </p>
               <button
                 type="button"
@@ -233,11 +233,14 @@ export default function ProfileSettings() {
                 disabled={resend.isPending}
                 onClick={() => resend.mutate()}
               >
-                {resend.isPending ? "Sending…" : "Resend confirmation email"}
+                {resend.isPending ? "Sending…" : "Send a new code"}
               </button>
+              <Link href="/verify-email" className={settingsBtnSecondary}>
+                Enter code
+              </Link>
               {resend.data && (
                 <p className={settingsTextMuted} role="status">
-                  {resend.data.error ?? "Confirmation email sent. Check your inbox."}
+                  {resend.data.error ?? "A new code is on its way. Check your inbox."}
                 </p>
               )}
             </div>

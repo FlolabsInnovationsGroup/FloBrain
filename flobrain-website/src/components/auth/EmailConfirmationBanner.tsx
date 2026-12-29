@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useMutation } from "@tanstack/react-query";
 import { MailWarning, X } from "lucide-react";
 import { getAccessToken } from "@/contexts/AuthContext";
@@ -8,8 +9,8 @@ import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { api } from "@/lib/api";
 
 /**
- * Reminds a signed-in user whose email is not confirmed yet. Until they open the
- * emailed link, the backend does not link their Notion tasks, hours and
+ * Reminds a signed-in user whose email is not confirmed yet. Until they enter the
+ * emailed code, the backend does not link their Notion tasks, hours and
  * masterclasses, so those screens look empty. Shown only when the profile says
  * `email_verified: false`.
  */
@@ -30,22 +31,25 @@ export function EmailConfirmationBanner() {
       <div className="fb-email-banner-body">
         <p className="fb-email-banner-title">Confirm your email to see your Notion work</p>
         <p className="fb-email-banner-text">
-          We sent a link to <strong>{user.email}</strong>. Your Notion tasks, hours and masterclasses
-          appear in FloBrain once you open it.
+          We sent a 6-digit code to <strong>{user.email}</strong>. Your Notion tasks, hours and
+          masterclasses appear in FloBrain once you enter it.
         </p>
         {resend.data ? (
           <p className="fb-email-banner-text" role="status">
-            {sent ? "A new confirmation email is on its way. Check your inbox." : resend.data.error}
+            {sent ? "A new code is on its way. Check your inbox." : resend.data.error}
           </p>
         ) : null}
       </div>
+      <Link href="/verify-email" className="fb-email-banner-action">
+        Enter code
+      </Link>
       <button
         type="button"
         className="fb-email-banner-action"
         disabled={resend.isPending || sent}
         onClick={() => resend.mutate()}
       >
-        {resend.isPending ? "Sending…" : sent ? "Sent" : "Resend email"}
+        {resend.isPending ? "Sending…" : sent ? "Sent" : "Send a new code"}
       </button>
       <button
         type="button"

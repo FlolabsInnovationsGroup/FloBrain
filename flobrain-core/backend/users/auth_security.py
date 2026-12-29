@@ -6,18 +6,17 @@ Account security helpers shared by the auth views and the WebSocket consumer.
   refresh-token reuse and password changes (``issue_tokens``, ``user_for_token``).
 - Sign-in failures are counted per address; too many lock it for a while
   (``LoginLockout``). ``AuthRateThrottle`` limits auth requests per client IP.
-- Email ownership is proven with a signed link (``send_verification_email``).
+- Email ownership is proven with an emailed code (``users.email_codes``); signed
+  links sent by earlier versions are still accepted (``user_for_verification_token``).
 """
 import hashlib
 import logging
 from datetime import datetime, timedelta, timezone as dt_timezone
 from typing import Optional
-from urllib.parse import quote
 
 from django.conf import settings
 from django.core import signing
 from django.core.cache import cache
-from django.core.mail import send_mail
 from django.utils import timezone
 from rest_framework.throttling import SimpleRateThrottle
 
@@ -194,27 +193,3 @@ def frontend_url() -> str:
         return url
     origins = list(getattr(settings, "CORS_ALLOWED_ORIGINS", []) or [])
     return (origins[0] if origins else "http://localhost:3000").rstrip("/")
-
-
-def send_verification_email(user: User) -> bool:
-    """Email the confirmation link. Never raises; returns whether it was sent."""
-    if not getattr(settings, "EMAIL_HOST", ""):
-        logger.warning("SMTP is not configured; no verification email sent to user %s", user.id)
-        return False
-    link = f"{frontend_url()}/verify-email?token={quote(make_verification_token(user))}"
-    try:
-        send_mail(
-            subject="Confirm your FloBrain email address",
-            message=(
-                "Open this link to confirm your email address for FloBrain:\n\n"
-                f"{link}\n\n"
-                "The link works for 48 hours. If you did not create a FloBrain account, ignore this email."
-            ),
-            from_email=getattr(settings, "EMAIL_HOST_USER", "") or None,
-            recipient_list=[user.email],
-            fail_silently=False,
-        )
-        return True
-    except Exception:
-        logger.exception("Verification email to user %s failed", user.id)
-        return False

@@ -1,14 +1,21 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useMutation } from "@tanstack/react-query";
 import { AuthLogo, AuthShell, AuthSubmit, SuccessMark } from "@/components/auth/AuthChrome";
 import { PasswordField, PasswordRules, StrengthMeter } from "@/components/auth/AuthFields";
+import { clearResetToken, readResetToken } from "@/components/auth/activationDraft";
 import { firstPasswordError } from "@/components/auth/passwordRules";
+import { api } from "@/lib/api";
+
+const SESSION_EXPIRED = "Your reset session has expired. Ask for a new code.";
 
 /**
- * The reset link cannot be verified against a backend yet.
- * This page implements the designed create-password and success states.
+ * Step 2 of password reset: set the new password with the token that
+ * /forgot-password saved after the emailed code was checked. Every other
+ * session of the account is signed out.
  */
 export default function ResetPasswordPage() {
   const router = useRouter();
@@ -16,7 +23,25 @@ export default function ResetPasswordPage() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [confirmError, setConfirmError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const [expired, setExpired] = useState(false);
+
+  const reset = useMutation({
+    mutationFn: ({ token, value }: { token: string; value: string }) => api.confirmPasswordReset(token, value),
+    onSuccess: (res) => {
+      if (!res.error) {
+        clearResetToken();
+        setDone(true);
+        return;
+      }
+      if (res.status === 400 && /reset session/i.test(res.error)) {
+        clearResetToken();
+        setExpired(true);
+      }
+      setConfirmError(res.error);
+    },
+    onError: () => setConfirmError("Something went wrong. Please try again."),
+  });
+  const loading = reset.isPending;
 
   function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
@@ -29,10 +54,14 @@ export default function ResetPasswordPage() {
       setConfirmError("Passwords do not match.");
       return;
     }
-    setLoading(true);
+    const token = readResetToken();
+    if (!token) {
+      setExpired(true);
+      setConfirmError(SESSION_EXPIRED);
+      return;
+    }
     setConfirmError(null);
-    setDone(true);
-    setLoading(false);
+    reset.mutate({ token, value: password });
   }
 
   if (done) {
@@ -92,6 +121,11 @@ export default function ResetPasswordPage() {
         <PasswordRules password={password} revealed={Boolean(confirmError) || password.length > 0} />
         <AuthSubmit loading={loading}>Reset password</AuthSubmit>
       </form>
+      {expired ? (
+        <p className="fb-auth-subtitle">
+          <Link href="/forgot-password">Get a new code</Link>
+        </p>
+      ) : null}
     </AuthShell>
   );
 }

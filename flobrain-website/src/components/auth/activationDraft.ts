@@ -35,6 +35,22 @@ export function readRecoveryEmail(): string | null {
   return sessionStorage.getItem(RECOVERY_KEY);
 }
 
+const RESET_TOKEN_KEY = "flobrain_reset_token";
+
+/** The short-lived token from a verified reset code; kept for this tab only. */
+export function saveResetToken(token: string) {
+  sessionStorage.setItem(RESET_TOKEN_KEY, token);
+}
+
+export function readResetToken(): string | null {
+  return sessionStorage.getItem(RESET_TOKEN_KEY);
+}
+
+export function clearResetToken() {
+  sessionStorage.removeItem(RESET_TOKEN_KEY);
+  sessionStorage.removeItem(RECOVERY_KEY);
+}
+
 export function nameFromEmail(email: string): string {
   const local = email.split("@")[0] ?? "Member";
   const words = local.replace(/[._-]+/g, " ").trim();

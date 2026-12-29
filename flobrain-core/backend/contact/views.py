@@ -166,7 +166,7 @@ class ContactView(APIView):
         msg = EmailMultiAlternatives(
             subject=subject,
             body=plain,
-            from_email=settings.EMAIL_HOST_USER,
+            from_email=settings.DEFAULT_FROM_EMAIL,
             to=[settings.SALES_EMAIL],
             reply_to=[email],
         )

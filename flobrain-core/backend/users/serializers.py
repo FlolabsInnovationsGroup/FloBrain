@@ -171,3 +171,26 @@ class UserPreferencesSerializer(serializers.ModelSerializer):
         user = self.context.get('user') or self.context['request'].user
         validated_data['user'] = user
         return super().create(validated_data)
+
+class PasswordResetConfirmSerializer(serializers.Serializer):
+    """new_password for a user who proved the address with a reset code."""
+
+    new_password = serializers.CharField(write_only=True, min_length=8, max_length=128)
+
+    def validate_new_password(self, value):
+        user = self.context["user"]
+        _check_password_strength(value, email=user.email, username=user.username)
+        return value
+
+    def save(self, **kwargs):
+        user = self.context["user"]
+        user.password_hash = make_password(self.validated_data["new_password"])
+        update = ["password_hash"]
+        # Receiving the code proves the address too.
+        if user.email_verified_at is None:
+            from django.utils import timezone
+
+            user.email_verified_at = timezone.now()
+            update.append("email_verified_at")
+        user.save(update_fields=update)
+        return user
