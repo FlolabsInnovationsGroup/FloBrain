@@ -161,3 +161,18 @@ def reconcile_memory(dry_run: bool = False, archive: bool = False) -> Dict[str, 
                     counts["orphan_archive_objects_deleted"] += 1
 
     return counts
+
+
+def review_task_request(*, owner_id, query, bindings, evidence, can_read,
+                        expected, primary, independent):
+    """Run on each authorized source revision and each independent review replay.
+
+    Pass server-resolved workflow bindings and approved Evidence references.
+    Callers retain the existing action gate and must recheck access on delivery.
+    """
+    from .task_review import review
+    from .tier_2 import retrieve_memories
+
+    return review(owner_id=owner_id, query=query, bindings=bindings,
+                  evidence=evidence, can_read=can_read, expected=expected,
+                  primary=primary, independent=independent, recall=retrieve_memories)
