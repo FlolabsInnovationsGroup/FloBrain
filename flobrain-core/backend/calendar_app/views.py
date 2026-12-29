@@ -1,6 +1,8 @@
 from datetime import date as date_cls
 from datetime import datetime, timedelta
 
+from django.conf import settings
+from livekit import api
 from django.db import transaction
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -295,6 +297,66 @@ class CalendarEventDetailView(_EventWriteThrottleMixin, APIView):
         event.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
 
+class CalendarEventLiveKitTokenView(_EventWriteThrottleMixin, APIView):
+    """
+    POST /api/calendar/events/{event_id}/livekit-token/
+    Generate a LiveKit access token for an eligible meeting participant.
+    """
+
+    def post(self, request, event_id):
+        user = authenticate(request)
+        if not user:
+            return unauthorized()
+
+        event = _visible_event_or_404(user, event_id)
+
+        if event.event_type != CalendarEvent.TYPE_MEETING:
+            return _bad_request({"detail": "LiveKit is only available for meetings."})
+
+        attendee = MeetingAttendee.objects.filter(event=event, user=user).first()
+
+        if event.owner_id != user.id:
+            if attendee is None or attendee.response_status == MeetingAttendee.DECLINED:
+                return forbidden("You are not an eligible participant in this meeting.")
+
+        if not all((
+            settings.LIVEKIT_URL,
+            settings.LIVEKIT_API_KEY,
+            settings.LIVEKIT_API_SECRET,
+        )):
+            return Response(
+                {"detail": "LiveKit is not configured."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+
+        room_name = f"flobrain-meeting-{event_id}"
+
+        token = (
+            api.AccessToken(
+                settings.LIVEKIT_API_KEY,
+                settings.LIVEKIT_API_SECRET,
+            )
+            .with_identity(str(user.id))
+            .with_name(str(user))
+            .with_grants(
+                api.VideoGrants(
+                    room_join=True,
+                    room=room_name,
+                    can_publish=True,
+                    can_subscribe=True,
+                    can_publish_data=True,
+                )
+            )
+        )
+
+        return Response(
+            {
+                "server_url": settings.LIVEKIT_URL,
+                "room_name": room_name,
+                "participant_token": token.to_jwt(),
+            },
+            status=status.HTTP_200_OK,
+        )
 
 class EventRsvpView(_EventWriteThrottleMixin, APIView):
     """POST /api/calendar/events/{id}/rsvp/  {"response": "accepted|declined|tentative"}"""

@@ -4,6 +4,7 @@ from .views import (
     ChatAttachmentDownloadView,
     ChatAttachmentUploadView,
     ChatRoomDetailView,
+    ChatRoomLiveKitTokenView,
     DirectRoomView,
     ChatRoomListView,
     ChatRoomMembersView,
@@ -34,6 +35,11 @@ urlpatterns = [
         "rooms/<int:room_id>/",
         ChatRoomDetailView.as_view(),
         name="chat-room-detail",
+    ),
+    path(
+        "rooms/<int:room_id>/livekit-token/",
+        ChatRoomLiveKitTokenView.as_view(),
+        name="chat-room-livekit-token",
     ),
     path(
         "rooms/<int:room_id>/messages/",

@@ -541,5 +541,10 @@ KIMAI_CUSTOMER_CURRENCY = os.environ.get("KIMAI_CUSTOMER_CURRENCY", "USD")
 ZOOM_ACCOUNT_ID = os.environ.get("ZOOM_ACCOUNT_ID", "")
 ZOOM_CLIENT_ID = os.environ.get("ZOOM_CLIENT_ID", "")
 ZOOM_CLIENT_SECRET = os.environ.get("ZOOM_CLIENT_SECRET", "")
+
+# LiveKit video/audio meetings
+LIVEKIT_URL = os.environ.get("LIVEKIT_URL", "").strip()
+LIVEKIT_API_KEY = os.environ.get("LIVEKIT_API_KEY", "").strip()
+LIVEKIT_API_SECRET = os.environ.get("LIVEKIT_API_SECRET", "").strip()
 # Domain used in iCalendar UIDs (calendar invites / .ics files).
 CALENDAR_UID_DOMAIN = os.environ.get("CALENDAR_UID_DOMAIN", "flobrain.app")

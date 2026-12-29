@@ -3,6 +3,7 @@ from django.urls import path
 from .views import (
     CalendarEventDetailView,
     CalendarEventListCreateView,
+    CalendarEventLiveKitTokenView,
     CalendarFeedView,
     EventAttendanceView,
     EventIcsView,
@@ -16,6 +17,11 @@ urlpatterns = [
     path("events/", CalendarEventListCreateView.as_view(), name="calendar-event-list-create"),
     path("events/feed.ics", CalendarFeedView.as_view(), name="calendar-feed-ics"),
     path("events/<int:event_id>/", CalendarEventDetailView.as_view(), name="calendar-event-detail"),
+    path(
+        "events/<int:event_id>/livekit-token/",
+        CalendarEventLiveKitTokenView.as_view(),
+        name="calendar-event-livekit-token",
+    ),
     path("events/<int:event_id>/rsvp/", EventRsvpView.as_view(), name="calendar-event-rsvp"),
     path(
         "events/<int:event_id>/attendance/",
