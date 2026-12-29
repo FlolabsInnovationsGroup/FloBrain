@@ -1,10 +1,21 @@
 from django.db import models
 from django.utils import timezone
 from users.models import User
+from django.core.validators import RegexValidator
 
 
 class Team(models.Model):
     name = models.CharField(max_length=255)
+    color = models.CharField(
+        max_length=7,
+        default="#6366F1",
+        validators=[
+            RegexValidator(
+                regex=r"^#[0-9A-Fa-f]{6}$",
+                message="Enter a valid hex color, for example #6366F1.",
+            )
+        ],
+    )
     description = models.TextField(blank=True, null=True)
     # BE-07: department shown on the create-team form.
     department = models.CharField(max_length=100, blank=True, default="")

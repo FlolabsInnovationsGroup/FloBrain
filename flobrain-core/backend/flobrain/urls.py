@@ -27,6 +27,8 @@ from drf_spectacular.views import (
 
 urlpatterns = [
     path("admin/", admin.site.urls),
+    path("api/meetings/", include("meetings.urls")),
+
 
     # Existing app routes
     path("", include("users.urls")),
