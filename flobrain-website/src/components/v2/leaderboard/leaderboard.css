@@ -217,7 +217,7 @@
   height: 40px;
   padding: 0 14px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 8px 8px 0 0;
   background: var(--lb-tab);
   color: var(--lb-on-accent);
   font-size: 11.5px;
