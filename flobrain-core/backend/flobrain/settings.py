@@ -94,6 +94,7 @@ INSTALLED_APPS = [
     "scorecards",
     "vault",
     "notifications",
+    "livekit_integration",
 ]
 
 MIDDLEWARE = [
@@ -586,3 +587,8 @@ ZOOM_CLIENT_ID = os.environ.get("ZOOM_CLIENT_ID", "")
 ZOOM_CLIENT_SECRET = os.environ.get("ZOOM_CLIENT_SECRET", "")
 # Domain used in iCalendar UIDs (calendar invites / .ics files).
 CALENDAR_UID_DOMAIN = os.environ.get("CALENDAR_UID_DOMAIN", "flobrain.app")
+
+# LiveKit integration
+LIVEKIT_URL = os.environ.get('LIVEKIT_URL', '')
+LIVEKIT_API_KEY = os.environ.get('LIVEKIT_API_KEY', '')
+LIVEKIT_API_SECRET = os.environ.get('LIVEKIT_API_SECRET', '')
