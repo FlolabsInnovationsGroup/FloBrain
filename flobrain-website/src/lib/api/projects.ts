@@ -1,7 +1,8 @@
 /**
  * Projects API (backend: projects/views.py, projects/serializers.py).
  *
- *   GET    /api/projects/?team_id=&status=&search=   projects on my teams (admins: all)
+ *   GET    /api/projects/?team_id=&status=&search=   projects on my teams (admins: all),
+ *                                                    paginated: {results, pagination}
  *   POST   /api/projects/                            create (team lead or admin)
  *   GET    /api/projects/{id}/                       detail with goals, milestones, timeline
  *   PATCH  /api/projects/{id}/                       edit (team lead, project lead, admin)
@@ -13,6 +14,7 @@
  */
 
 import { apiClient } from "../axios";
+import type { Paginated } from "./common";
 
 /** Field limits from ProjectWriteSerializer / Goal / Milestone serializers. */
 export const PROJECT_NAME_MAX_LENGTH = 255;
@@ -112,9 +114,19 @@ export const projectsKeys = {
 
 const base = (id: string | number) => `/api/projects/${encodeURIComponent(String(id))}/`;
 
+/** Largest page the backend allows for GET /api/projects/. */
+const PROJECTS_PAGE_SIZE = 100;
+
+/** Every project I can see. The endpoint is paginated, so all pages are loaded. */
 export async function fetchProjects(): Promise<ProjectApi[]> {
-  const { data } = await apiClient.get<ProjectApi[]>("/api/projects/");
-  return data;
+  const projects: ProjectApi[] = [];
+  for (let page = 1; ; page += 1) {
+    const { data } = await apiClient.get<Paginated<ProjectApi>>("/api/projects/", {
+      params: { page, page_size: PROJECTS_PAGE_SIZE },
+    });
+    projects.push(...data.results);
+    if (!data.pagination.has_next) return projects;
+  }
 }
 
 export async function fetchProject(id: string | number): Promise<ProjectDetailApi> {

@@ -18,6 +18,7 @@
 
 import { apiClient } from "../axios";
 import { downloadFile } from "./common";
+import { fetchProjects } from "./projects";
 import type {
   Task,
   TaskPriority,
@@ -674,6 +675,5 @@ export async function fetchTaskReport(query: TaskReportQuery = {}): Promise<Task
 }
 
 export async function fetchTaskFormProjects(): Promise<TaskFormProjectApi[]> {
-  const { data } = await apiClient.get<TaskFormProjectApi[]>("/api/projects/");
-  return data;
+  return fetchProjects();
 }
