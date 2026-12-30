@@ -4,6 +4,14 @@ Read this first every session. Update it before you stop. Commit it with the cod
 
 ## Current task
 
+- 2026-12-30, Step 2 PR 2b: background job. Branch `feat/memory-s1-3-import-worker`, stacked on `feat/memory-s1-3-import-api` (#437). PR to `main`.
+  - `tasks/imports.py::process_import_job` (`run_import`): `from_job`, checks (text present, `allow_external_extraction`, not `private_only`), `recheck` before sending, then `ai_service.extract`; drafts saved; `review_required`, `partially_completed` or `failed` with a fixed error code. Stops quietly if the owner cancelled.
+  - `services/ai_service.py`: `POST {MULTIMODAL_SERVICE_URL}/memory/extract`, Bearer `MULTIMODAL_API_KEY`, https or loopback only (`credentials_allowed`), timeout `UM_EXTRACTION_TIMEOUT_S`; M4 error codes mapped to a fixed list.
+  - `services/candidates.py::persist_drafts`: every field checked, every quote must equal the source at its span, same claim joined, one row per `(job, dedup_key)`. `dedup_key` is M1's `claim_hash`, not M4's key.
+  - `ingestion.dispatch` queues the task after commit with `job_payload` (ids only); `ingestion.normalize_paste`.
+  - Setting added (approved): `UM_EXTRACTION_TIMEOUT_S` = 900.
+  - Not in it: the suggested area of life on candidates. Waiting for M1's answer ("does your spaces change add `space` to `MemoryCandidate`?"); then a small follow-up PR.
+
 - 2026-12-30, Step 2 PR 2a: import endpoints. Branch `feat/memory-s1-3-import-api`, stacked on `feat/memory-s1-2-access-port` (#436). PR to `main`.
   - Routes `me/memory/imports/` and `orgs/<org_id>/memory/imports/` (+ `<job_id>/`, `retry/`, `cancel/`), one line in `universal_memory/urls.py`.
   - `services/jobs.py::move`: row lock, `transition`, `started_at`/`finished_at`, input text blanked at a terminal state (ADR-007), `job.state_changed` {from, to, attempt}.
@@ -25,6 +33,12 @@ Earlier (PR #435):
 
 ## Last green run
 
+- 2026-12-30, `feat/memory-s1-3-import-worker` (on #437):
+  - `python manage.py check` -> `System check identified no issues (0 silenced).`
+  - `python manage.py makemigrations --check --dry-run` -> `No changes detected`
+  - `python manage.py test universal_memory.tests.test_s1_3_import_worker universal_memory.tests.test_s1_3_import_jobs` -> `Ran 41 tests in 1.589s  OK`
+  - `python manage.py test universal_memory` -> `Ran 219 tests in 13.234s  OK (skipped=115)`
+  - `python manage.py test --noinput` -> `Ran 1344 tests in 303.770s  OK (skipped=115)`
 - 2026-12-30, `feat/memory-s1-3-import-api` (on #436, #435, #419):
   - `python manage.py check` -> `System check identified no issues (0 silenced).`
   - `python manage.py makemigrations --check --dry-run` -> `No changes detected`
@@ -117,6 +131,8 @@ Impact (not yet in any contract):
 - DRF's default authentication includes Session and Basic; `UMContextMixin` switches them off so only the FloBrain JWT counts.
 - ADR-007 blanks `input_text` at every terminal state, `failed` included. So a retried paste job has no text left to process; per the ADR the user re-imports. PR 2b must fail such a run cleanly (reason `input_gone`). Raise with the lead if retry of pasted text matters.
 - `title` in the create body has no column on `ImportJob`; it is validated and dropped. VERIFY with M1.
+- M4's kinds, claim types and `recommended_action` values match M1's choices exactly (checked against #44 `memory/extraction/schema.py`).
+- `extracting -> partially_completed` is terminal, so candidates of such a job cannot reach `review_required` through the state table. S1.5 must decide whether they can still be reviewed.
 - V2 list responses use `{"results", "pagination"}` (`activity/views.py:133-137`); legacy views use `{"error"}`; do not mix.
 
 ## Next steps

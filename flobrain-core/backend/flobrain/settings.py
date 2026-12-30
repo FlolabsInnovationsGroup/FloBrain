@@ -427,6 +427,8 @@ UM_EXTRACTION_CLIENT = os.environ.get(
 )
 UM_EXTRACTION_MAX_CHUNK_TOKENS = int(os.environ.get("UM_EXTRACTION_MAX_CHUNK_TOKENS", "1500"))
 UM_IMPORT_MAX_TEXT_CHARS = int(os.environ.get("UM_IMPORT_MAX_TEXT_CHARS", "200000"))
+# Seconds the import worker waits for the AI service's /memory/extract (M4: 15 minutes or more).
+UM_EXTRACTION_TIMEOUT_S = int(os.environ.get("UM_EXTRACTION_TIMEOUT_S", "900"))
 # Archive uploads: file size, entry count, unpacked size and compression ratio limits.
 UM_UPLOAD_MAX_BYTES = int(os.environ.get("UM_UPLOAD_MAX_BYTES", str(200 * 1024 * 1024)))
 UM_ARCHIVE_MAX_ENTRIES = int(os.environ.get("UM_ARCHIVE_MAX_ENTRIES", "20000"))

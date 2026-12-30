@@ -2,7 +2,7 @@
 
 The backend sets owner, space, ``created_by`` and the policy copy; the caller's
 ``AuthContext`` decides them, never the body. State changes go through
-``jobs.move``. ``dispatch`` starts the background work (PR 2b).
+``jobs.move``. ``dispatch`` starts ``process_import_job`` once the save commits.
 """
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ from uuid import UUID
 
 from django.db import IntegrityError, transaction
 
+from universal_memory.adapters.base import NormalizedMessage, NormalizedRecord
 from universal_memory.events.emit import record_event
 from universal_memory.models import ImportJob, MemoryCandidate, MemoryEvent, ProcessingPolicy
 from universal_memory.policies.defaults import policy_snapshot
@@ -36,8 +37,17 @@ def fingerprint(body: dict) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
-def dispatch(job_id: UUID) -> None:
-    """Start ``process_import_job`` for this job. Not implemented: S1.3 PR 2b."""
+def dispatch(job_id: UUID, ctx) -> None:
+    """Queue ``process_import_job``. The task gets ids only and rebuilds the rights itself."""
+    from universal_memory.tasks.imports import process_import_job
+
+    process_import_job.delay(str(job_id), authz.job_payload(ctx))
+
+
+def normalize_paste(job: ImportJob) -> NormalizedRecord:
+    """Pasted or typed text as one record with one user message."""
+    message = NormalizedMessage("1", "user", job.input_text, None, None, {})
+    return NormalizedRecord(f"paste:{job.id}", job.source_provider, "", None, None, (message,), "", ())
 
 
 def _policy(ctx, requested: dict) -> dict:
@@ -105,7 +115,7 @@ def create_import_job(ctx, data: dict, *, idempotency_key: str | None = None) ->
                     payload={"method": job.method, "source_provider": job.source_provider,
                              "has_idempotency_key": bool(idempotency_key)},
                 )
-                transaction.on_commit(lambda: dispatch(job.id))
+                transaction.on_commit(lambda: dispatch(job.id, ctx))
             job.idempotency_key = idempotency_key or None
             job.request_fingerprint = print_
             job.save(update_fields=["idempotency_key", "request_fingerprint", "updated_at"])
@@ -146,7 +156,7 @@ def retry_job(ctx, job_id: UUID) -> ImportJob:
         job = jobs.move(job_id, "created", actor=jobs.OWNER, actor_id=ctx.user_id,
                         request_id=ctx.request_id, before_save=next_attempt)
         _owner_event(job, MemoryEvent.Type.JOB_RETRIED, ctx)
-        transaction.on_commit(lambda: dispatch(job.id))
+        transaction.on_commit(lambda: dispatch(job.id, ctx))
     return job
 
 
