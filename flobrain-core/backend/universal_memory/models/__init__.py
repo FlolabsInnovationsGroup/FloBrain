@@ -1,4 +1,5 @@
 from .candidates import MemoryCandidate
+from .categories import MemoryCategory
 from .choices import MemoryKind, Provider, Sensitivity
 from .events import MemoryEvent
 from .evidence import SourceEvidence
@@ -11,6 +12,7 @@ __all__ = [
     "CanonicalMemory",
     "ImportJob",
     "MemoryCandidate",
+    "MemoryCategory",
     "MemoryEvent",
     "MemoryKind",
     "MemorySpace",

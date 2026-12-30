@@ -4,6 +4,7 @@ from .models import (
     CanonicalMemory,
     ImportJob,
     MemoryCandidate,
+    MemoryCategory,
     MemoryEvent,
     MemorySpace,
     ProcessingPolicy,
@@ -15,7 +16,7 @@ class ReadOnlyAdmin(admin.ModelAdmin):
     """Shows only the listed columns and changes nothing.
 
     Staff see ids, states and times. Memory text (subject, predicate, value,
-    tags, quotes, submitted input) is left out on purpose, and every write goes
+    tags, category names, quotes, submitted input) is left out on purpose, and every write goes
     through ``services/domain.py``.
     """
 
@@ -36,6 +37,11 @@ class ReadOnlyAdmin(admin.ModelAdmin):
 class MemorySpaceAdmin(ReadOnlyAdmin):
     list_display = ("id", "kind", "owner_user_id", "owner_team_id", "default_sensitivity", "created_at")
     list_filter = ("kind",)
+
+
+@admin.register(MemoryCategory)
+class MemoryCategoryAdmin(ReadOnlyAdmin):
+    list_display = ("id", "space_id", "created_by_id", "created_at")
 
 
 @admin.register(ProcessingPolicy)

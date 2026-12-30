@@ -19,6 +19,7 @@ from universal_memory.models import (
     CanonicalMemory,
     ImportJob,
     MemoryCandidate,
+    MemoryCategory,
     MemoryEvent,
     MemorySpace,
     ProcessingPolicy,
@@ -61,7 +62,7 @@ class S11ModelsTests(TestCase):
             ("active", "normal", "unverified", 1, []),
         )
         # ADR-017: personal unless the backend says otherwise.
-        self.assertEqual((memory.data_class, memory.category, memory.proposed_by_buddy), (2, "uncategorised", None))
+        self.assertEqual((memory.data_class, memory.category, memory.proposed_by_buddy), (2, None, None))
         self.assertEqual((job.state, job.attempt, job.max_attempts), ("created", 1, 3))
         for field, bad in (("kind", "mood"), ("data_class", 4), ("confidence", 1.5), ("status", "gone")):
             with self.subTest(field=field), self.assertRaises(ValidationError) as caught:
@@ -198,15 +199,16 @@ class S11ModelsTests(TestCase):
         secret = "synthetic-secret-4410"
         claim = {"kind": "fact", "subject": secret, "predicate": secret, "value": secret}
         job = self.make_job(input_text=secret)
-        memory = self.make_memory(**claim, tags=[secret], import_job=job)
+        category = MemoryCategory.objects.create(space=self.personal, name=secret, description=secret)
+        memory = self.make_memory(**claim, tags=[secret], import_job=job, category=category)
         evidence = SourceEvidence.objects.create(memory=memory, provider="other", quote=secret)
         candidate = MemoryCandidate.objects.create(
             space=self.personal, import_job=job, claim_type="explicit", confidence=1, dedup_key="1",
-            evidence=[{"quote": secret}], **claim,
+            evidence=[{"quote": secret}], category=secret, tags=[secret], **claim,
         )
         staff = get_user_model().objects.create_superuser("staff", "staff@example.test", "synthetic-pass")
         self.client.force_login(staff)
-        for row in (job, memory, evidence, candidate):
+        for row in (job, category, memory, evidence, candidate):
             base = f"/admin/universal_memory/{row._meta.model_name}/"
             for url in (base, f"{base}{row.pk}/change/"):
                 with self.subTest(url=url):
@@ -230,7 +232,7 @@ class S11MigrationTests(TransactionTestCase):
 
         before = tables()
         own = {name for name in before if name.startswith("um_")}
-        self.assertEqual(len(own), 7)
+        self.assertEqual(len(own), 8)
         self._migrate([("universal_memory", None)])
         self.assertEqual(tables(), before - own)
         self._migrate([("universal_memory", "0001_initial")])
