@@ -3,6 +3,7 @@ from django.conf import settings
 from rest_framework import serializers
 
 from chat.attachments import safe_name
+from flobrain.sanitize import PlainTextField, RichHTMLField
 from .models import Document, DocumentAttachment
 
 
@@ -24,7 +25,22 @@ class DocumentDetailSerializer(serializers.ModelSerializer):
         read_only_fields = ["id", "created_at", "updated_at"]
 
 
-class DocumentCreateSerializer(serializers.ModelSerializer):
+DEFAULT_DOC_TITLE = "Untitled Document"
+# About 1 MB of editor HTML; far more than a written doc needs.
+MAX_DOC_CONTENT = 1_000_000
+
+
+class DocumentWriteMixin(serializers.Serializer):
+    """Title is stored as plain text; content as allow-listed editor HTML."""
+
+    title = PlainTextField(multiline=False, max_length=255, required=False, allow_blank=True)
+    content = RichHTMLField(max_length=MAX_DOC_CONTENT, required=False, allow_blank=True)
+
+    def validate_title(self, value):
+        return value or DEFAULT_DOC_TITLE
+
+
+class DocumentCreateSerializer(DocumentWriteMixin, serializers.ModelSerializer):
     class Meta:
         model = Document
         fields = ["title", "content"]
@@ -34,7 +50,7 @@ class DocumentCreateSerializer(serializers.ModelSerializer):
         }
 
 
-class DocumentUpdateSerializer(serializers.ModelSerializer):
+class DocumentUpdateSerializer(DocumentWriteMixin, serializers.ModelSerializer):
     class Meta:
         model = Document
         fields = ["title", "content", "is_favorite"]

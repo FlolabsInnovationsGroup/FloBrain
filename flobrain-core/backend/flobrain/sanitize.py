@@ -14,6 +14,7 @@ import re
 import unicodedata
 from urllib.parse import urlsplit
 
+import nh3
 from django.utils.html import strip_tags
 from rest_framework import serializers
 
@@ -99,6 +100,65 @@ class PlainTextField(serializers.CharField):
         if value == "" and not self.allow_blank:
             self.fail("blank")
         # Re-check max_length on the cleaned value.
+        if self.max_length is not None and len(value) > self.max_length:
+            self.fail("max_length", max_length=self.max_length, length=len(value))
+        return value
+
+
+# Formatting the doc editor produces. Keep in step with ALLOWED_TAGS in the
+# website's src/lib/api/docs.ts (sanitizeDocHtml).
+RICH_HTML_TAGS = frozenset({
+    "p", "div", "br", "b", "strong", "i", "em", "u", "h1", "h2", "ul", "ol", "li", "span",
+})
+_TEXT_ALIGN = re.compile(r"^\s*text-align\s*:\s*(left|center|right|justify)\s*;?\s*$", re.IGNORECASE)
+
+
+def _keep_text_align(tag, attribute, value):
+    """Allow only ``style="text-align: <value>"``; drop every other style."""
+    if attribute != "style":
+        return None
+    match = _TEXT_ALIGN.match(value or "")
+    return f"text-align: {match.group(1).lower()}" if match else None
+
+
+def clean_rich_html(value):
+    """Return editor HTML reduced to the formatting allow-list.
+
+    Unknown tags are removed but their text is kept; <script>, <style> and
+    similar are removed with their content. Every attribute is dropped except
+    a ``text-align`` style, so there are no event handlers, links or URLs.
+    Control and bidi-override characters are removed.
+    """
+    if value is None:
+        return value
+    text = _CONTROL_CHARS.sub("", str(value))
+    text = _BIDI_OVERRIDES.sub("", text)
+    cleaned = nh3.clean(
+        text,
+        tags=set(RICH_HTML_TAGS),
+        attributes={tag: {"style"} for tag in RICH_HTML_TAGS},
+        attribute_filter=_keep_text_align,
+        clean_content_tags={"script", "style", "iframe", "object", "embed", "template", "noscript", "svg", "math"},
+        url_schemes=set(),
+        link_rel=None,
+        strip_comments=True,
+    )
+    return unicodedata.normalize("NFC", cleaned).strip()
+
+
+class RichHTMLField(serializers.CharField):
+    """CharField that stores editor HTML cleaned by ``clean_rich_html``."""
+
+    def __init__(self, **kwargs):
+        kwargs.setdefault("trim_whitespace", False)
+        super().__init__(**kwargs)
+
+    def to_internal_value(self, data):
+        if isinstance(data, bool) or not isinstance(data, str):
+            self.fail("invalid")
+        value = clean_rich_html(super().to_internal_value(data))
+        if value == "" and not self.allow_blank:
+            self.fail("blank")
         if self.max_length is not None and len(value) > self.max_length:
             self.fail("max_length", max_length=self.max_length, length=len(value))
         return value
