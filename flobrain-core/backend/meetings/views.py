@@ -1,11 +1,20 @@
 
+import math
 from datetime import date, datetime, timedelta
+from datetime import timezone as dt_timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from django.db.models import Q
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
-
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import (
+    OpenApiParameter,
+    OpenApiResponse,
+    extend_schema,
+    inline_serializer,
+)
+from rest_framework import serializers, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -20,6 +29,9 @@ from flobrain.api_support import (
     unauthorized,
     validation_error,
 )
+
+from . import waiting
+from .models import MeetingReminder
 
 
 # ---------------------------------------------------------------------
@@ -101,12 +113,40 @@ def _team(event):
     }
 
 
-def _occurrence(event, start, end):
+def _reminder_keys(user, event_ids):
+    """UTC instants this user has a personal reminder for."""
+    if not event_ids:
+        return set()
+
+    rows = MeetingReminder.objects.filter(
+        user=user,
+        event_id__in=event_ids,
+    ).values_list("event_id", "occurrence_start")
+
+    return {
+        (event_id, occurrence_start.astimezone(dt_timezone.utc))
+        for event_id, occurrence_start in rows
+    }
+
+
+def _occurrence(event, start, end, user, reminder_keys=None):
     now = timezone.now()
 
     attendees = event.attendees.exclude(
         response_status="declined"
     )
+
+    if reminder_keys is None:
+        reminder_set = MeetingReminder.objects.filter(
+            event=event,
+            user=user,
+            occurrence_start=start,
+        ).exists()
+    else:
+        reminder_set = (
+            event.id,
+            start.astimezone(dt_timezone.utc),
+        ) in reminder_keys
 
     return {
         "id": str(event.id),
@@ -129,7 +169,42 @@ def _occurrence(event, start, end):
         ],
         "is_live": start <= now <= end,
         "can_join": bool(event.join_url) and start <= now <= end,
-        "reminder_set": False,
+        "reminder_set": reminder_set,
+    }
+
+
+def _match_occurrence(event, at):
+    """Return (start, end) when ``at`` is an occurrence of ``event``.
+
+    Instants are compared in UTC, the same way meeting detail compares ``?at=``.
+    """
+    matches = list(_event_occurrences(event, at.date(), at.date()))
+    target = at.astimezone(dt_timezone.utc)
+    for start, end in matches:
+        if start.astimezone(dt_timezone.utc) == target:
+            return start, end
+    return None
+
+
+def _visible_meeting(meeting_id, user):
+    event = (
+        CalendarEvent.objects.filter(
+            id=meeting_id,
+            event_type="meeting",
+        )
+        .select_related("owner", "team")
+        .prefetch_related("attendees__user")
+        .first()
+    )
+    if not event or not _can_view(event, user):
+        return None
+    return event
+
+
+def _reminder_payload(reminder):
+    return {
+        "occurrence_start": reminder.occurrence_start.isoformat(),
+        "minutes_before": reminder.minutes_before,
     }
 
 
@@ -273,9 +348,15 @@ class MeetingListView(APIView):
         if team_id:
             queryset = queryset.filter(team_id=team_id)
 
+        events = list(queryset)
+        reminder_keys = _reminder_keys(
+            user,
+            [event.id for event in events],
+        )
+
         rows = []
 
-        for event in queryset:
+        for event in events:
             try:
                 for start, end in _event_occurrences(
                     event,
@@ -283,7 +364,13 @@ class MeetingListView(APIView):
                     end_date,
                 ):
                     rows.append(
-                        _occurrence(event, start, end)
+                        _occurrence(
+                            event,
+                            start,
+                            end,
+                            user,
+                            reminder_keys,
+                        )
                     )
             except (
                 RecurrenceError,
@@ -488,19 +575,18 @@ class MeetingDetailView(APIView):
 
         # A non-recurring meeting has one occurrence on event.date.
         # For a recurring meeting, use the requested occurrence date.
-        if at:
-            start_date = at.date()
-        else:
-            start_date = event.date
-
         try:
-            matches = list(
-                _event_occurrences(
-                    event,
-                    start_date,
-                    start_date,
+            if at:
+                match = _match_occurrence(event, at)
+            else:
+                matches = list(
+                    _event_occurrences(
+                        event,
+                        event.date,
+                        event.date,
+                    )
                 )
-            )
+                match = matches[0] if matches else None
         except (
             RecurrenceError,
             ValueError,
@@ -509,19 +595,6 @@ class MeetingDetailView(APIView):
             return _bad_fields(
                 "Invalid meeting recurrence or timezone"
             )
-
-        if at:
-            match = next(
-                (
-                    (start, end)
-                    for start, end in matches
-                    if start.astimezone(timezone.utc)
-                    == at.astimezone(timezone.utc)
-                ),
-                None,
-            )
-        else:
-            match = matches[0] if matches else None
 
         if not match:
             return not_found()
@@ -594,11 +667,17 @@ class UpcomingMeetingsView(APIView):
         start_date = now.date()
         end_date = start_date + timedelta(days=366)
 
+        events = list(
+            _visible_events(user).filter(date__lte=end_date)
+        )
+        reminder_keys = _reminder_keys(
+            user,
+            [event.id for event in events],
+        )
+
         rows = []
 
-        for event in _visible_events(user).filter(
-            date__lte=end_date
-        ):
+        for event in events:
             try:
                 for start, end in _event_occurrences(
                     event,
@@ -607,7 +686,13 @@ class UpcomingMeetingsView(APIView):
                 ):
                     if end >= now:
                         rows.append(
-                            _occurrence(event, start, end)
+                            _occurrence(
+                                event,
+                                start,
+                                end,
+                                user,
+                                reminder_keys,
+                            )
                         )
 
             except (
@@ -736,3 +821,355 @@ class MeetingPreferencesView(APIView):
         )
 
         return Response(current)
+
+
+# ---------------------------------------------------------------------
+# PUT /api/meetings/<id>/reminder/
+# DELETE /api/meetings/<id>/reminder/?at=<occurrence_start>
+# ---------------------------------------------------------------------
+
+REMINDER_MINUTES = {5, 10, 15, 30}
+REMINDER_FIELDS = {"occurrence_start", "minutes_before"}
+
+MeetingReminderRequest = inline_serializer(
+    name="MeetingReminderRequest",
+    fields={
+        "occurrence_start": serializers.DateTimeField(),
+        "minutes_before": serializers.IntegerField(required=False, default=10),
+    },
+)
+
+MeetingReminderResponse = inline_serializer(
+    name="MeetingReminderResponse",
+    fields={
+        "occurrence_start": serializers.DateTimeField(),
+        "minutes_before": serializers.IntegerField(),
+    },
+)
+
+
+class MeetingReminderView(APIView):
+    """Personal reminder for one user and one occurrence."""
+
+    @extend_schema(
+        summary="Set a personal reminder for one meeting occurrence",
+        description=(
+            "Upserts a reminder for the signed-in user. minutes_before defaults "
+            "to 10 and must be 5, 10, 15, or 30. occurrence_start must be a real "
+            "occurrence of this meeting. Unknown fields are rejected. A meeting "
+            "the caller cannot see returns 404."
+        ),
+        request=MeetingReminderRequest,
+        responses={
+            200: MeetingReminderResponse,
+            400: OpenApiResponse(
+                description="Unknown field, bad minutes, or a naive datetime."
+            ),
+            401: OpenApiResponse(description="Missing or invalid bearer token."),
+            404: OpenApiResponse(
+                description="Meeting is hidden or the occurrence does not exist."
+            ),
+        },
+    )
+    def put(self, request, meeting_id):
+        user = _user(request)
+        if not user:
+            return unauthorized()
+
+        if not isinstance(request.data, dict):
+            return _bad_fields("Expected a JSON object")
+
+        unknown = set(request.data) - REMINDER_FIELDS
+        if unknown:
+            return _bad_fields(
+                f"Unknown fields: {', '.join(sorted(unknown))}"
+            )
+
+        if "occurrence_start" not in request.data:
+            return _bad_fields(
+                "occurrence_start must be a timezone-aware ISO datetime"
+            )
+
+        at = _parse_occurrence(request.data.get("occurrence_start"))
+        if not at:
+            return _bad_fields(
+                "occurrence_start must be a timezone-aware ISO datetime"
+            )
+
+        if "minutes_before" in request.data:
+            minutes = request.data["minutes_before"]
+            if (
+                isinstance(minutes, bool)
+                or not isinstance(minutes, int)
+                or minutes not in REMINDER_MINUTES
+            ):
+                return _bad_fields(
+                    "minutes_before must be 5, 10, 15, or 30"
+                )
+        else:
+            minutes = 10
+
+        event = _visible_meeting(meeting_id, user)
+        if not event:
+            return not_found()
+
+        try:
+            match = _match_occurrence(event, at)
+        except (
+            RecurrenceError,
+            ValueError,
+            ZoneInfoNotFoundError,
+        ):
+            return _bad_fields(
+                "Invalid meeting recurrence or timezone"
+            )
+
+        if not match:
+            return not_found()
+
+        start, _end = match
+        reminder, _created = MeetingReminder.objects.update_or_create(
+            event=event,
+            user=user,
+            occurrence_start=start,
+            defaults={"minutes_before": minutes},
+        )
+        return Response(_reminder_payload(reminder))
+
+    @extend_schema(
+        summary="Remove a personal reminder for one meeting occurrence",
+        description=(
+            "Deletes the signed-in user's reminder for this occurrence. "
+            "A meeting they can see with no stored reminder still returns 204. "
+            "A hidden meeting or an occurrence that does not exist returns 404."
+        ),
+        parameters=[
+            OpenApiParameter(
+                name="at",
+                type=OpenApiTypes.DATETIME,
+                location=OpenApiParameter.QUERY,
+                required=True,
+                description="Timezone-aware start of the occurrence.",
+            ),
+        ],
+        responses={
+            204: OpenApiResponse(
+                description="Removed, or no reminder was stored."
+            ),
+            400: OpenApiResponse(description="Missing or naive at."),
+            401: OpenApiResponse(description="Missing or invalid bearer token."),
+            404: OpenApiResponse(
+                description="Meeting is hidden or the occurrence does not exist."
+            ),
+        },
+    )
+    def delete(self, request, meeting_id):
+        user = _user(request)
+        if not user:
+            return unauthorized()
+
+        at = _parse_occurrence(request.query_params.get("at"))
+        if not at:
+            return _bad_fields(
+                "at must be a timezone-aware ISO datetime"
+            )
+
+        event = _visible_meeting(meeting_id, user)
+        if not event:
+            return not_found()
+
+        try:
+            match = _match_occurrence(event, at)
+        except (
+            RecurrenceError,
+            ValueError,
+            ZoneInfoNotFoundError,
+        ):
+            return _bad_fields(
+                "Invalid meeting recurrence or timezone"
+            )
+
+        if not match:
+            return not_found()
+
+        start, _end = match
+        MeetingReminder.objects.filter(
+            event=event,
+            user=user,
+            occurrence_start=start,
+        ).delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+# ---------------------------------------------------------------------
+# GET/POST/DELETE /api/meetings/<id>/waiting-room/?at=<occurrence_start>
+# ---------------------------------------------------------------------
+
+def _current_room_meeting(event, target_start, now):
+    """The earlier occurrence still using this meeting's room or join link."""
+    location = (event.location or "").strip()
+    join_url = (event.join_url or "").strip()
+
+    room_filter = Q()
+    if location:
+        room_filter |= Q(location__iexact=location)
+    if join_url:
+        room_filter |= Q(join_url=join_url)
+    if not room_filter:
+        return None
+
+    day = now.date()
+    candidates = (
+        CalendarEvent.objects.filter(
+            event_type="meeting",
+            date__lte=day + timedelta(days=1),
+        )
+        .filter(room_filter)
+        .exclude(id=event.id)
+    )
+
+    chosen = None
+    for candidate in candidates:
+        try:
+            for start, end in _event_occurrences(
+                candidate,
+                day - timedelta(days=1),
+                day + timedelta(days=1),
+            ):
+                if not (start <= now < end):
+                    continue
+                if start >= target_start:
+                    continue
+                if chosen is None or start > chosen[0]:
+                    chosen = (start, end, candidate)
+        except (
+            RecurrenceError,
+            ValueError,
+            ZoneInfoNotFoundError,
+        ):
+            continue
+
+    return chosen
+
+
+def _waiting_room_snapshot(event, start, now=None):
+    now = now or timezone.now()
+    current = _current_room_meeting(event, start, now)
+
+    if current:
+        current_start, current_end, current_event = current
+        current_meeting = {
+            "title": current_event.title,
+            "started_at": current_start.isoformat(),
+            "scheduled_end_at": current_end.isoformat(),
+        }
+        estimated_wait_minutes = max(
+            0,
+            math.ceil((current_end - now).total_seconds() / 60),
+        )
+    else:
+        current_meeting = None
+        estimated_wait_minutes = 0
+
+    return {
+        "server_time": now.isoformat(),
+        "current_meeting": current_meeting,
+        "estimated_wait_minutes": estimated_wait_minutes,
+        "participants": waiting.active_participants(
+            event.id,
+            start,
+            now,
+        ),
+        "invited_count": event.attendees.count(),
+    }
+
+
+class MeetingWaitingRoomView(APIView):
+    """Who is waiting for one meeting occurrence and the room it needs."""
+
+    def _context(self, request, meeting_id, *, allow_body=False):
+        user = _user(request)
+        if not user:
+            return None, unauthorized()
+
+        raw_at = request.query_params.get("at")
+        if not raw_at and allow_body and isinstance(request.data, dict):
+            raw_at = request.data.get("at") or request.data.get(
+                "occurrence_start"
+            )
+
+        at = _parse_occurrence(raw_at)
+        if not at:
+            return None, _bad_fields(
+                "at must be a timezone-aware ISO datetime"
+            )
+
+        event = _visible_meeting(meeting_id, user)
+        if not event:
+            return None, not_found()
+
+        try:
+            match = _match_occurrence(event, at)
+        except (
+            RecurrenceError,
+            ValueError,
+            ZoneInfoNotFoundError,
+        ):
+            return None, _bad_fields(
+                "Invalid meeting recurrence or timezone"
+            )
+
+        if not match:
+            return None, not_found()
+
+        return (user, event, match), None
+
+    def _response(self, snapshot, user):
+        return {
+            **snapshot,
+            "participants": waiting.participants_for_user(
+                snapshot["participants"],
+                user.id,
+            ),
+        }
+
+    def get(self, request, meeting_id):
+        context, error = self._context(request, meeting_id)
+        if error:
+            return error
+
+        user, event, (start, _end) = context
+        snapshot = _waiting_room_snapshot(event, start)
+        return Response(self._response(snapshot, user))
+
+    def post(self, request, meeting_id):
+        context, error = self._context(
+            request,
+            meeting_id,
+            allow_body=True,
+        )
+        if error:
+            return error
+
+        user, event, (start, _end) = context
+        now = timezone.now()
+        waiting.mark_waiting(event.id, start, user, now)
+        snapshot = _waiting_room_snapshot(event, start, now)
+        waiting.broadcast(event.id, start, snapshot)
+        return Response(self._response(snapshot, user))
+
+    def delete(self, request, meeting_id):
+        context, error = self._context(
+            request,
+            meeting_id,
+            allow_body=True,
+        )
+        if error:
+            return error
+
+        user, event, (start, _end) = context
+        now = timezone.now()
+        waiting.clear_waiting(event.id, start, user, now)
+        snapshot = _waiting_room_snapshot(event, start, now)
+        waiting.broadcast(event.id, start, snapshot)
+        return Response(status=status.HTTP_204_NO_CONTENT)
