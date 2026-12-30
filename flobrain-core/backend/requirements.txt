@@ -10,6 +10,7 @@ pymongo>=4.0
 nh3>=0.2.17,<1  # HTML sanitiser (doc editor content)
 SQLAlchemy
 chromadb>=0.4.0
+tokenizers>=0.15,<1
 networkx>=3.0
 opencv-python-headless
 pydantic
