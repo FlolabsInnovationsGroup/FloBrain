@@ -1,6 +1,6 @@
 # Team STATE (living)
 
-Updated by whoever merges to `main`. Last update: 2026-12-28 (S0 scaffold and S1.1 in review as PR #419; nothing merged yet).
+Updated by whoever merges to `main`. Last update: 2026-12-31 (S0 scaffold and S1.1 merged as PR #419 on 2026-12-30).
 
 ## Decisions log (one line each; detail in 07-DECISIONS-NEEDED.md)
 
@@ -25,14 +25,15 @@ Updated by whoever merges to `main`. Last update: 2026-12-28 (S0 scaffold and S1
 | 2026-12-28 | S1.1 | Scaffold and models ship in one PR, over the 400-line limit | lead |
 | 2026-12-28 | ADR-008, ADR-010 | Notes added: difference from `api_errors.py`; API tests use `urls_testing.py`, not `override_settings(UM_ENABLED=True)` | M1 |
 | 2026-12-28 | ADR-023 | PROPOSED: hand a team over when its creator deletes their account | M1, needs M2 and the `users/` owner |
+| 2026-12-30 | ADR-024 | DECIDED: categories the user defines ("spaces"), seven starters, one vector index | team update |
 
 ## Milestones
 
 | # | Milestone | Proposed date | Status | Evidence (PR, test output) |
 |---|---|---|---|---|
 | M0 | Pack ratified, ADRs 1 to 12 decided, bundles sent | 2026-12-14 | done | this file, 07-DECISIONS-NEEDED.md |
-| M1 | Scaffold merged (`INSTALLED_APPS`, `api/v2/` include, `CLAUDE.md`, skeletons skip in CI) | 2026-12-16 | in review, late | PR #419 |
-| M2 | Models merged (S1.1) | 2026-12-18 | in review, late | PR #419 |
+| M1 | Scaffold merged (`INSTALLED_APPS`, `api/v2/` include, `CLAUDE.md`, skeletons skip in CI) | 2026-12-16 | done 2026-12-30 | PR #419 |
+| M2 | Models merged (S1.1) | 2026-12-18 | done 2026-12-30 | PR #419 |
 | M3 | Authz and jobs on real models (S1.2, S1.3) | 2026-12-22 | pending | |
 | M4 | Paste-to-memory slice green (S1.4, S1.5, Flow A with fake client) | 2026-12-30 | pending | |
 | M5 | S1 exit gate (S1.6; Flow A against Postgres and a worker) | 2027-01-08 | pending | |
@@ -52,7 +53,7 @@ Status values: `not started`, `in progress`, `in review`, `merged`, `blocked`.
 | S0.1 | Inspect the existing Django backend | M1 | done in pack, awaiting M1 ratification | |
 | S0.2 | Review and pin memory contracts | M1 | done (APPROVED, provisional on companion files) | |
 | S0.3 | Establish module boundaries | M1 | done (04-INTERFACES.md section 1, FILES-I-OWN.md files) | |
-| S1.1 | Memory database models | M1 | in review | `feat/memory-s0-scaffold`, PR #419 |
+| S1.1 | Memory database models | M1 | merged | PR #419 |
 | S1.2 | Personal and organization authorization | M2 | not started | `feat/memory-s1-2-authz` |
 | S1.3 | Import API and job lifecycle | M3 | not started | `feat/memory-s1-3-import-jobs` |
 | S1.4 | Extraction service | M4 | not started | `feat/memory-s1-4-extraction` |

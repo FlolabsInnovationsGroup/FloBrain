@@ -287,7 +287,11 @@ Status: DECIDED 2026-12-30 (team update). Decision: a memory belongs to a catego
 
 Chosen by M1 where the update was silent: the model is called `MemoryCategory`, because `MemorySpace` already means the owner; teams start with no categories; deleting a category keeps its memories. Rules in `03-CONTRACTS.md` 3.9.
 
-Open: which seat builds the endpoints to manage categories and to move a memory between them.
+Open:
+
+1. Which seat builds the endpoints to manage categories and to move a memory between them.
+2. Whether "About me" and "Other" are fixed. M3 proposed that they can be neither renamed nor deleted, because retrieval (R8) should always search both. Today the database allows both, and a memory falls back to no category when "Other" is gone. Fixing them needs a marker column that does not depend on the name. Decider: M1.
+3. Whether teams get starter categories (lead).
 
 ---
 

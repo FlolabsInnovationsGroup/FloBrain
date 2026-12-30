@@ -289,7 +289,7 @@ Rules:
 
 Stub: M3's review tests create `MemoryCandidate` rows with `tests/factories.py::candidate(job, **overrides)` (M4 owns the factory; day one version is a plain `objects.create` wrapper that M3 may write first and M4 adopts).
 
-Added 2026-12-30: copy `tags`, `category` and `space_is_new` from the draft to the candidate. The name comes from a model that read imported text, so treat it as data: cut or drop anything over 64 characters (Postgres refuses it), and set `space_is_new` only when none of the owner's `space.categories` has that name.
+Added 2026-12-30: copy `tags`, `category` and `space_is_new` from the draft to the candidate. The AI service sends the name as `space`; it is stored as `category`. It comes from a model that read imported text, so treat it as data: cut or drop anything over 64 characters (Postgres refuses it), and set `space_is_new` only when none of the owner's `space.categories` has that name.
 
 ## 6. M2 (adapters) to M3 (batch processing) and M4 (pipeline): normalized records and `BaseMemoryAdapter`
 
