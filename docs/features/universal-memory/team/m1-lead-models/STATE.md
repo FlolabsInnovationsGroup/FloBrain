@@ -10,15 +10,15 @@ Read this first every session. Update it before you stop. Commit it with the cod
 
 ## Last green run
 
-- Date: 2026-12-28, Windows, Python 3.12.10, the environment values of `core-backend-ci.yml` plus `CHANNEL_LAYER=inmemory` and an empty `MULTIMODAL_API_KEY`.
-- SQLite: `manage.py check` no errors; `makemigrations --check --dry-run` `No changes detected`; `manage.py test universal_memory` `Ran 165 tests  OK (skipped=123)`; whole backend in nine parallel parts, 1290 tests, all OK, 123 skipped (a single run collects the same 1290).
-- Postgres 15 (throwaway container): `manage.py test universal_memory` `Ran 165 tests  OK (skipped=121)`, including the two concurrency tests that skip on SQLite.
-- Migration 0001: forward, `migrate universal_memory zero`, forward again, on SQLite and on Postgres 15.
+- Date: 2026-12-30, Windows, Python 3.12.10, the environment values of `core-backend-ci.yml` plus `CHANNEL_LAYER=inmemory` and an empty `MULTIMODAL_API_KEY`.
+- SQLite: `manage.py check` no errors; `makemigrations --check --dry-run` `No changes detected`; `manage.py test universal_memory` `Ran 183 tests  OK (skipped=124)`; whole backend in nine parallel parts, 1308 tests, all OK, 124 skipped (a single run collects the same 1308).
+- Postgres 15 (throwaway container): `manage.py test universal_memory` `Ran 183 tests  OK (skipped=121)`, including the three concurrency tests that skip on SQLite.
+- Migration 0001: forward, `migrate universal_memory zero`, forward again, on SQLite (`S11MigrationTests`) and on Postgres 15. Rewritten 2026-12-30: whoever applied the older 0001 runs `migrate universal_memory zero` on the old code first, or drops the `um_*` tables.
 - Not run: Python 3.11 (CI does that); the whole backend on Postgres.
 
 ## Done since last merge
 
-- Nothing merged. On the branch: the pack and skeletons, the scaffold, and S1.1: the seven models, migration `0001_initial`, `events/emit.py`, `policies/defaults.py`, `services/domain.py`, a read-only `admin.py`, `test_s1_1_models.py` un-skipped, `test_s1_1_domain.py` new.
+- Nothing merged. On the branch: the pack and skeletons, the scaffold, and S1.1: the eight models, migration `0001_initial`, `events/emit.py`, `policies/defaults.py`, `services/domain.py`, `services/spaces.py`, a read-only `admin.py`, `test_s1_1_models.py` un-skipped, `test_s1_1_domain.py` and `test_s1_1_categories.py` new.
 - Not implemented: routes, `services/authz.py` (M2), job state machine (M3), extraction (M4), any adapter, `embedding` and `search` columns (R3).
 
 ## Decisions made in this seat
@@ -32,6 +32,13 @@ Read this first every session. Update it before you stop. Commit it with the cod
   - A duplicate candidate becomes `skipped` and its `committed_memory` points at the existing memory, so approving it again gives the same answer.
   - `claim_hash()` in `models/memories.py` is the hash for both `content_hash` and M4's `dedup_key`.
   - Global policies (no space) have unique names, `um_policy_unique_global_name`.
+- 2026-12-30, team update "spaces" (approved plan). The app says "space", the code says `MemoryCategory` (`um_memory_categories`), because `MemorySpace` already means the owner:
+  - `CanonicalMemory.category` is a link to it (`SET_NULL`), no longer a fixed list. Indexed with `space`.
+  - **M2:** `resolve_personal_space` calls `ensure_personal_space(user)` in `services/spaces.py`; it creates the space with the seven starters on first use. Teams get none.
+  - **M4:** candidates carry `category` (a name, at most 64 characters), `space_is_new` and `tags`.
+  - **M3:** `tags`, `category` and `space_is_new` can be saved on the candidate or passed as `edits`. A name the reviewer typed that does not exist raises `InvalidClaim` unless `space_is_new` is true. An unknown suggestion goes to "Other", or to none if the owner has no "Other".
+  - A category is created only by an approval that stores a memory. Its name never goes into events or the admin.
+  - Not built: endpoints or service methods to list, create, rename or delete categories, or to move an existing memory. No seat owns them yet.
 
 ## Open questions / blocked on
 
@@ -40,7 +47,7 @@ Read this first every session. Update it before you stop. Commit it with the cod
 | DevOps | V5 quarantine storage, V6 chroma topology | 2026-12-14 |
 | PRD/OpenAPI owner | companion files (none available) | 2026-12-14 |
 | M1 with M2 and the `users/` owners, before `UM_ENABLED` goes on | ADR-011 `PROTECT`: deleting the account of a user who created a team with an organization space raises `ProtectedError`, which `DeleteAccountView` does not handle. Confirmed by `test_team_with_memories_cannot_be_deleted`. Harmless while the flag is off. | 2026-12-25 |
-| M3 | `PATCH candidates/{id}/` accepts `tags`, but `MemoryCandidate` has no `tags` column. `approve_candidate(edits={"tags": [...]})` works; storing them earlier needs a column. Also pass a reviewer's rewrite through `edits`, or it is not counted as an edit. | 2026-12-28 |
+| M3 | Pass a reviewer's rewrite of the claim through `edits`, or it is not counted as an edit. | 2026-12-28 |
 | M2 (security review) | ADR-012: `create_manual` needs only `memory:propose`, so an organization `member` can add an active memory without `memory:approve`. | 2026-12-28 |
 | M1 | `ImportJob.created_by` is `CASCADE`, so deleting a user also deletes the jobs and candidates they made in an organization space; the memories stay. `03-CONTRACTS.md` 3.8 says team data is untouched. | 2026-12-28 |
 

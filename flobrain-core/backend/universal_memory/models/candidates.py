@@ -46,6 +46,11 @@ class MemoryCandidate(SameSpaceMixin, UUIDModel):
     predicate = models.CharField(max_length=255)
     value = models.TextField()
     language = models.CharField(max_length=8, default="en")
+    # Suggestions from extraction. The name becomes a MemoryCategory only when the
+    # candidate is approved; space_is_new says the owner does not have it yet.
+    category = models.CharField(max_length=64, blank=True, default="")
+    space_is_new = models.BooleanField(default=False)
+    tags = models.JSONField(default=list, blank=True)
     claim_type = models.CharField(max_length=24, choices=ClaimType.choices)
     status = models.CharField(max_length=16, choices=Status.choices, default=Status.PENDING)
     confidence = models.FloatField(validators=[MinValueValidator(0.0), MaxValueValidator(1.0)])
