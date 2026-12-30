@@ -37,13 +37,19 @@ export function formatShortDate(iso: string): string {
   return `${weekday(parts)}, ${MONTHS[parts.month]} ${parts.day}`;
 }
 
+function hasZone(iso: string): boolean {
+  return /(?:Z|[+-]\d{2}:?\d{2})$/i.test(iso.trim());
+}
+
+function instantMs(iso: string): number {
+  if (hasZone(iso)) return Date.parse(iso);
+  const p = parse(iso);
+  return Date.UTC(p.year, p.month, p.day, p.hour, p.minute);
+}
+
 /** Whole minutes from `from` to `to`; negative when `to` is earlier. */
 export function minutesBetween(from: string, to: string): number {
-  const a = parse(from);
-  const b = parse(to);
-  const ms =
-    Date.UTC(b.year, b.month, b.day, b.hour, b.minute) -
-    Date.UTC(a.year, a.month, a.day, a.hour, a.minute);
+  const ms = instantMs(to) - instantMs(from);
   return Math.round(ms / 60_000);
 }
 
