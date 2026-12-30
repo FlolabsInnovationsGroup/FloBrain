@@ -25,6 +25,7 @@ import {
   type ProjectApi,
   type ProjectDetailApi,
 } from "./projects";
+import { fetchTaskFormProjects } from "./tasks";
 import { v2Keys } from "../v2-api";
 
 function row(overrides: Partial<ProjectApi> = {}): ProjectApi {
@@ -66,9 +67,26 @@ function detail(overrides: Partial<ProjectDetailApi> = {}): ProjectDetailApi {
   };
 }
 
+/** One page of GET /api/projects/, as the backend sends it. */
+function projectsPage(results: ProjectApi[], page = 1, totalPages = 1) {
+  return {
+    data: {
+      results,
+      pagination: {
+        count: results.length,
+        page,
+        page_size: 100,
+        total_pages: totalPages,
+        has_next: page < totalPages,
+        has_previous: page > 1,
+      },
+    },
+  };
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
-  get.mockResolvedValue({ data: [] });
+  get.mockResolvedValue(projectsPage([]));
   post.mockResolvedValue({ data: { id: 1 } });
   patch.mockResolvedValue({ data: { id: 1 } });
   del.mockResolvedValue({ data: undefined });
@@ -81,7 +99,7 @@ describe("projects api", () => {
 
   it("calls the project endpoints", async () => {
     await fetchProjects();
-    expect(get).toHaveBeenCalledWith("/api/projects/");
+    expect(get).toHaveBeenCalledWith("/api/projects/", { params: { page: 1, page_size: 100 } });
     await fetchProject(7);
     expect(get).toHaveBeenLastCalledWith("/api/projects/7/");
     const payload = {
@@ -97,6 +115,21 @@ describe("projects api", () => {
     expect(patch).toHaveBeenCalledWith("/api/projects/7/", { status: "at_risk" });
     await deleteProject(7);
     expect(del).toHaveBeenCalledWith("/api/projects/7/");
+  });
+
+  it("returns a plain array with the projects from every page", async () => {
+    get
+      .mockResolvedValueOnce(projectsPage([row({ id: 1 }), row({ id: 2 })], 1, 2))
+      .mockResolvedValueOnce(projectsPage([row({ id: 3 })], 2, 2));
+    const projects = await fetchProjects();
+    expect(projects.map((project) => project.id)).toEqual([1, 2, 3]);
+    expect(get).toHaveBeenCalledTimes(2);
+    expect(get).toHaveBeenLastCalledWith("/api/projects/", { params: { page: 2, page_size: 100 } });
+  });
+
+  it("gives the Create Task form a plain array too", async () => {
+    get.mockResolvedValueOnce(projectsPage([row({ id: 5 })]));
+    expect((await fetchTaskFormProjects()).map((project) => project.id)).toEqual([5]);
   });
 
   it("calls the goal and milestone endpoints", async () => {
@@ -121,13 +154,13 @@ describe("projects api", () => {
   it("merges open milestones and deadlines, soonest first, skipping failed details", async () => {
     get.mockImplementation((url: string) => {
       if (url === "/api/projects/")
-        return Promise.resolve({
-          data: [
+        return Promise.resolve(
+          projectsPage([
             row({ id: 1, name: "A", target_date: "2027-05-01" }),
             row({ id: 2, name: "B", status: "completed", target_date: "2027-01-01" }),
             row({ id: 3, name: "C" }),
-          ],
-        });
+          ])
+        );
       if (url === "/api/projects/1/")
         return Promise.resolve({
           data: detail({
