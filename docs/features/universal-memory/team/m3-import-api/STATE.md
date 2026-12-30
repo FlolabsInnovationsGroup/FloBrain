@@ -4,6 +4,13 @@ Read this first every session. Update it before you stop. Commit it with the cod
 
 ## Current task
 
+- 2026-12-30, Step 1 of the 2-day plan: M2's access library wired into FloBrain. Branch `feat/memory-s1-2-access-port`, stacked on `feat/memory-s1-3-import-jobs` (PR #435). PR to `main`.
+  - Copied unchanged except import lines from multi-modal-perception PR #44 commit `0ac16048`: `memory/access/{context,filters,resolve}.py`, `memory/database.py` -> `universal_memory/core/`.
+  - New: `core/django_db.py` (`Database` over Django's connection), `core/directory.py` (`FloBrainDirectory`: users, `TeamMember` roles, `MemorySpace` made on first use; buddies, rooms, website answer none), `services/authz.py` (pack names: `resolve_*`, `recheck`, `job_payload`, `from_job`, `jobs_qs`, `candidates_qs`, `events_qs`, `memories_qs`), `api/scope.py` (`resolve_from_request`, `UMContextMixin`, JWT only).
+  - Tests: `tests/test_s1_2_flobrain_wiring.py` (19). M2's `test_s1_2_authz.py` skeleton left skipped for M2.
+  - Branch rule (human approved 2026-12-30): one branch per plan step, each PR to `main`, each stacked on the one before.
+
+Earlier (PR #435):
 - Roadmap ID: S1.3 (import API and job lifecycle), PR 1: state machine, request serializer, fingerprint, no ORM.
 - Branch: `feat/memory-s1-3-import-jobs`, stacked on M1's `feat/memory-s0-scaffold` (PR #419, head `4f9fb617`, commits kept unchanged). PR to `main`; merge after #419. If #419 is squash-merged, rebase this branch onto `main` and drop M1's commits.
 - M1's PR #420 (tokenizers pin) is unrelated to M3 and not included.
@@ -11,6 +18,12 @@ Read this first every session. Update it before you stop. Commit it with the cod
 
 ## Last green run
 
+- 2026-12-30, `feat/memory-s1-2-access-port` (on #435, #419):
+  - `python manage.py check` -> `System check identified no issues (0 silenced).`
+  - `python manage.py makemigrations --check --dry-run` -> `No changes detected`
+  - `python manage.py test universal_memory.tests.test_s1_2_flobrain_wiring` -> `Ran 19 tests in 0.376s  OK`
+  - `python manage.py test universal_memory` -> `Ran 199 tests in 18.418s  OK (skipped=122)`
+  - `python manage.py test --noinput` -> `Ran 1324 tests in 327.072s  OK (skipped=122)`
 - 2026-12-30, on top of #419 (M1 models, migration 0001), Windows, Python 3.11.9 venv:
   - `python manage.py check` -> `System check identified no issues (0 silenced).`
   - `python manage.py makemigrations --check --dry-run` -> `No changes detected`
@@ -71,7 +84,7 @@ Impact (not yet in any contract):
 | Who | What | Since |
 |---|---|---|
 | M1 | PR #419 (scaffold + S1.1 models) review and merge; this PR is stacked on it | 2026-12-30 |
-| M2 | `AuthContext`, `UMContextMixin`, `make_ctx` (or I write `make_ctx` first) | 2026-12-14 |
+| M2 | review the wiring of the copied access library (`core/`, `services/authz.py`, `api/scope.py`), and the security checklist | 2026-12-30 |
 | M4 | confirm `extract_import_job` payload keys before PR 2 | 2026-12-14 |
 | M1 | named spaces: `MemorySpace` model change (in progress) | 2026-12-30 |
 | lead | copy `SPACES-CHANGE-2026-12-30.md` section 4 into `00-shared/` contracts | 2026-12-30 |
@@ -83,6 +96,8 @@ Impact (not yet in any contract):
 - Celery tasks in this repo are `@shared_task(name="app.tasks.name", bind=True, max_retries=...)` (`chat/tasks.py:36-42`); autodiscovery requires the module to be importable as `universal_memory.tasks` (a package with `__init__.py` importing the task modules).
 - `transaction.on_commit` is used in the repo to defer derived-store work (`memory/views.py:302`); enqueue extraction the same way so a rolled-back job never dispatches a task.
 - SQLite in tests ignores `select_for_update`; the concurrency gate for S1.5 must run on Postgres (`TransactionTestCase` + threads) and is skipped on SQLite with `connection.vendor`.
+- M2's raw SQL filters pass `str(uuid)` (with dashes). On SQLite Django stores UUIDs as 32 hex characters, so those filters match nothing there; Postgres is fine. Matters for Step 4 (M2's search over `DjangoDatabase`): convert ids in `DjangoDatabase` or run those tests on Postgres only. Not decided.
+- DRF's default authentication includes Session and Basic; `UMContextMixin` switches them off so only the FloBrain JWT counts.
 - V2 list responses use `{"results", "pagination"}` (`activity/views.py:133-137`); legacy views use `{"error"}`; do not mix.
 
 ## Next steps
