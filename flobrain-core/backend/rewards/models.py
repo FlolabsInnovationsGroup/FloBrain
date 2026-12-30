@@ -35,6 +35,15 @@ class FloCashTransaction(models.Model):
         choices=TYPE_CHOICES,
     )
     reason = models.CharField(max_length=255)
+    # Set on the nominator's reward for an approved recognition. One-to-one, so
+    # a recognition can never be paid out twice.
+    recognition = models.OneToOneField(
+        "Recognition",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="reward",
+    )
     created_at = models.DateTimeField(default=timezone.now)
 
     class Meta:
@@ -140,6 +149,15 @@ class Recognition(models.Model):
         (STATUS_REJECTED, "Rejected"),
     ]
 
+    # Keep in step with RecognitionCategory in the website's
+    # src/components/v2/leaderboard/types.ts.
+    CATEGORY_CHOICES = [
+        ("team-impact", "Team impact"),
+        ("guidance", "Guidance"),
+        ("availability", "Availability"),
+        ("motivation", "Motivation"),
+    ]
+
     id = models.UUIDField(
         primary_key=True,
         default=uuid.uuid4,
@@ -155,7 +173,7 @@ class Recognition(models.Model):
         on_delete=models.CASCADE,
         related_name="recognitions_received",
     )
-    category = models.CharField(max_length=100)
+    category = models.CharField(max_length=100, choices=CATEGORY_CHOICES)
     title = models.CharField(max_length=255)
     message = models.TextField()
     status = models.CharField(

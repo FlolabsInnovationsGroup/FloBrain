@@ -1,5 +1,4 @@
-// Mock data for /leaderboard/flo-cash, matching the Figma frame.
-// TODO(api): replace with the wallet, transactions and merch endpoints once they exist.
+// Sample data for tests, matching the Figma frame. The page itself uses the API.
 import type { FloCashData } from "../types";
 
 export const FLO_CASH_DATA: FloCashData = {

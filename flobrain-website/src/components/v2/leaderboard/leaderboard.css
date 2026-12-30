@@ -2927,15 +2927,6 @@
 }
 
 /* Recognition */
-.lb-recognition-view {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 16px;
-  min-width: 0;
-  min-height: 0;
-}
-
 .lb-nominate {
   display: flex;
   flex: 1;
@@ -3006,14 +2997,6 @@
 
 .lb-nominate-toggle:hover {
   background: var(--lb-card);
-}
-
-.lb-nominate-chevron {
-  transition: transform 150ms ease;
-}
-
-.lb-nominate-chevron-collapsed {
-  transform: rotate(180deg);
 }
 
 .lb-nominate-form {
@@ -3131,7 +3114,7 @@
 .lb-submit-button {
   width: 209px;
   height: 41px;
-  margin-left: 0;
+  margin-left: auto;
   padding: 0;
   border-radius: 4px;
   font-size: 14px;

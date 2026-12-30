@@ -23,3 +23,16 @@ export function getQueryClient(): QueryClient {
   }
   return browserQueryClient;
 }
+
+/**
+ * Forget everything loaded for the previous user: wallet, recognitions, profile
+ * and every other query. Screens still on display go back to their loading
+ * state at once, and answers to requests already under way are ignored.
+ */
+export function clearUserData({ refetch = false }: { refetch?: boolean } = {}) {
+  const client = getQueryClient();
+  client.removeQueries({ type: "inactive" });
+  client.getMutationCache().clear();
+  for (const query of client.getQueryCache().getAll()) query.reset();
+  if (refetch) void client.refetchQueries({ type: "active" });
+}

@@ -475,6 +475,14 @@ CHAT_MESSAGE_MAX_LENGTH = int(os.environ.get("CHAT_MESSAGE_MAX_LENGTH", "4000"))
 CHAT_RATE_LIMIT_MESSAGES = int(os.environ.get("CHAT_RATE_LIMIT_MESSAGES", "10"))
 CHAT_RATE_LIMIT_WINDOW_SECONDS = float(os.environ.get("CHAT_RATE_LIMIT_WINDOW_SECONDS", "5"))
 
+# Peer recognition rules (rewards app).
+# Nominations one person may send per week (weeks as in time reports).
+RECOGNITION_WEEKLY_LIMIT = int(os.environ.get("RECOGNITION_WEEKLY_LIMIT", "5"))
+# True: a nomination stays off the wall until approved in the Django admin.
+RECOGNITION_REQUIRES_APPROVAL = os.environ.get("RECOGNITION_REQUIRES_APPROVAL", "True").lower() == "true"
+# Flo Cash paid to the nominator when a nomination is approved. 0 = no reward.
+RECOGNITION_FLO_CASH_REWARD = int(os.environ.get("RECOGNITION_FLO_CASH_REWARD", "0"))
+
 # Celery Configuration
 CELERY_BROKER_URL = os.environ.get(
     "CELERY_BROKER_URL",

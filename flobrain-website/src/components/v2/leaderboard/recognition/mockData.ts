@@ -1,6 +1,5 @@
-// Mock data for /leaderboard/recognition, matching the Figma frame.
+// Sample data for tests, matching the Figma frame. The page itself uses the API.
 // The current user is Claudia Lopez, as in the Overview mock.
-// TODO(api): replace with the recognition endpoints once they exist.
 import type { RecognitionData } from "../types";
 
 export const RECOGNITION_DATA: RecognitionData = {
@@ -71,6 +70,7 @@ export const RECOGNITION_DATA: RecognitionData = {
     receivedThisTerm: 4,
     nominationsSent: 2,
     floCashEarned: 100,
+    nominationsLeftThisWeek: 3,
   },
   mostRecognised: [
     { id: "ceren", name: "Ceren Genc", initials: "CG", tone: "teal", count: 6 },
@@ -79,4 +79,5 @@ export const RECOGNITION_DATA: RecognitionData = {
     { id: "claudia", name: "Claudia Lopez", initials: "CL", tone: "purple", count: 4 },
     { id: "salih", name: "Salih Faris", initials: "SF", tone: "orange", count: 3 },
   ],
+  nominationReward: 50,
 };

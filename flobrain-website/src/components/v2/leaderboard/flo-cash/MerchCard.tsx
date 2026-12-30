@@ -1,22 +1,20 @@
 import { Mountain } from "lucide-react";
 
 import { formatFloCash } from "../format";
-import type { MerchCategory, MerchItem } from "../types";
+import type { MerchItem } from "../types";
 
-export const MERCH_CATEGORY_LABEL: Record<MerchCategory, string> = {
-  apparel: "Apparel",
-  desk: "Desk",
-};
-
-/** One merch item. Redeem is UI-only until the redemption API exists. */
+/** One merch item. */
 export function MerchCard({
   item,
   affordable,
+  busy = false,
   onRedeem,
 }: {
   item: MerchItem;
   /** False when the price is more than the available balance. */
   affordable: boolean;
+  /** True while any redemption is being saved. */
+  busy?: boolean;
   onRedeem?: (item: MerchItem) => void;
 }) {
   const titleId = `merch-${item.id}`;
@@ -26,7 +24,7 @@ export function MerchCard({
     <article className="fb-v2-lb-merch" aria-labelledby={titleId}>
       <div className="fb-v2-lb-merch-image">
         {item.imageUrl ? (
-          // Product photos come from the API later; plain <img> keeps this UI-only.
+          // Product photos can be on any host, which next/image does not allow.
           // eslint-disable-next-line @next/next/no-img-element
           <img src={item.imageUrl} alt="" />
         ) : (
@@ -36,7 +34,9 @@ export function MerchCard({
       <h4 id={titleId} className="fb-v2-lb-merch-name">
         {item.name}
       </h4>
-      <p className="fb-v2-lb-merch-category">{MERCH_CATEGORY_LABEL[item.category]}</p>
+      <p className="fb-v2-lb-merch-category">
+        {item.category.charAt(0).toUpperCase() + item.category.slice(1)}
+      </p>
       <p id={priceId} className="fb-v2-lb-merch-price">
         {formatFloCash(item.price)}
       </p>
@@ -44,7 +44,7 @@ export function MerchCard({
         type="button"
         className="fb-v2-lb-merch-redeem"
         aria-describedby={`${titleId} ${priceId}`}
-        disabled={!affordable}
+        disabled={!affordable || busy}
         title={affordable ? undefined : "Not enough FloCash yet"}
         onClick={() => onRedeem?.(item)}
       >
