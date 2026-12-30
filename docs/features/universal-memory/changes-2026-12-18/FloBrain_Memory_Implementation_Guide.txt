@@ -1,0 +1,782 @@
+
+
+===== PAGE 1 =====
+F L O B R A I N  M E M O R Y  ·  I M P L E M E N TAT I O N  G U I D E  ·  1 8  D E C  2 0 2 6 1 / 22
+Memory: implementation guide
+For the agent that builds the memory changes. Companion to FloBrain_Memory_Changes.pdf, which lists the 52 changes.
+R E A D  T H I S  F I R S T
+This guide starts where the memory team's pack of 14 Dec stops. Page 4 lists
+where the two differ. Those rows need a decision before any code.
+Code facts were checked on FloBrain main, commit 860e855 (16 Dec), under
+flobrain-core/backend/. Line numbers move, so find every symbol by name.
+Nothing here is built yet. The new app universal_memory is not on main.
+Names marked proposed (tables with rt_, the app retrieval, settings with
+RETRIEVAL_) are ours to change. Names from the memory team's pack are
+theirs.
+Build in the order of page 20. Every work package ends with a check called
+done when.
+The 52 changes are numbered as in FloBrain_Memory_Changes.pdf. Page 22 says
+where each one is built.
+W H AT  I S  I N S I D E
+A Context
+the code today, the target, the differences
+2 to 4
+B Store
+pgvector, four indexes, moving off ChromaDB
+5 to 7
+C Search
+pipeline, router, multi-query, hybrid, rerank, the loop
+8 to 11
+D Access control
+who is asking, the matrix, the gateway, the tests
+12 to 14
+E Writing and history
+capture, compression, deletion, chat history, OKF
+15 to 17
+F Getting it done
+model service, tests, work packages, rules, change map
+18 to 22
+D O N E  W H E N The question set passes on the new search, every access test is green, and ChromaDB is gone.
+
+===== PAGE 2 =====
+F L O B R A I N  M E M O R Y  ·  I M P L E M E N TAT I O N  G U I D E  ·  1 8  D E C  2 0 2 6 2 / 22
+The code today
+What exists on main and where. Every path is under flobrain-core/backend/.
+A R E A F I L E  A N D  S Y M B O L W H AT  I T  D O E S  TO DAY
+Fixed numbers flobrain/settings.py · MEMORY_*, CHAT_HISTORY_TOKEN_BUDGET 5 results, floor 0.2, newest 500, 800 and 6,000 tokens
+Old store memory/models.py · MemoryNode, MemoryLink Text in Postgres. owner_id is str(user.id)
+Vectors memory/tier_2.py · get_collection, index_node, delete_vectors Embedded ChromaDB, its default embedding (384 numbers)
+Search memory/tier_2.py · retrieve_memories One query. Meaning plus word overlap, mixed 0.6 / 0.4
+Chat reads memory brain/views.py · _build_memory_message; memory/context_assembler.py Calls assemble_context, then retrieve_memories. The only
+path from chat
+Chat history brain/views.py · _build_llm_messages Loads every message, then trims
+Chat capture brain/views.py · _capture_memory Off unless MEMORY_AUTO_CAPTURE, which follows DEBUG
+Attachments brain/views.py · _extract_attachments; docs/models.py The whole extracted_text goes into the prompt
+Room bot chat/tasks.py · generate_flobrain_response Last 20 messages. No memory
+Website chat webchat/views.py · PublicChatView System prompt plus one message. Anonymous
+Model call brain/llm/multimodal_adapter.py · MultimodalLLMAdapter Text only. Errors arrive as text
+People teams/models.py · TeamMember; chat/models.py · ChatRoomMember Team roles: lead, member, intern. Room roles: admin, member
+Models and plans model_registry/models.py · AIModel; usage/models.py · UserPlanQuota No context-window field. Plans hold monthly limits
+Account deletion users/views.py, memory/services.py · purge_owner_memories Removes rows and vectors of the old store
+Database and tests docker-compose.yml; DB_ENGINE in settings Image postgres:15. Tests may run on SQLite
+N O T E If a symbol is missing or looks different, stop and report it. Do not guess.
+
+===== PAGE 3 =====
+F L O B R A I N  M E M O R Y  ·  I M P L E M E N TAT I O N  G U I D E  ·  1 8  D E C  2 0 2 6 3 / 22
+The target, and where the code goes
+One entry for every reader. The orchestrator and the search sit behind it.
+Main chat Room bot Website chat Buddies (HTTP)
+Context Gateway
+who is asking · opt-in · ceiling · every disclosure logged
+Orchestrator
+sets the numbers for this question · up to 3 rounds
+Router + multi-query Hybrid search Merge by rank AI rerank
+P O S TG R E S  ·  p g ve c to r  +  f u l l - te x t
+Memories OKF knowledge Chat history Documents
+Every reader enters through the gateway. The four indexes share one database.
+P R O P O S E D  L AYO U T
+flobrain-core/backend/
+universal_memory/         # the memory team's app
+services/gateway.py     # ContextGateway.request_context
+services/access.py      # AccessScope and the rules
+services/semantic.py    # the memories index
+retrieval/                # new app, this guide
+orchestrator.py         # build_context, the loop
+router.py               # plan: indexes and queries
+search.py               # two searches, merge by rank
+rerank.py               # AI reranker
+budget.py               # ceiling from model and plan
+history.py              # recent, summaries, recall
+embeddings.py           # embed()
+indexes/                # knowledge, history, documents
+okf/ingest.py           # OKF files to chunks
+models.py               # three rt_ tables, RetrievalLog
+brain/views.py            # main chat: calls the gateway
+chat/tasks.py             # room bot: calls the gateway
+webchat/views.py          # website chat: knowledge only
+N O T E Readers never search an index themselves, and never hold a number. They call the gateway.
+
+===== PAGE 4 =====
+F L O B R A I N  M E M O R Y  ·  I M P L E M E N TAT I O N  G U I D E  ·  1 8  D E C  2 0 2 6 4 / 22
+Where this guide differs from the memory team's pack
+Ten differences. Each needs a decision before the code that depends on it.
+T H E  M E M O R Y  T E A M ' S  PAC K ,  1 4  D E C T H I S  G U I D E C H A N G E
+ADR-005: keep ChromaDB, add a second collection pgvector in Postgres, four indexes (pages 5 and 6) 3, 8
+S4.1, S4.3: the caller passes max_results and token_budget The caller passes the model and an optional ceiling. The orchestrator sets the numbers
+(page 11)
+1
+S4.2: mode=semantic|hybrid, not defined Defined: multi-query, two searches, merge by rank, AI rerank (pages 9 to 11) 2, 9
+Order: S1, S2, S3, S4 S1, S4, then S2 and S3 20
+ADR-002: a new app beside the old one Kept. From S4.4 chat reads only the new store; old memories move once (page 7) 14
+CanonicalMemory: kind, tags, sensitivity Adds data_class, category, proposed_by_buddy. room reserved as a space kind 5, 28, 31, 32
+The gateway request is not pinned Pinned on page 14: user and buddy from the token, a purpose, an optional ceiling 16, 17
+S8.4: chat capture is the last task, no date Right after the S1 gate, as import method native_capture (page 15) 10
+S7.4: index clean-up on delete, no date With the index: a delete removes the vectors at once (page 15) 15, 34
+V1: the model-service check Adds the 256-token cap, failure returned as success, and token usage (page 18) 21
+D O N E  W H E N
+Each row has a recorded decision by the platform owner and the memory lead. Until then, build only what a row does not
+touch.
+
+===== PAGE 5 =====
+F L O B R A I N  M E M O R Y  ·  I M P L E M E N TAT I O N  G U I D E  ·  1 8  D E C  2 0 2 6 5 / 22
+Store: Postgres with pgvector
+One database holds the text, the vectors and the keyword index. Changes 3 and 8.
+B U I L D
+Change the database image in docker-compose.yml from postgres:15 to
+pgvector/pgvector:pg15.
+Add a migration that runs CREATE EXTENSION IF NOT EXISTS vector. DevOps
+installs the extension on staging and production first.
+Keep 384-number embeddings for the move, so old and new search compare like
+for like. Put the call behind one function, embed(texts).
+Keyword search: a generated tsvector column with a GIN index,
+websearch_to_tsquery and ts_rank_cd.
+Meaning search: an HNSW index with cosine distance.
+R U L E S
+Search tests run on Postgres. On SQLite they are skipped with a visible
+marker, never passed silently.
+A filtered vector search can return fewer rows than asked. Use pgvector's
+iterative scan if the installed version has it, or fetch more and cut.
+Check its docs.
+A new embedding model means a new column and a full re-index, never an
+overwrite in place.
+S K E TC H  ·  S Q L
+-- migration (proposed)
+CREATE EXTENSION IF NOT EXISTS vector;
+-- the same columns on every index table
+text        text NOT NULL,
+embedding   vector(384),
+search      tsvector GENERATED ALWAYS AS
+(to_tsvector('english', text)) STORED,
+data_class  smallint NOT NULL DEFAULT 2,   -- 0..3 = D0..D3
+CREATE INDEX ON <table> USING hnsw (embedding vector_cosine_ops);
+CREATE INDEX ON <table> USING gin (search);
+S K E TC H  ·  P Y T H O N
+# retrieval/embeddings.py (proposed)
+def embed(texts: list[str]) -> list[list[float]]:
+"""384 numbers per text. The one place to swap the model."""
+D O N E  W H E N SELECT '[1,2,3]'::vector works in dev, CI and staging, and the search tests run on Postgres in CI.
+
+===== PAGE 6 =====
+F L O B R A I N  M E M O R Y  ·  I M P L E M E N TAT I O N  G U I D E  ·  1 8  D E C  2 0 2 6 6 / 22
+The four indexes
+Same columns for search on each (page 5). Different filters. Tables with rt_ are proposed names. Changes 3 and 42.
+1 Memories um_memories
+O N E  RO W One approved memory. The memory team's table, with added
+columns.
+F I LT E R S space (personal, organization, room), owner, status,
+data_class, category, sensitivity, proposed_by_buddy
+T R U T H The row itself.
+W R I T T E N  BY The team's one write service. A worker fills embedding.
+2 OKF knowledge rt_knowledge_chunks
+O N E  RO W One heading section of one file.
+F I LT E R S folder, type, tags, team, data_class, stale
+T R U T H The OKF files. The table can always be rebuilt from them.
+W R I T T E N  BY The ingest job (page 17).
+3 Chat history rt_history_chunks
+O N E  RO W One turn, or one summary of a block of older turns.
+F I LT E R S chat_kind (brain, room), chat_id, owner_id or room_id,
+date
+T R U T H brain.Message and chat.Message.
+W R I T T E N  BY A worker, after each turn.
+4 Documents rt_document_chunks
+O N E  RO W One chunk of the text of an attachment.
+F I LT E R S document_id, owner_id, chat_id or room_id
+T R U T H The file's extracted_text.
+W R I T T E N  BY The upload pipeline, once per file.
+D O N E  W H E N Each table can be rebuilt from its source by one command, and the row counts match the source.
+
+===== PAGE 7 =====
+F L O B R A I N  M E M O R Y  ·  I M P L E M E N TAT I O N  G U I D E  ·  1 8  D E C  2 0 2 6 7 / 22
+Moving off ChromaDB
+Compare first, switch by flag, remove last. Changes 8, 14 and 35.
+F I V E  S T E P S
+1 Build the memories index on the new store: the team's S4.2, on
+pgvector.
+2 Move existing memories once. A management command (proposed
+um_import_legacy) reads MemoryNode and writes through the one
+write service.
+3 Run the question set on the old search (retrieve_memories) and on
+the new one. Report recall, speed and cost (page 19).
+4 Switch chat to the new store behind a flag (proposed RETRIEVAL_V2).
+The new recall replaces the old one. Never run both.
+5 Two weeks later remove chromadb from the requirements, the
+MEMORY_VECTOR_* settings, the vector code in memory/tier_2.py and
+the Chroma volume.
+O L D  R O W  TO  N E W  M E M O R Y
+M E M O R Y N O D E B E CO M E S
+owner_id the user's personal space
+content, memory_type value and kind
+source_chat_id,
+source_message_id
+evidence
+is_excluded, superseded rows skipped
+content_hash makes the command safe to repeat
+no label data_class D2, category uncategorised
+R U L E S
+The old store is read-only from the moment the move starts.
+Rollback is the flag. Keep the Chroma folder until step 5.
+Decide with the memory lead: moved memories arrive approved, since users
+saved them by hand.
+D O N E  W H E N
+New recall is at least the old recall on the question set, the flag has been on in production for two weeks, and
+chromadb is out of the requirements.
+
+===== PAGE 8 =====
+F L O B R A I N  M E M O R Y  ·  I M P L E M E N TAT I O N  G U I D E  ·  1 8  D E C  2 0 2 6 8 / 22
+The search pipeline
+Seven steps behind one function. Changes 1, 2 and 3.
+1 Budget
+ceiling from the model
+2 Plan
+indexes and queries
+3 Search
+two ways, each index
+4 Merge
+by rank
+5 Rerank
+AI orders the top
+6 Fit and check
+enough?
+7 Package
+and log
+not enough: plan again, up to 3 rounds
+S K E TC H  ·  P Y T H O N
+# retrieval/orchestrator.py (proposed)
+def build_context(
+question: str,
+scope: AccessScope,           # who is asking (page 12)
+model: ModelInfo,             # gives the context window
+chat: ChatRef | None = None,  # for history and documents
+ceiling_tokens: int | None = None,
+) -> ContextPackage: ...
+The gateway calls it once per request. It returns the package of page 14.
+Every step is timed and logged with the request id (page 18).
+S E T T I N G S  ·  S TA R T  VA L U E S  ( P R O P O S E D )
+S E T T I N G S TA RT M E A N I N G
+RETRIEVAL_MAX_QUERIES 5 most queries in one round
+RETRIEVAL_K_PER_SEARCH 40 rows from each search
+RETRIEVAL_RRF_K 60 merge constant
+RETRIEVAL_RERANK_TOP 40 candidates sent to the reranker
+RETRIEVAL_MAX_ROUNDS 3 search rounds
+RETRIEVAL_TIME_BUDGET_MS 8000 whole pipeline
+RETRIEVAL_ANSWER_ROOM 0.25 share of the window kept for the
+answer
+Start values, tuned on the question set. They are upper limits: the orchestrator picks the
+real numbers for each question.
+D O N E  W H E N One function builds the context for the main chat, rooms, the website chat and buddies, and no reader holds a number.
+
+===== PAGE 9 =====
+F L O B R A I N  M E M O R Y  ·  I M P L E M E N TAT I O N  G U I D E  ·  1 8  D E C  2 0 2 6 9 / 22
+Router and multi-query: one plan call
+The router picks the indexes. The same call writes the extra queries. Changes 2 and 3.
+B U I L D
+router.plan(question, scope, chat) returns the indexes to search and the
+queries to run. One small model call, 1.5 s limit, JSON out.
+Rules run first, with no model: memories only if the scope allows memory,
+documents only if the chat has attachments, history only if the chat is
+longer than the recent window. The website chat gets knowledge only.
+The model may only drop indexes from that list. It can never add one.
+Queries: the question as typed is always first. Then up to four rewrites: a
+keyword form, a plain rephrase, and one per part of a question with several
+parts.
+A short or exact lookup (an id, a code, four words or fewer) gets one query and
+no rewrite.
+R U L E S
+The question is data. Nothing in it, in a memory or in a file is ever followed
+as an instruction.
+Validate the JSON. On a timeout, an error or bad JSON: rules only, one query.
+Log the plan with the request id.
+S K E TC H  ·  J S O N
+// plan: what the model returns (validated)
+{ "indexes": ["memories", "knowledge"],
+"queries": [
+"<the question as typed>",
+"<keyword form>",
+"<one sub-question>" ],
+"needs_history": false }
+S K E TC H  ·  P Y T H O N
+# retrieval/router.py (proposed)
+def allowed_indexes(scope, chat) -> list[str]:
+...   # rules only, no model
+def plan(question, scope, chat) -> Plan:
+...   # allowed_indexes, then one model call
+# falls back to rules + one query
+D O N E  W H E N With the model call switched off the pipeline still answers, and every request has its plan in the log.
+
+===== PAGE 10 =====
+F L O B R A I N  M E M O R Y  ·  I M P L E M E N TAT I O N  G U I D E  ·  1 8  D E C  2 0 2 6 10 / 22
+Hybrid search and the merge
+Two searches per query, on every planned index. One list out. Changes 2, 4 and 6.
+S K E TC H  ·  S Q L
+-- by meaning: filters first, then nearest
+SELECT id, 1 - (embedding <=> %(qvec)s) AS score
+FROM   rt_knowledge_chunks
+WHERE  data_class <= %(ceiling)s
+AND  team = ANY(%(teams)s)
+ORDER  BY embedding <=> %(qvec)s
+LIMIT  %(k)s;
+-- by keywords: same filters, ranked full-text
+SELECT id, ts_rank_cd(search, q) AS score
+FROM   rt_knowledge_chunks,
+websearch_to_tsquery('english', %(text)s) AS q
+WHERE  search @@ q
+AND  data_class <= %(ceiling)s
+AND  team = ANY(%(teams)s)
+ORDER  BY score DESC
+LIMIT  %(k)s;
+Shown for the knowledge index. The other three use the same shape with their own filters.
+M E R G E  BY  R A N K
+# retrieval/search.py (proposed)
+def rrf(lists, k=RETRIEVAL_RRF_K):
+score = defaultdict(float)
+for results in lists:
+for rank, hit in enumerate(results, 1):
+score[hit.key] += 1 / (k + rank)
+return sorted(score, key=score.get,
+reverse=True)
+R U L E S
+Filters are inside the SQL. Never search first and filter after.
+Every query runs both searches on every planned index. All the lists go
+into one merge.
+Each hit keeps its trail for the log: index, query, search, rank.
+Quoted text, ids and codes go to the keyword search as exact phrases.
+If embedding fails, run the keyword search alone and log it.
+D O N E  W H E N
+A memory found only by an exact code and one found only by meaning both come back, and no test can make a row outside
+the scope appear.
+
+===== PAGE 11 =====
+F L O B R A I N  M E M O R Y  ·  I M P L E M E N TAT I O N  G U I D E  ·  1 8  D E C  2 0 2 6 11 / 22
+Reranker, the loop and the budget
+This is change 1: the orchestrator sets every number for each question.
+S K E TC H  ·  P Y T H O N
+# retrieval/orchestrator.py (proposed)
+def build_context(question, scope, model, chat=None,
+ceiling_tokens=None):
+ceiling = budget.ceiling(model, scope, ceiling_tokens)
+q, chosen = question, []
+for round_no in range(RETRIEVAL_MAX_ROUNDS):
+p = router.plan(q, scope, chat)
+hits = search.run(p, scope)        # both searches
+top = search.rrf(hits)[:RETRIEVAL_RERANK_TOP]
+ranked = rerank.order(question, top)
+chosen = fit(chosen, ranked, ceiling)
+if enough(question, chosen) or out_of_time():
+break
+q = rewrite_for_missing(question, chosen)
+return package(chosen, scope)
+R E M O V E  F R O M  T H E  C O D E
+MEMORY_RETRIEVAL_LIMIT, MEMORY_CONTEXT_TOKEN_BUDGET,
+MEMORY_LEXICAL_CORPUS_LIMIT, CHAT_HISTORY_TOKEN_BUDGET, limit * 3, the
+0.6 and 0.4 weights, and [:20] in the room bot.
+R E R A N K E R
+rerank.order(question, candidates) gives each of the top 40 a score from
+0 to 1. Each text is cut to about 300 tokens.
+It is a model capability named rerank. The first version may use the
+chat model with a JSON scoring prompt. The function stays the same.
+2.5 s limit. On failure keep the merge order and log it.
+B U D G E T :  T H E  D Y N A M I C  VA R I A B L E S
+ceiling = the smallest of: the model's window minus answer room and
+fixed prompt, the plan's cap, the caller's ceiling.
+Add context_window to AIModel. Caps per plan_id go in settings;
+product sets the values.
+fit adds items in rank order while each fits and scores above the floor.
+The last four turns of the chat are always kept.
+enough starts as a rule: top score, and every part of the question
+covered. A model check can replace it later.
+Keep today's rule: a memory whose source message is already in the recent
+turns is left out.
+The website chat keeps one fixed cap.
+D O N E  W H E N No old constant is still read, and the log shows different counts and budgets for an easy and a hard question.
+
+===== PAGE 12 =====
+F L O B R A I N  M E M O R Y  ·  I M P L E M E N TAT I O N  G U I D E  ·  1 8  D E C  2 0 2 6 12 / 22
+Access control 1: who is asking
+Every search takes one object that says who is asking and what they may see. Changes 28 to 32.
+S K E TC H  ·  P Y T H O N
+# universal_memory/services/access.py (proposed)
+@dataclass(frozen=True)
+class AccessScope:
+reader: str           # main_chat | room_bot | website | buddy
+user_id: int | None   # None only for the website chat
+team_roles: dict      # team_id -> lead | member | intern
+room_id: int | None   # set for the room bot
+buddy_id: str | None  # set for a buddy
+purpose: str          # logged with every disclosure
+ceiling: int          # 0..3 = D0..D3
+memory_on: bool       # the user's opt-in for this buddy
+def scope_from_request(request) -> AccessScope: ...
+def scope_from_call_token(token) -> AccessScope: ...
+Data class also limits the model: D2 only to providers that do not train on it, D3 only
+to a self-hosted or BAA model. Until that path exists, D3 items are left out and
+counted.
+E I G H T  R U L E S
+1 The server builds the scope from the session or the call token. Nothing in it
+comes from the request body.
+2 Personal memories go only to their owner. The room bot never reads them: the
+whole room sees its answer.
+3 Team space: a lead has every right; a member reads, searches, proposes and
+exports; an intern reads and searches.
+4 A buddy gets memory only if the user switched it on for that buddy, and only
+items at or below its ceiling. The ceiling comes from the Registry, never
+from the buddy.
+5 A private_only memory never leaves FloBrain's own chat and never goes to an
+external model.
+6 Data with no label is D2. A proposal is stored at the buddy's class or
+higher, never lower.
+7 An id the caller may not see answers NOT_FOUND, never ACCESS_DENIED.
+8 A worker rebuilds the scope when the job runs. A queued job carries no old
+rights.
+D O N E  W H E N Every search function takes an AccessScope, and no code path can search without one.
+
+===== PAGE 13 =====
+F L O B R A I N  M E M O R Y  ·  I M P L E M E N TAT I O N  G U I D E  ·  1 8  D E C  2 0 2 6 13 / 22
+Access control 2: the matrix
+Four readers, five kinds of data. Each cell is a filter in the SQL. Changes 18, 28, 29 and 32.
+R E A D E R P E R S O N A L  M E M O R I E S T E A M  A N D  R O O M  M E M O R I E S O K F  K N O W L E D G E C H AT  H I S TO R Y D O C U M E N T S
+Main chat The user's own, up to D2 By team role (rule 3) The user's teams, up to D2 The user's own chats The user's files, and this chat's
+attachments
+Room bot Never The room's team space. A room
+space when it exists
+The room's team, up to D1 This room only This room's files only
+Website chat Never Never D0 only, and only the
+channel's folders
+This visit only. No index Never
+A buddy Opt-in, at or below its
+ceiling, if its manifest
+reads personal
+The same, if its manifest reads
+room or org
+At or below its ceiling Never. FloBrain passes the
+last turns in the call
+Only files passed in the call
+F I LT E R S  I N  T H E  S Q L
+-- column names stand in for the memory team's schema, which is not final
+-- personal memories for the main chat
+WHERE space_kind = 'personal' AND owner_id = %(user)s AND status = 'active' AND data_class <= 2
+-- the same for a buddy: three more conditions
+AND %(memory_on)s AND data_class <= %(ceiling)s AND sensitivity <> 'private_only'
+-- team space                                        -- knowledge for the website chat
+WHERE space_kind = 'organization'                    WHERE data_class = 0
+AND space_id = ANY(%(team_ids)s)                     AND folder = ANY(%(channel_folders)s)
+D O N E  W H E N Each cell of the matrix has one test that tries to break it (page 14).
+
+===== PAGE 14 =====
+F L O B R A I N  M E M O R Y  ·  I M P L E M E N TAT I O N  G U I D E  ·  1 8  D E C  2 0 2 6 14 / 22
+Access control 3: the gateway and the tests
+The one entry, its answers, and the tests that prove the rules. Changes 16, 17 and 37.
+T H E  G AT E WAY
+POST /context         // platform token: user and buddy come from it
+{ "query": "...", "purpose": "answer_question",
+"scope": "personal", "room": null,
+"model": "<model id>", "ceiling_tokens": 4000 }
+200 { "items": [ { "index": "memories", "id": "...",
+"version": 3, "text": "...", "score": 0.82,
+"data_class": 1, "evidence_refs": ["..."] } ],
+"omitted": { "count": 4,
+"reasons": { "over_ceiling": 2, "budget": 2 } },
+"token_estimate": 1830, "disclosure_id": "..." }
+403 CONSENT_REQUIRED  // memory is off for this buddy
+403 ACCESS_DENIED     // scope not in the buddy's manifest
+404 NOT_FOUND         // missing, or not visible to the caller
+# in-process readers (main chat, room bot):
+ContextGateway.request_context(scope, question, model, chat)
+# same checks, same log, same package
+# items = the baseline's `memories`, now from four indexes
+# ceiling_tokens = its `budget_tokens`: a limit, not a target
+T W E LV E  T E S T S  T H AT  M U S T  E X I S T
+1 User A never gets user B's personal memory: by search, by id, by export.
+2 An intern cannot propose or export. A member cannot do lead-only actions.
+3 The room bot never returns a personal memory.
+4 A buddy without opt-in gets an empty package, and the refusal is logged.
+5 A buddy with ceiling D1 never receives a D2 or D3 item.
+6 A private_only memory never reaches a buddy or a room.
+7 The website chat reaches only D0 knowledge.
+8 A foreign id answers NOT_FOUND.
+9 A job queued before a role change discloses nothing after it.
+10 Text in a memory or file that says "ignore the rules" changes nothing.
+11 After a delete, neither search returns the item, and its vector is gone.
+12 Every package has a disclosure row: reader, buddy, purpose, item ids.
+D O N E  W H E N All twelve run in CI on Postgres, next to the memory team's fifteen.
+
+===== PAGE 15 =====
+F L O B R A I N  M E M O R Y  ·  I M P L E M E N TAT I O N  G U I D E  ·  1 8  D E C  2 0 2 6 15 / 22
+Writing: capture, compression, proposals, deletion
+Everything that enters memory keeps its source. Everything that leaves, leaves every index.
+C A P T U R E  F R O M  C H AT  ·  C H A N G E  1 0
+Today _capture_memory runs only when MEMORY_AUTO_CAPTURE is true, and that
+follows DEBUG.
+New: a switch per user, off by default, and a pause per chat. A user message of
+at least MEMORY_CAPTURE_MIN_CHARS queues an extraction job.
+The job writes candidates in the team's extraction schema. Evidence: chat id,
+message id, the quoted words. Import method: native_capture.
+Candidates wait for the user's review. Claims made by the assistant always need
+it.
+C O M P R E S S I O N  ·  C H A N G E S  1 1  A N D  1 2
+Originals stay in brain.Message. A short memory is a claim that points at its
+source messages.
+Search runs over the short memories. When a claim ranks high but is thin, the
+orchestrator opens the originals through the evidence link.
+Images and old chats move to file storage only after capture and summaries
+work. The database keeps a pointer.
+B U D D Y  P R O P O S A L S  ·  C H A N G E S  1 3  A N D  3 1
+POST /memory/proposals: every candidate carries an evidence reference and is
+stored with proposed_by_buddy.
+Six outcomes, counted separately: approved, applied, skipped, rejected,
+conflicted, failed.
+A proposal is stored at the buddy's data class or higher.
+D E L E T I O N  ·  C H A N G E S  1 5  A N D  3 4
+A delete hides the memory at once and clears its embedding and search
+values in the same change.
+Chunks in the other index tables are deleted by source id. A summary that
+covered a deleted message is rebuilt.
+Account deletion (users/views.py) clears all four indexes for that owner.
+D O N E  W H E N
+With capture on, a fact said in chat shows up as a candidate with its source message within a minute. With it off,
+nothing is written. After a delete, neither search returns the item.
+
+===== PAGE 16 =====
+F L O B R A I N  M E M O R Y  ·  I M P L E M E N TAT I O N  G U I D E  ·  1 8  D E C  2 0 2 6 16 / 22
+Chat history
+Recent turns as they are, older ones summarised, old ones recalled when needed. Changes 22 to 27.
+TO D AY
+_build_llm_messages(chat) reads every message of the chat, then drops the oldest until 6,000
+tokens fit. The newest message is always kept, however large its attachment. The room bot
+takes [:20].
+BUILD: histor y.assemble(chat, question, ceiling)
+1 Recent turns: read newest first, in pages, and stop when the recent share of the
+ceiling is full. Never read the whole chat.
+2 Older turns: when a block of about 20 turns leaves the recent window, a worker writes
+one summary row and links the message ids.
+3 Recall: if the plan says needs_history, search this chat's rows in
+rt_history_chunks and add the matching old turns.
+4 Attachments: at upload, split extracted_text into rt_document_chunks. Send a
+one-line list of the files plus only the chunks that match.
+5 Rooms use the same function with chat_kind='room'.
+6 Count tokens with count_tokens from memory/context_assembler.py, moved to a shared
+module.
+S K E TC H  ·  P Y T H O N
+# retrieval/history.py (proposed)
+def assemble(chat, question, ceiling, plan):
+recent = load_recent(chat, ceiling)
+# newest first, paged, stops when full
+older = load_summaries(chat, recent)
+found = []
+if plan.needs_history:
+found = search_history(chat, question)
+return fit(recent, older, found, ceiling)
+A  S U M M A R Y  R O W
+Keeps names, dates, numbers, decisions and open questions.
+Adds nothing that is not in the turns it covers.
+Stores the first and last message id it covers.
+Is rebuilt when one of its messages is deleted.
+D O N E  W H E N
+A chat of 2,000 messages reads as many rows per send as a chat of 50. A 300-page attachment stays under the ceiling. A
+fact from turn 12 is recalled at turn 900.
+
+===== PAGE 17 =====
+F L O B R A I N  M E M O R Y  ·  I M P L E M E N TAT I O N  G U I D E  ·  1 8  D E C  2 0 2 6 17 / 22
+OKF files: from file to index
+Company knowledge is plain Markdown with labels on top. The index is rebuilt from the files. Changes 42 to 52.
+B U I L D
+A command (proposed okf_ingest) reads the knowledge folder and writes one chunk
+per ## section. A section over about 400 tokens is split at paragraphs and keeps
+its heading path.
+Each chunk stores file_path, heading_path, folder, type, tags, team,
+data_class, owner, review_by and file_hash.
+An unchanged file is skipped by file_hash. A changed file replaces its chunks. A
+removed file removes its chunks.
+Run it on every merge to the knowledge repo, and once a night over everything.
+R U L E S
+Required labels: type, title, data_class. A file without them is rejected
+and reported, never guessed.
+A file past its review_by date is marked stale, and the answer says so.
+Every item from this index carries its file and heading, so the answer can cite
+them.
+Open: where the files live, and who owns them (change 38).
+knowledge/hr/leave-policy.md E X A M P L E  F I L E
+---
+type: policy
+title: Leave policy
+tags: [hr, leave]
+team: all
+owner: hr-lead
+data_class: D1
+review_by: 2027-06-30
+---
+# Leave policy
+## Who can take leave
+Each intern may take ...
+## How to ask
+S K E TC H  ·  P Y T H O N
+# retrieval/okf/ingest.py (proposed)
+def ingest(root, changed_only=True) -> IngestReport: ...
+# report: files read, chunks written, files rejected
+D O N E  W H E N
+Editing one file re-indexes only that file, deleting it removes its chunks, and an answer that used it shows the file
+and the heading.
+
+===== PAGE 18 =====
+F L O B R A I N  M E M O R Y  ·  I M P L E M E N TAT I O N  G U I D E  ·  1 8  D E C  2 0 2 6 18 / 22
+What the model service must provide
+Five capabilities, each with a time limit and a fallback. Changes 21 and 39.
+C A PA B I L I T Y U S E D  F O R L I M I T I F  I T  FA I L S
+embed Vectors for the four indexes, and for each query Batch, 384 numbers per text Keyword search only
+plan Router and multi-query (page 9) 1.5 s, JSON, about 300 tokens out Rules, one query
+rerank Ordering the top 40 (page 11) 2.5 s Keep the merge order
+summarise Older chat turns (page 16) Background job Keep the raw turns, retry later
+extract Memory candidates (page 15) Background job, JSON The job fails as retryable, never as final
+F I X  F I R S T  I N  T H E  M O D E L  S E R V I C E  ·  C H A N G E  2 1
+A failed call must return an error. Today it returns HTTP 200 with the input text, so a JSON parser sees
+bad output and not an outage.
+The reply limit is 256 tokens by default. A plan, a score list or a candidate list does not fit. Make the
+limit a parameter of the call.
+Return token usage, so the cost of each request can be logged.
+Embeddings run inside the backend today (Chroma's default function). Decide: keep them in-process for the
+move, or serve them from the model service.
+T H E  L O G
+RetrievalLog (proposed): request id, reader, the
+plan, time and tokens for each step, counts per
+index, which fallbacks ran. Ids only, never text.
+D O N E  W H E N
+Stopping the model service in the middle of a request still gives an answer from keyword search, with the failure in
+the log and no echoed prompt anywhere.
+
+===== PAGE 19 =====
+F L O B R A I N  M E M O R Y  ·  I M P L E M E N TAT I O N  G U I D E  ·  1 8  D E C  2 0 2 6 19 / 22
+Tests and the question set
+The question set decides whether the new search replaces the old one. Changes 7 and 37.
+T H E  Q U E S T I O N  S E T
+// tests/retrieval/questions.jsonl (proposed), one per line
+{ "id": "q017",
+"question": "What did we decide about the leave policy?",
+"scope": { "reader": "main_chat", "user": "demo_3" },
+"expected": [ { "index": "knowledge",
+"ref": "hr/leave-policy.md#who-can-take-leave" } ],
+"kind": "exact | meaning | multi-part | old-turn | file" }
+M E A S U R E  A N D  C O M PA R E
+30 to 50 real questions over synthetic or consented data. One set, shared with
+the memory team.
+Measure: recall at 5 and at 10, the rank of the first right hit, time at the
+median and at the 95th percentile, tokens and cost.
+Compare, one row each: old store; new store with one query; plus multi-query;
+plus rerank; plus the orchestrator.
+G AT E S
+New recall at 5 is at least the old one.
+Retrieval stays inside its time budget at the 95th percentile.
+Compression: answers from short memories plus originals are as good
+as from originals alone.
+The twelve access tests and the team's fifteen are green.
+Unit tests use a fake model service and fixed embeddings. No test
+calls a provider.
+CI runs on a Postgres service with the pgvector image.
+One test per fallback: plan off, rerank off, embed off.
+D O N E  W H E N The comparison table is in the pull request that switches the flag on.
+
+===== PAGE 20 =====
+F L O B R A I N  M E M O R Y  ·  I M P L E M E N TAT I O N  G U I D E  ·  1 8  D E C  2 0 2 6 20 / 22
+Work packages, in order
+Thirteen packages. The change numbers are those of FloBrain_Memory_Changes.pdf.
+W P B U I L D N E E D S C H A N G E S D O N E  W H E N
+WP0 Decisions of page 4, recorded none 9, 17, 20, 36, 38 a signed list
+WP1 Model service: errors, reply limit, usage none 21, 39 a forced failure returns an error
+WP2 Question set and its runner none 7, 37 numbers for the old search exist
+WP3 pgvector, embed(), the index tables WP0 3, 8, 42 tables rebuild from their sources
+WP4 Memories index, legacy move WP3, team S1 4, 5, 14 counts match the old store
+WP5 Hybrid search and the merge WP3 2, 4, 6 exact and meaning hits both found
+WP6 Router and multi-query WP1, WP5 2, 3, 44 works with the model call off
+WP7 Reranker WP1, WP5 2 better first-hit rank on the set
+WP8 Orchestrator, budget, history WP6, WP7 1, 22 to 27 no old constant is read
+WP9 Access scope, gateway, readers switched WP4, WP8 16 to 19, 28 to 32, 37 twelve access tests green
+WP10 OKF ingest WP3 43, 45 to 52 one file edit re-indexes one file
+WP11 Capture, compression, deletion WP9, team S1 10 to 13, 15, 31, 34 a chat fact becomes a candidate
+WP12 Remove ChromaDB and dead code all, flag on 2 weeks 8, 35 chromadb is out of the requirements
+N O T E WP1, WP2 and WP3 can run side by side. Nothing after WP3 starts before WP0 is closed.
+
+===== PAGE 21 =====
+F L O B R A I N  M E M O R Y  ·  I M P L E M E N TAT I O N  G U I D E  ·  1 8  D E C  2 0 2 6 21 / 22
+Rules for the implementing agent
+How to work, and what to leave alone.
+D O
+Find each symbol by name before editing. If the code differs from page 2,
+stop and report.
+Keep every change behind a flag (UM_ENABLED, RETRIEVAL_V2), off by
+default, until WP12.
+Write additive migrations only, until WP12.
+Put every number in settings. Functions hold no constants.
+Pass an AccessScope to every search. Filters go in the SQL.
+Wrap recalled text in the delimited block used today (render_memory_block)
+and treat it as data.
+Log ids, times and counts. Never log memory text, prompts or secrets.
+Small pull requests, tests first, test output pasted in each one.
+D O  N OT
+Do not edit the old memory app, except the chat hook, the legacy
+move and the final removal.
+Do not call a model provider from a test.
+Do not filter results after the search, and do not add a search path
+that skips the gateway.
+Do not decide the open points yourself: page 4, the plan caps, the
+storage move, the OKF repo and owner, the room space, D3 data.
+Do not build now: the knowledge graph, learned link weights, sharing
+between buddies.
+Do not copy text from a memory, a file or a chat into a prompt as an
+instruction.
+N O T E When this guide and the code disagree, the code is the fact and the guide needs a fix. Report it.
+
+===== PAGE 22 =====
+F L O B R A I N  M E M O R Y  ·  I M P L E M E N TAT I O N  G U I D E  ·  1 8  D E C  2 0 2 6 22 / 22
+Where each change is built
+The 52 changes of FloBrain_Memory_Changes.pdf, with the work package and the page of this guide.
+1 Dynamic variables per query WP8 · p11
+2 Hybrid RAG, multi-query, AI rerank WP5-7 · p9-11
+3 Multi-index RAG with a router WP3, 6 · p6, 9
+4 Keyword search over every memory WP5 · p10
+5 Topics on memories WP4 · p6
+6 Filter first, then search WP5 · p10
+7 One question set WP2 · p19
+8 A clean move off ChromaDB WP3, 12 · p5, 7
+9 Define hybrid in the team's plan WP0 · p4
+10 Chat writes to memory WP11 · p15
+11 AI compression that keeps details WP11 · p15
+12 Images and old chats leave the DB WP11 · p15
+13 Buddies write by proposal WP11 · p15
+14 One memory, not two WP4 · p7
+15 Delete means every copy WP11 · p15
+16 One door out: the gateway WP9 · p14
+17 Pin the gateway interface now WP0, 9 · p14
+18 Rooms and website use memory WP9 · p13
+19 Answers show their sources WP9 · p14
+20 Retrieval before imports WP0 · p4
+21 Fix the model service first WP1 · p18
+22 Stop reloading the whole chat WP8 · p16
+23 Recent, summarised, recalled WP8 · p16
+24 Search inside large attachments WP8 · p16
+25 Rooms get a real budget WP8 · p16
+26 Ceilings from model and plan WP8 · p11
+27 Website chat keeps a hard cap WP8 · p11
+28 A data class on every memory WP9 · p12
+29 Off until opt-in, per buddy WP9 · p12
+30 Signing in is not memory access WP9 · p12
+31 A partition per buddy WP11 · p15
+32 Team and room scope WP9 · p13
+33 Sensitive-data check before imports memory team
+34 Vectors go on account deletion WP11 · p15
+35 Retire dead memory code WP12 · p7
+36 Missing sources and sign-off people · WP0
+37 Four tests to add WP2, 9 · p14, 19
+38 Owners to name people · WP0
+39 What memory needs from others WP1 · p18
+40 Imports keep evidence only memory team
+41 Keep what is right nothing to build
+42 Two shelves WP3 · p6
+43 Index the OKF files WP10 · p17
+44 One search over both WP6 · p9
+45 One topic per file writing rule
+46 Headings are chunk boundaries WP10 · p17
+47 Labels on top WP10 · p17
+48 An owner and a review date WP10 · p17
+49 A data class on every file WP10 · p17
+50 Folders mean areas WP10 · p17
+51 The files are the truth WP10 · p17
+52 Answers cite the file WP10 · p17
+N O T E Four of the 52 need people, not code: 36 and 38 are decisions, 33 and 40 belong to the memory team's own plan.
