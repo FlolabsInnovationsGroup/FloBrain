@@ -1,4 +1,6 @@
 from rest_framework import serializers
+
+from flobrain.sanitize import PlainTextField
 from .models import CalendarEvent, Todo
 
 
@@ -45,12 +47,16 @@ class TodoSerializer(serializers.ModelSerializer):
 
 
 class TodoCreateSerializer(serializers.ModelSerializer):
+    title = PlainTextField(multiline=False, max_length=255)
+
     class Meta:
         model = Todo
         fields = ["title"]
 
 
 class TodoUpdateSerializer(serializers.ModelSerializer):
+    title = PlainTextField(multiline=False, max_length=255, required=False)
+
     class Meta:
         model = Todo
         fields = ["title", "completed"]
@@ -71,7 +77,6 @@ from datetime import time as _time  # noqa: E402
 
 from teams.models import Team, TeamMember  # noqa: E402
 
-from flobrain.sanitize import PlainTextField  # noqa: E402
 
 from .conferencing import provider_for_url, validate_join_url  # noqa: E402
 from .models import MeetingAttendee  # noqa: E402
