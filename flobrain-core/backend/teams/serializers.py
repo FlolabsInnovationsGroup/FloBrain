@@ -62,7 +62,7 @@ class TeamListSerializer(serializers.ModelSerializer):
     class Meta:
         model = Team
         fields = [
-            "id", "name", "description", "lead",
+            "id", "name", "color", "description", "lead",
             "member_count", "progress", "completed_tasks", "total_tasks",
             "created_at",
         ]
@@ -193,6 +193,7 @@ class TeamDetailSerializer(serializers.ModelSerializer):
         fields = [
             "id",
             "name",
+            "color",
             "description",
             "department",
             "lead",

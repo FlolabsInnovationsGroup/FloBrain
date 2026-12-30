@@ -13,6 +13,8 @@ from django.utils import timezone
 from notifications.services import notify
 from users.models import User
 
+from meetings.models import MeetingReminder
+
 from .models import CalendarEvent, CalendarReminderLog, MeetingAttendee
 from .recurrence import occurrences
 
@@ -210,4 +212,59 @@ def send_calendar_reminders():
             logger.exception(
                 "Could not process calendar reminders",
                 extra={"event_id": event.id},
+            )
+
+    _send_due_meeting_reminders(now, retry_window_start)
+
+
+def _send_due_meeting_reminders(now, retry_window_start):
+    """Email and notify only the user who asked to be reminded.
+
+    ``CalendarReminderLog`` still blocks a second send for the same event,
+    occurrence, minutes, and address. Deleting the ``MeetingReminder`` row
+    does not remove a log entry that already went out.
+    """
+    # minutes_before is at most 30, so a due reminder's occurrence sits
+    # between the retry window and 30 minutes from now.
+    due = MeetingReminder.objects.filter(
+        occurrence_start__gte=retry_window_start,
+        occurrence_start__lte=now + timedelta(minutes=30),
+    ).select_related("event", "user")
+
+    for reminder in due:
+        recipient = reminder.user.email
+        if not recipient:
+            continue
+
+        reminder_at = reminder.occurrence_start - timedelta(
+            minutes=reminder.minutes_before
+        )
+        if not (retry_window_start <= reminder_at <= now):
+            continue
+
+        try:
+            sent = _send_event_reminder(
+                reminder.event,
+                reminder.occurrence_start,
+                reminder.minutes_before,
+                recipient,
+            )
+            if sent:
+                notify(
+                    user=reminder.user,
+                    type="meeting_reminder",
+                    title="Meeting reminder",
+                    message=(
+                        f'"{reminder.event.title}" starts in '
+                        f"{reminder.minutes_before} minutes."
+                    ),
+                    link=f"/meetings/{reminder.event.id}",
+                )
+        except Exception:
+            logger.exception(
+                "Meeting reminder failed",
+                extra={
+                    "event_id": reminder.event_id,
+                    "user_id": reminder.user_id,
+                },
             )
