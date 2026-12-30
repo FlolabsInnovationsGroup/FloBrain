@@ -7,10 +7,51 @@ Rule: a test leaves ``self.skipTest`` only in the PR, by the owning seat, that i
 Each docstring quotes the acceptance criterion it proves. Keep the docstrings.
 """
 from django.test import SimpleTestCase, TestCase, override_settings
+from rest_framework.test import APIClient
 
+from teams.models import Team, TeamMember
 from universal_memory.api.serializers.imports import CreateImportSerializer
-from universal_memory.services import jobs
+from universal_memory.models import CanonicalMemory, ImportJob, MemoryCandidate, MemoryEvent, ProcessingPolicy
+from universal_memory.models.memories import claim_hash
+from universal_memory.services import authz, jobs
 from universal_memory.services.ingestion import fingerprint
+from users.jwt_utils import make_access_token
+from users.models import User
+
+ME = "/api/v2/me/memory/imports/"
+SECRET = "ZZ-SUBMITTED-TEXT-MARKER-7f3a"
+
+
+def org(team_id):
+    return f"/api/v2/orgs/{team_id}/memory/imports/"
+
+
+@override_settings(ROOT_URLCONF="universal_memory.urls_testing")
+class ImportApiTestCase(TestCase):
+    """Invented people: Anna (lead of Red), Dora (intern of Red), Eve (no team)."""
+
+    def setUp(self):
+        self.anna = User.objects.create(email="anna@example.test")
+        self.dora = User.objects.create(email="dora@example.test")
+        self.eve = User.objects.create(email="eve@example.test")
+        self.red = Team.objects.create(name="Red", created_by=self.anna)
+        TeamMember.objects.create(team=self.red, user=self.anna, role="lead")
+        TeamMember.objects.create(team=self.red, user=self.dora, role="intern")
+
+    def client_for(self, user):
+        client = APIClient()
+        client.credentials(HTTP_AUTHORIZATION=f"Bearer {make_access_token(str(user.id))}")
+        return client
+
+    def submit(self, user, body=None, url=ME, key=None):
+        body = body if body is not None else {"method": "paste", "content": "I drink oolong tea."}
+        headers = {"HTTP_IDEMPOTENCY_KEY": key} if key is not None else {}
+        return self.client_for(user).post(url, body, format="json", **headers)
+
+    def job_in(self, state, user=None, **fields):
+        response = self.submit(user or self.anna)
+        ImportJob.objects.filter(id=response.data["id"]).update(state=state, **fields)
+        return ImportJob.objects.get(id=response.data["id"])
 
 W, O, S = "worker", "owner", "service"
 
@@ -44,18 +85,44 @@ CONTRACT_ROWS = {
 }
 
 
-class S13ImportJobsTests(TestCase):
+class S13ImportJobsTests(ImportApiTestCase):
     def test_submit_returns_job_id(self):
         """S1.3: A user can submit material and receive a job ID."""
-        self.skipTest("S1.3 not implemented")
+        response = self.submit(self.anna)
+        self.assertEqual(response.status_code, 201)
+        job = ImportJob.objects.get(id=response.data["id"])
+        self.assertEqual((job.created_by_id, job.state, job.method), (self.anna.id, "created", "paste"))
+        self.assertEqual(str(job.space_id), response.data["space_id"])
+        self.assertEqual(job.space_id, authz.resolve_personal_space(self.anna).space_id)
+        self.assertNotIn("input_text", response.data)
+        self.assertNotIn("content", response.data)
 
     def test_foreign_job_is_404(self):
         """S1.3: A user cannot inspect another user's job."""
-        self.skipTest("S1.3 not implemented")
+        job_id = self.submit(self.anna).data["id"]
+        eve = self.client_for(self.eve)
+        for response in (
+            eve.get(f"{ME}{job_id}/"),
+            eve.post(f"{ME}{job_id}/retry/", {}, format="json"),
+            eve.post(f"{ME}{job_id}/cancel/", {}, format="json"),
+            eve.get(f"{org(self.red.id)}{job_id}/"),
+        ):
+            self.assertEqual((response.status_code, response.data["code"]), (404, "not_found"))
+        self.assertEqual(eve.get(ME).data["results"], [])
+        self.assertEqual(ImportJob.objects.get(id=job_id).state, "created")
 
     def test_idempotency_key_prevents_duplicate_jobs(self):
         """S1.3: Duplicate requests with the same idempotency key do not create duplicate jobs."""
-        self.skipTest("S1.3 not implemented")
+        first = self.submit(self.anna, key="key-1")
+        again = self.submit(self.anna, key="key-1")
+        self.assertEqual((first.status_code, again.status_code), (201, 200))
+        self.assertEqual(first.data["id"], again.data["id"])
+        self.assertEqual(ImportJob.objects.filter(created_by=self.anna).count(), 1)
+        other_body = self.submit(self.anna, {"method": "paste", "content": "Something else."}, key="key-1")
+        other_space = self.submit(self.anna, url=org(self.red.id), key="key-1")
+        for response in (other_body, other_space):
+            self.assertEqual((response.status_code, response.data["code"]), (409, "idempotency_conflict"))
+        self.assertEqual(self.submit(self.eve, key="key-1").status_code, 201)  # keys are per user
 
     def test_invalid_transition_rejected(self):
         """S1.3: Invalid state transitions are rejected."""
@@ -74,11 +141,114 @@ class S13ImportJobsTests(TestCase):
 
     def test_failed_job_retry_is_safe(self):
         """S1.3: Failed jobs can be retried safely where permitted."""
-        self.skipTest("S1.3 not implemented")
+        job = self.job_in("failed", error={"code": "extraction_failed", "message": "x", "retryable": True})
+        anna = self.client_for(self.anna)
+        response = anna.post(f"{ME}{job.id}/retry/", {}, format="json")
+        self.assertEqual(response.status_code, 202)
+        self.assertEqual((response.data["state"], response.data["attempt"], response.data["error"]), ("created", 2, None))
+        again = anna.post(f"{ME}{job.id}/retry/", {}, format="json")  # created -> created is not a move
+        self.assertEqual((again.status_code, again.data["code"]), (409, "invalid_state_transition"))
+        ImportJob.objects.filter(id=job.id).update(state="failed", attempt=3)
+        spent = anna.post(f"{ME}{job.id}/retry/", {}, format="json")
+        self.assertEqual((spent.status_code, ImportJob.objects.get(id=job.id).attempt), (409, 3))
+        events = MemoryEvent.objects.filter(import_job=job)
+        self.assertEqual(events.filter(event_type="job.retried").count(), 1)
+        self.assertEqual(
+            events.get(event_type="job.state_changed").payload, {"from": "failed", "to": "created", "attempt": 2}
+        )
+        partial = self.job_in("partially_completed")
+        self.assertEqual(anna.post(f"{ME}{partial.id}/retry/", {}, format="json").status_code, 202)
 
     def test_error_envelope_has_no_content(self):
         """S1.3: [03-CONTRACTS.md section 1.1] Error responses use the envelope and never echo submitted content."""
-        self.skipTest("S1.3 not implemented")
+        responses = [
+            self.submit(self.anna, {"method": "paste", "content": SECRET * 10_000}),
+            self.submit(self.anna, {"method": "paste", "content": "ok", "notes": SECRET}),
+            self.submit(self.anna, {"method": "manual", "content": SECRET}),
+            self.submit(self.anna, {"method": SECRET, "content": "ok"}),
+            self.submit(self.anna, key="k" * 129),
+            self.submit(self.dora, {"method": "paste", "content": SECRET}, url=org(self.red.id)),
+            self.submit(self.eve, {"method": "paste", "content": SECRET}, url=org(self.red.id)),
+            APIClient().post(ME, {"method": "paste", "content": SECRET}, format="json"),
+        ]
+        self.submit(self.anna, {"method": "paste", "content": SECRET}, key="dup")
+        responses.append(self.submit(self.anna, {"method": "paste", "content": SECRET + "!"}, key="dup"))
+        for response in responses:
+            with self.subTest(status=response.status_code):
+                self.assertGreaterEqual(response.status_code, 400)
+                self.assertIn("detail", response.data)
+                self.assertIn("code", response.data)
+                self.assertNotIn(SECRET, response.content.decode())
+
+
+class S13ImportApiTests(ImportApiTestCase):
+    def test_list_is_paged_filtered_and_scoped(self):
+        for _ in range(3):
+            self.submit(self.anna)
+        self.submit(self.anna, url=org(self.red.id))
+        self.job_in("failed")
+        anna = self.client_for(self.anna)
+        page = anna.get(ME, {"page_size": 2})
+        self.assertEqual((len(page.data["results"]), page.data["pagination"]["count"]), (2, 4))
+        self.assertEqual(len(anna.get(ME, {"state": "failed"}).data["results"]), 1)
+        self.assertEqual(anna.get(ME, {"state": "nope"}).status_code, 400)
+        self.assertEqual(anna.get(org(self.red.id)).data["pagination"]["count"], 1)
+
+    def test_cancel_ends_the_job_and_forgets_the_text(self):
+        job_id = self.submit(self.anna).data["id"]
+        anna = self.client_for(self.anna)
+        response = anna.post(f"{ME}{job_id}/cancel/", {}, format="json")
+        self.assertEqual((response.status_code, response.data["state"]), (200, "cancelled"))
+        self.assertIsNotNone(response.data["finished_at"])
+        self.assertEqual(ImportJob.objects.get(id=job_id).input_text, "")
+        self.assertEqual(anna.post(f"{ME}{job_id}/cancel/", {}, format="json").status_code, 409)
+
+    def test_cancel_in_review_skips_pending_candidates(self):
+        job = self.job_in("review_required")
+        claim = {"kind": "preference", "subject": "user", "predicate": "drinks", "value": "oolong"}
+        candidate = MemoryCandidate.objects.create(
+            space_id=job.space_id, import_job=job, claim_type="explicit", confidence=0.9,
+            dedup_key=claim_hash(**claim), **claim,
+        )
+        self.client_for(self.anna).post(f"{ME}{job.id}/cancel/", {}, format="json")
+        candidate.refresh_from_db()
+        self.assertEqual(candidate.status, "skipped")
+
+    def test_intern_may_read_but_not_submit(self):
+        url = org(self.red.id)
+        self.assertEqual(self.client_for(self.dora).get(url).status_code, 200)
+        self.assertEqual(self.submit(self.dora, url=url).status_code, 403)
+        self.assertEqual(self.submit(self.anna, url=url).status_code, 201)
+
+    def test_manual_claim_becomes_one_memory(self):
+        body = {"method": "manual", "claim": {"kind": "preference", "subject": "user",
+                                              "predicate": "drinks", "value": "oolong", "tags": ["tea"]}}
+        first = self.submit(self.anna, body, key="m-1")
+        self.assertEqual((first.status_code, first.data["state"], first.data["counts"]["applied"]), (201, "completed", 1))
+        self.assertEqual(self.submit(self.anna, body, key="m-1").data["id"], first.data["id"])
+        self.assertEqual(CanonicalMemory.objects.filter(space_id=first.data["space_id"]).count(), 1)
+
+    def test_request_policy_can_only_be_stricter(self):
+        space_id = authz.resolve_personal_space(self.anna).space_id
+        ProcessingPolicy.objects.create(space_id=space_id, name="mine", allow_external_extraction=False)
+        loose = self.submit(self.anna, {"method": "paste", "content": "x", "policy": {"allow_external_extraction": True}})
+        self.assertFalse(loose.data["policy"]["allow_external_extraction"])
+        strict = self.submit(self.eve, {"method": "paste", "content": "x", "policy": {"allow_external_extraction": False}})
+        self.assertFalse(strict.data["policy"]["allow_external_extraction"])
+        self.assertTrue(self.submit(self.eve).data["policy"]["allow_external_extraction"])
+
+    def test_move_sets_times_and_records_ids_only(self):
+        job_id = self.submit(self.anna).data["id"]
+        job = jobs.move(job_id, "validating", actor=jobs.WORKER)
+        self.assertIsNotNone(job.started_at)
+        self.assertIsNone(job.finished_at)
+        with self.assertRaises(jobs.InvalidTransition):
+            jobs.move(job_id, "completed", actor=jobs.WORKER)
+        event = MemoryEvent.objects.get(import_job_id=job_id, event_type="job.state_changed")
+        self.assertEqual(event.payload, {"from": "created", "to": "validating", "attempt": 1})
+        self.assertIsNone(event.actor)
+        created = MemoryEvent.objects.get(import_job_id=job_id, event_type="job.created")
+        self.assertNotIn("oolong", str(created.payload))
 
 
 class S13StateMachineRulesTests(SimpleTestCase):

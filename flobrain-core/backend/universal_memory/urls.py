@@ -8,7 +8,10 @@ The flag is read once, when this module is imported, so
 use ``@override_settings(ROOT_URLCONF="universal_memory.urls_testing")``.
 """
 from django.conf import settings
+from django.urls import include, path
 
-routes = []
+routes = [
+    path("", include("universal_memory.api.routes.imports")),
+]
 
 urlpatterns = routes if settings.UM_ENABLED else []

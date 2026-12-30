@@ -4,6 +4,13 @@ Read this first every session. Update it before you stop. Commit it with the cod
 
 ## Current task
 
+- 2026-12-30, Step 2 PR 2a: import endpoints. Branch `feat/memory-s1-3-import-api`, stacked on `feat/memory-s1-2-access-port` (#436). PR to `main`.
+  - Routes `me/memory/imports/` and `orgs/<org_id>/memory/imports/` (+ `<job_id>/`, `retry/`, `cancel/`), one line in `universal_memory/urls.py`.
+  - `services/jobs.py::move`: row lock, `transition`, `started_at`/`finished_at`, input text blanked at a terminal state (ADR-007), `job.state_changed` {from, to, attempt}.
+  - `services/ingestion.py`: `create_import_job` (Idempotency-Key per user; fingerprint includes the space), `retry_job`, `cancel_job` (pending candidates -> skipped), `get_job`, manual through M1's `create_manual`; `dispatch` is an empty hook for PR 2b.
+  - Un-skipped: the 5 remaining S1.3 skeletons; security tests 3 and 14.
+- Next, Step 2 PR 2b (approved 2026-12-30): `process_import_job`, `normalize_paste`, AI-service client, new setting `UM_EXTRACTION_TIMEOUT_S` = 900, and a `space` field on `MemoryCandidate` (human approved M3 adding it; tell M1 first, separate migration, see Next steps).
+
 - 2026-12-30, Step 1 of the 2-day plan: M2's access library wired into FloBrain. Branch `feat/memory-s1-2-access-port`, stacked on `feat/memory-s1-3-import-jobs` (PR #435). PR to `main`.
   - Copied unchanged except import lines from multi-modal-perception PR #44 commit `0ac16048`: `memory/access/{context,filters,resolve}.py`, `memory/database.py` -> `universal_memory/core/`.
   - New: `core/django_db.py` (`Database` over Django's connection), `core/directory.py` (`FloBrainDirectory`: users, `TeamMember` roles, `MemorySpace` made on first use; buddies, rooms, website answer none), `services/authz.py` (pack names: `resolve_*`, `recheck`, `job_payload`, `from_job`, `jobs_qs`, `candidates_qs`, `events_qs`, `memories_qs`), `api/scope.py` (`resolve_from_request`, `UMContextMixin`, JWT only).
@@ -18,6 +25,12 @@ Earlier (PR #435):
 
 ## Last green run
 
+- 2026-12-30, `feat/memory-s1-3-import-api` (on #436, #435, #419):
+  - `python manage.py check` -> `System check identified no issues (0 silenced).`
+  - `python manage.py makemigrations --check --dry-run` -> `No changes detected`
+  - `python manage.py test universal_memory.tests.test_s1_3_import_jobs` -> `Ran 28 tests in 0.737s  OK`
+  - `python manage.py test universal_memory` -> `Ran 206 tests in 22.516s  OK (skipped=115)`
+  - `python manage.py test --noinput` -> `Ran 1331 tests in 371.921s  OK (skipped=115)`
 - 2026-12-30, `feat/memory-s1-2-access-port` (on #435, #419):
   - `python manage.py check` -> `System check identified no issues (0 silenced).`
   - `python manage.py makemigrations --check --dry-run` -> `No changes detected`
@@ -59,6 +72,10 @@ Earlier (pack generator):
 - 2026-12-30 (approved): unknown request keys are a 400 `validation_error`, not silently dropped (forged `owner` fails loudly; security test 3).
 - 2026-12-30 (approved): `content` is not HTML-stripped (evidence quotes must match it); only control characters are removed. `title` uses `PlainTextField` (max 255, PROPOSED).
 - 2026-12-30 (approved): `normalize_paste` moves to PR 2, after M1's `adapters/base.py::NormalizedRecord` lands; no local copy.
+- 2026-12-30: choice fields answer "Not a valid choice." DRF's default repeats the submitted value, which `test_error_envelope_has_no_content` caught.
+- 2026-12-30: the request `policy` can only make the space policy stricter (`allow_external_extraction` false, `require_review` true), never looser. VERIFY: which `ProcessingPolicy` row applies to a space is not written down; the oldest row of the space, else the defaults.
+- 2026-12-30: an Idempotency-Key reused in another space (personal vs team) is a 409, because the fingerprint includes the space id.
+- 2026-12-30 (human approved): new setting `UM_EXTRACTION_TIMEOUT_S`, default 900 s; M3 may add the `space` field on `MemoryCandidate` itself if it integrates M1, M2 and M4 without merge conflicts.
 - PROPOSED caps awaiting confirmation: `title` 255; manual `claim.tags` 20 items x 64 chars. `UM_IMPORT_MAX_TEXT_CHARS` comes from M1's settings (default 200000).
 
 ## Architecture change of 2026-12-30: named memory spaces
@@ -98,6 +115,8 @@ Impact (not yet in any contract):
 - SQLite in tests ignores `select_for_update`; the concurrency gate for S1.5 must run on Postgres (`TransactionTestCase` + threads) and is skipped on SQLite with `connection.vendor`.
 - M2's raw SQL filters pass `str(uuid)` (with dashes). On SQLite Django stores UUIDs as 32 hex characters, so those filters match nothing there; Postgres is fine. Matters for Step 4 (M2's search over `DjangoDatabase`): convert ids in `DjangoDatabase` or run those tests on Postgres only. Not decided.
 - DRF's default authentication includes Session and Basic; `UMContextMixin` switches them off so only the FloBrain JWT counts.
+- ADR-007 blanks `input_text` at every terminal state, `failed` included. So a retried paste job has no text left to process; per the ADR the user re-imports. PR 2b must fail such a run cleanly (reason `input_gone`). Raise with the lead if retry of pasted text matters.
+- `title` in the create body has no column on `ImportJob`; it is validated and dropped. VERIFY with M1.
 - V2 list responses use `{"results", "pagination"}` (`activity/views.py:133-137`); legacy views use `{"error"}`; do not mix.
 
 ## Next steps

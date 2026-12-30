@@ -24,6 +24,8 @@ from universal_memory.models.choices import MemoryKind, Provider
 METHODS = (ImportJob.Method.PASTE, ImportJob.Method.TEXT, ImportJob.Method.MANUAL)
 
 # Same set as flobrain.sanitize: control characters except \t, \n, \r.
+# DRF's default choice error repeats the submitted value; ours does not.
+_NO_ECHO = {"invalid_choice": "Not a valid choice."}
 _CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 
@@ -68,7 +70,7 @@ class CandidateClaimSerializer(RejectUnknownFieldsMixin, serializers.Serializer)
     VERIFY: the pack never spells out ``CandidateClaim``; fields follow section 5.
     """
 
-    kind = serializers.ChoiceField(choices=MemoryKind.choices)
+    kind = serializers.ChoiceField(choices=MemoryKind.choices, error_messages=_NO_ECHO)
     subject = PlainTextField(max_length=255, multiline=False)
     predicate = PlainTextField(max_length=255, multiline=False)
     value = PlainTextField(max_length=4000)
@@ -79,10 +81,12 @@ class CandidateClaimSerializer(RejectUnknownFieldsMixin, serializers.Serializer)
 class CreateImportSerializer(RejectUnknownFieldsMixin, serializers.Serializer):
     """Body of ``POST {p}/imports/``."""
 
-    method = serializers.ChoiceField(choices=METHODS)
+    method = serializers.ChoiceField(choices=METHODS, error_messages=_NO_ECHO)
     content = ImportContentField(required=False)
     title = PlainTextField(max_length=255, multiline=False, required=False)  # PROPOSED cap
-    source_provider = serializers.ChoiceField(choices=Provider.choices, default=Provider.OTHER)
+    source_provider = serializers.ChoiceField(
+        choices=Provider.choices, default=Provider.OTHER, error_messages=_NO_ECHO
+    )
     policy = ImportPolicySerializer(required=False)
     claim = CandidateClaimSerializer(required=False)
 
@@ -108,3 +112,44 @@ class CreateImportSerializer(RejectUnknownFieldsMixin, serializers.Serializer):
             if "content" not in attrs:
                 raise serializers.ValidationError({"content": ["This field is required."]})
         return attrs
+
+
+_COUNT_KEYS = ("candidates", "approved", "applied", "skipped", "rejected", "conflicted", "failed")
+_PROGRESS_KEYS = ("total", "processed", "succeeded", "skipped", "failed")
+_POLICY_KEYS = ("require_review", "allow_external_extraction", "retain_raw_archive")
+
+
+class ImportJobSerializer(serializers.ModelSerializer):
+    """The ``ImportJob`` representation of ``03-CONTRACTS.md`` section 2.1. Never the submitted text."""
+
+    space_id = serializers.UUIDField(read_only=True)
+    progress = serializers.SerializerMethodField()
+    counts = serializers.SerializerMethodField()
+    error = serializers.SerializerMethodField()
+    policy = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ImportJob
+        fields = (
+            "id", "space_id", "method", "source_provider", "state", "attempt", "progress",
+            "counts", "error", "policy", "created_at", "started_at", "finished_at", "updated_at",
+        )
+        read_only_fields = fields
+
+    def get_progress(self, job):
+        progress = job.progress or {}
+        return {**{key: progress.get(key, 0) for key in _PROGRESS_KEYS},
+                "checkpoint": progress.get("checkpoint")}
+
+    def get_counts(self, job):
+        counts = job.counts or {}
+        return {key: counts.get(key, 0) for key in _COUNT_KEYS}
+
+    def get_error(self, job):
+        if not job.error:
+            return None
+        return {key: job.error.get(key) for key in ("code", "message", "retryable")}
+
+    def get_policy(self, job):
+        snapshot = job.policy_snapshot or {}
+        return {key: snapshot.get(key) for key in _POLICY_KEYS}
