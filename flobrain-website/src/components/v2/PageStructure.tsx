@@ -1,4 +1,3 @@
-
 "use client";
 
 import { Network, X } from "lucide-react";
@@ -66,7 +65,7 @@ export function PageStructure({ children, leftPanel, rightPanel }: PageStructure
     CREATE_ACTION_ITEMS.find((item) => isLeadershipNavActive(item.href, currentPath))?.label ??
     LEADERSHIP_NAV_ITEMS.find((item) => isLeadershipNavActive(item.href, currentPath))?.label ??
     SIDEBAR_NAV_ITEMS.find((item) => isSidebarNavActive(item.href, currentPath))?.label ??
-    "FloBrain";
+    tabLabel;
 
   useEffect(() => {
     for (const item of SIDEBAR_NAV_ITEMS) router.prefetch(item.href);
