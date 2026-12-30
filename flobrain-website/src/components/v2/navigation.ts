@@ -62,6 +62,8 @@ export function isLeadershipSection(pathname: string): boolean {
 /** True for any route that uses the FloBrain V2 shell (no V1 navbar/footer). */
 export function isV2ShellRoute(pathname: string): boolean {
   if (isLeadershipSection(pathname)) return true;
+  if (isPathActive("/my-profile", pathname)) return true;
+  if (isPathActive("/team-directory", pathname)) return true;
   return SIDEBAR_NAV_ITEMS.some((item) => isPathActive(item.href, pathname));
 }
 
@@ -73,6 +75,8 @@ export function showLeadershipSearch(pathname: string): boolean {
 /** Title shown on the workspace tab above the center panel. */
 export function workspaceTabLabel(pathname: string): string {
   if (isLeadershipSection(pathname)) return "Leadership";
+  if (isPathActive("/my-profile", pathname)) return "My Profile";
+  if (isPathActive("/team-directory", pathname)) return "Team Directory";
   if (isPathActive("/tasks", pathname)) return "My Tasks";
   if (isPathActive("/masterclass", pathname)) return "Masterclass";
   // Tab name from the "intern ai chat" frame.

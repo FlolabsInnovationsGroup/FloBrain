@@ -46,6 +46,9 @@ describe("V2 navigation active state", () => {
     expect(isV2ShellRoute("/tasks")).toBe(true);
     expect(isV2ShellRoute("/meetings")).toBe(true);
     expect(isV2ShellRoute("/masterclass")).toBe(true);
+    expect(isV2ShellRoute("/my-profile")).toBe(true);
+    expect(isV2ShellRoute("/my-profile/edit")).toBe(true);
+    expect(isV2ShellRoute("/team-directory/alex-morgan")).toBe(true);
 
     expect(isV2ShellRoute("/")).toBe(false);
     expect(isV2ShellRoute("/dashboard")).toBe(false);
@@ -59,5 +62,8 @@ describe("V2 navigation active state", () => {
     expect(workspaceTabLabel("/intern-dashboard")).toBe("Intern Dashboard");
     expect(workspaceTabLabel("/ai-buddies")).toBe("Intern Chat.ai");
     expect(workspaceTabLabel("/ai-buddies/rooms/abc")).toBe("Intern Chat.ai");
+    expect(workspaceTabLabel("/my-profile")).toBe("My Profile");
+    expect(workspaceTabLabel("/my-profile/edit")).toBe("My Profile");
+    expect(workspaceTabLabel("/team-directory/alex-morgan")).toBe("Team Directory");
   });
 });
