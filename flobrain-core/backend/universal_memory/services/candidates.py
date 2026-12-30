@@ -5,18 +5,33 @@ must be exactly the source text at its span, or the draft is dropped. Nothing in
 draft can set the space, job, status or sensitivity. Saving twice is harmless: one
 row per ``(import_job, dedup_key)``.
 
-Not yet: the suggested area of life (``space``), which needs a column (Step 2b,
-waiting on M1).
+M4's suggested area of life (``space``) is kept as ``category`` with ``space_is_new``
+(M1's columns). It becomes a ``MemoryCategory`` only when the user approves (M1's domain service).
 """
 from __future__ import annotations
 
 from universal_memory.models import MemoryCandidate
 from universal_memory.models.choices import MemoryKind
 from universal_memory.models.memories import claim_hash
-from universal_memory.services.domain import MAX_VALUE_CHARS
+from universal_memory.services.domain import MAX_CATEGORY_CHARS, MAX_VALUE_CHARS
 
 _TEXT_LIMITS = (("subject", 255), ("predicate", 255), ("value", MAX_VALUE_CHARS))
 _ACTIONS = {MemoryCandidate.Action.ADD, MemoryCandidate.Action.REVIEW}
+MAX_TAGS, MAX_TAG_CHARS = 20, 64  # PROPOSED, the same caps as manual claims
+
+
+def _space(draft) -> tuple[str, bool]:
+    """A bad or missing name becomes "" (M1's domain service then uses "Other")."""
+    name = _text(draft.get("space"), MAX_CATEGORY_CHARS)
+    name = " ".join(name.split()) if name else ""
+    return name, bool(name) and draft.get("space_is_new") is True
+
+
+def _tags(value) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    tags = [tag.strip() for tag in value if isinstance(tag, str) and tag.strip() and len(tag) <= MAX_TAG_CHARS]
+    return list(dict.fromkeys(tags))[:MAX_TAGS]
 
 
 def _text(value, limit: int) -> str | None:
@@ -57,7 +72,9 @@ def _claim(draft, record, texts) -> dict | None:
         return None
     language = draft.get("language")
     action = draft.get("recommended_action")
+    category, space_is_new = _space(draft)
     return {
+        "category": category, "space_is_new": space_is_new, "tags": _tags(draft.get("tags")),
         **fields, "kind": draft["kind"], "claim_type": draft["claim_type"], "confidence": float(confidence),
         "language": language if isinstance(language, str) and 0 < len(language) <= 8 else "en",
         "recommended_action": action if action in _ACTIONS else MemoryCandidate.Action.REVIEW,

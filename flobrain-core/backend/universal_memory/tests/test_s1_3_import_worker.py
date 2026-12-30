@@ -12,9 +12,10 @@ from django.test import SimpleTestCase, TestCase, override_settings
 from rest_framework.test import APIClient
 
 from teams.models import Team, TeamMember
-from universal_memory.models import ImportJob, MemoryCandidate, MemoryEvent, MemorySpace
+from universal_memory.models import CanonicalMemory, ImportJob, MemoryCandidate, MemoryCategory, MemoryEvent, MemorySpace
 from universal_memory.services import ai_service, authz, ingestion
 from universal_memory.services.ai_service import AIServiceError
+from universal_memory.services.domain import MemoryDomainService
 from universal_memory.tasks.imports import run_import
 from users.jwt_utils import make_access_token
 from users.models import User
@@ -73,7 +74,9 @@ class ProcessImportJobTests(WorkerTestCase):
         self.assertEqual(candidate.evidence[0]["conversation_id"], f"paste:{job.id}")
         sent_records = called.call_args.args[0]
         self.assertEqual(sent_records[0].messages[0].text, TEXT)
-        self.assertIsNone(called.call_args.kwargs["spaces"])  # M4's starter spaces for now
+        spaces = called.call_args.kwargs["spaces"]
+        self.assertCountEqual([item["key"] for item in spaces],
+                         ["About me", "Academics", "Work", "Home", "Health", "Money", "Other"])
         moves = list(MemoryEvent.objects.filter(import_job=job, event_type="job.state_changed")
                      .order_by("id").values_list("payload__to", flat=True))
         self.assertEqual(moves, ["validating", "parsing", "extracting", "reconciling", "review_required"])
@@ -144,6 +147,49 @@ class ProcessImportJobTests(WorkerTestCase):
         job, ctx = self.make_job()
         self.run_with(job, ctx, {"drafts": [], "failed": gone})
         self.assertEqual((job.state, job.error["code"]), ("failed", "extraction_unavailable"))
+
+
+class SuggestedSpaceTests(WorkerTestCase):
+    """M4 suggests an area of life; M1's columns keep it; M1's approval files the memory (S1.5 uses this)."""
+
+    def saved(self, **changes):
+        job, ctx = self.make_job()
+        self.run_with(job, ctx, {"drafts": [draft("I prefer Python", **changes)]})
+        return MemoryCandidate.objects.get(import_job=job), ctx
+
+    def test_known_space_new_space_and_bad_names(self):
+        cases = [
+            ({"space": "Work", "space_is_new": False}, ("Work", False)),
+            ({"space": "  drone   racing ", "space_is_new": True}, ("drone racing", True)),
+            ({"space": "x" * 65, "space_is_new": True}, ("", False)),
+            ({"space": 7, "space_is_new": True}, ("", False)),
+            ({"space": "Work", "space_is_new": "yes"}, ("Work", False)),
+        ]
+        for changes, expected in cases:
+            with self.subTest(changes=changes):
+                candidate, _ = self.saved(**changes)
+                self.assertEqual((candidate.category, candidate.space_is_new), expected)
+
+    def test_tags_are_kept_clean_and_capped(self):
+        candidate, _ = self.saved(tags=["tea", " tea ", "", 5, "t" * 65] + [f"t{n}" for n in range(30)])
+        self.assertEqual(candidate.tags[:2], ["tea", "t0"])
+        self.assertEqual(len(candidate.tags), 20)
+
+    def test_a_team_without_spaces_sends_an_empty_list(self):
+        team = Team.objects.create(name="Red", created_by=self.anna)
+        TeamMember.objects.create(team=team, user=self.anna, role="lead")
+        job, ctx = self.make_job(authz.resolve_org_space(self.anna, team.id))
+        self.assertEqual(self.run_with(job, ctx).call_args.kwargs["spaces"], [])
+
+    def test_approval_files_the_memory_and_creates_a_new_space_only_then(self):
+        service = MemoryDomainService()
+        known, ctx = self.saved(space="Work")
+        memory = CanonicalMemory.objects.get(id=service.approve_candidate(ctx, known.id, actor_id=self.anna.id).memory_id)
+        self.assertEqual(memory.category.name, "Work")
+        new, ctx = self.saved(space="drone_racing", space_is_new=True, value="Rust", predicate="also prefers")
+        self.assertFalse(MemoryCategory.objects.filter(space_id=ctx.space_id, name="drone_racing").exists())
+        memory = CanonicalMemory.objects.get(id=service.approve_candidate(ctx, new.id, actor_id=self.anna.id).memory_id)
+        self.assertEqual(memory.category.name, "drone_racing")
 
 
 @override_settings(ROOT_URLCONF="universal_memory.urls_testing")

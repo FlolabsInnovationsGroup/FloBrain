@@ -12,18 +12,15 @@ from uuid import UUID
 from teams.models import Team, TeamMember
 from universal_memory.core.access.resolve import BuddyGrant, OrgSpace
 from universal_memory.models import MemorySpace
+from universal_memory.services.spaces import ensure_personal_space
 from users.models import User
 
 
 class FloBrainDirectory:
     def personal_space(self, user_id: UUID) -> UUID | None:
-        """Made on first use. None when the account no longer exists."""
-        if not User.objects.filter(id=user_id).exists():
-            return None
-        space, _ = MemorySpace.objects.get_or_create(
-            kind=MemorySpace.Kind.PERSONAL, owner_user_id=user_id
-        )
-        return space.id
+        """Made on first use, with the starter spaces (M1). None when the account no longer exists."""
+        user = User.objects.filter(id=user_id).first()
+        return None if user is None else ensure_personal_space(user).id
 
     def org_space(self, org_id: int) -> OrgSpace | None:
         """Made on first use. None when the team does not exist."""

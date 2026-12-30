@@ -4,6 +4,13 @@ Read this first every session. Update it before you stop. Commit it with the cod
 
 ## Current task
 
+- 2026-12-30, Step 2 follow-up: suggested spaces. Branch `feat/memory-s1-3-candidate-space`, stacked on `feat/memory-s1-3-import-worker` (#438). PR to `main`.
+  - M1 added the columns in #419 (`2fca478b`): `MemoryCandidate.category` (name), `space_is_new`, `tags`; `MemoryCategory`; `services/spaces.py::ensure_personal_space` with seven starters. **No M3 model change or migration.**
+  - The whole M3 stack was rebased onto `2fca478b` (no conflicts; old heads kept as local `backup/*-pre-rebase`).
+  - `FloBrainDirectory.personal_space` now calls `ensure_personal_space`, so a new user gets the starter spaces.
+  - The worker sends the owner's spaces to M4 (`{"key": name, "description"}`, at most 100; a team without spaces sends `[]`, which M4 reads as only "other").
+  - `persist_drafts` keeps M4's `space` as `category`, `space_is_new` only when M4 says exactly `true`, and cleaned `tags` (20 x 64, PROPOSED).
+
 - 2026-12-30, Step 2 PR 2b: background job. Branch `feat/memory-s1-3-import-worker`, stacked on `feat/memory-s1-3-import-api` (#437). PR to `main`.
   - `tasks/imports.py::process_import_job` (`run_import`): `from_job`, checks (text present, `allow_external_extraction`, not `private_only`), `recheck` before sending, then `ai_service.extract`; drafts saved; `review_required`, `partially_completed` or `failed` with a fixed error code. Stops quietly if the owner cancelled.
   - `services/ai_service.py`: `POST {MULTIMODAL_SERVICE_URL}/memory/extract`, Bearer `MULTIMODAL_API_KEY`, https or loopback only (`credentials_allowed`), timeout `UM_EXTRACTION_TIMEOUT_S`; M4 error codes mapped to a fixed list.
@@ -33,6 +40,12 @@ Earlier (PR #435):
 
 ## Last green run
 
+- 2026-12-30, `feat/memory-s1-3-candidate-space` (on #438, all rebased on #419 `2fca478b`):
+  - `python manage.py check` -> `System check identified no issues (0 silenced).`
+  - `python manage.py makemigrations --check --dry-run` -> `No changes detected`
+  - `python manage.py test universal_memory.tests.test_s1_3_import_worker` -> `Ran 17 tests in 1.145s  OK`
+  - `python manage.py test universal_memory` -> `Ran 241 tests in 26.794s  OK (skipped=116)`
+  - `python manage.py test --noinput` -> `Ran 1366 tests in 350.366s  OK (skipped=116)`
 - 2026-12-30, `feat/memory-s1-3-import-worker` (on #437):
   - `python manage.py check` -> `System check identified no issues (0 silenced).`
   - `python manage.py makemigrations --check --dry-run` -> `No changes detected`
@@ -132,7 +145,7 @@ Impact (not yet in any contract):
 - ADR-007 blanks `input_text` at every terminal state, `failed` included. So a retried paste job has no text left to process; per the ADR the user re-imports. PR 2b must fail such a run cleanly (reason `input_gone`). Raise with the lead if retry of pasted text matters.
 - `title` in the create body has no column on `ImportJob`; it is validated and dropped. VERIFY with M1.
 - M4's kinds, claim types and `recommended_action` values match M1's choices exactly (checked against #44 `memory/extraction/schema.py`).
-- `extracting -> partially_completed` is terminal, so candidates of such a job cannot reach `review_required` through the state table. S1.5 must decide whether they can still be reviewed.
+- `extracting -> partially_completed` is terminal, so candidates of such a job cannot reach `review_required` through the state table. M3 recommendation for S1.5 (2026-12-30, to confirm): when some parts failed but candidates exist, the worker goes `reconciling -> review_required` and records the failures in `progress.failed`; when the last candidate is reviewed, the owner's move is `review_required -> partially_completed` (an existing row, "some failed"). `extracting -> partially_completed` stays for archives (S2.3). No contract row changes.
 - V2 list responses use `{"results", "pagination"}` (`activity/views.py:133-137`); legacy views use `{"error"}`; do not mix.
 
 ## Next steps

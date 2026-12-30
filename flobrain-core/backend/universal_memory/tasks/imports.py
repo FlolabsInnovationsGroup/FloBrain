@@ -10,7 +10,7 @@ from __future__ import annotations
 from celery import shared_task
 
 from universal_memory.events.emit import record_event
-from universal_memory.models import ImportJob, MemoryEvent, Sensitivity
+from universal_memory.models import ImportJob, MemoryCategory, MemoryEvent, Sensitivity
 from universal_memory.services import ai_service, authz, jobs
 from universal_memory.services.candidates import persist_drafts
 from universal_memory.services.ingestion import normalize_paste
@@ -24,6 +24,15 @@ FAILURES = {
     "extraction_unavailable": ("The AI service is not available. Try again later.", True),
     "extraction_failed": ("The AI service could not read this text.", False),
 }
+
+
+MAX_SPACES = 100  # M4's limit per request (docs/memory/README.md)
+
+
+def owner_spaces(space_id) -> list[dict]:
+    """The owner's areas of life, as M4 expects them. An empty list means only "other"."""
+    rows = MemoryCategory.objects.filter(space_id=space_id).order_by("created_at", "name")[:MAX_SPACES]
+    return [{"key": row.name, "description": row.description} for row in rows]
 
 
 class _Stop(Exception):
@@ -77,7 +86,7 @@ def run_import(job_id: str, payload: dict) -> None:
                 [record],
                 policy={"allow_external_extraction": True, "require_review": True,
                         "default_sensitivity": job.space.default_sensitivity},
-                spaces=None,  # M4's starter spaces until FloBrain stores the user's own list
+                spaces=owner_spaces(job.space_id),
             )
         except ai_service.AIServiceError as exc:
             return _fail(job.id, "extraction_unavailable" if exc.retryable else "extraction_failed", ctx)
