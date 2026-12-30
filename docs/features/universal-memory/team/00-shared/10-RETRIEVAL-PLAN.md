@@ -33,7 +33,7 @@ Decisions C36 asks to confirm with the platform owner: ADR-002, ADR-003, ADR-004
 | 2 | Hybrid RAG, multi-query, AI rerank | R5, R6, R7 | M2, M3, M4 | M6, M7 |
 | 3 | Multi-index RAG with a router | R3, R6 | M1, M3 | M6, M7 |
 | 4 | Keyword search over every memory | R5 | M2 | M6 |
-| 5 | Topics (category) on memories | S1.1 column, R4 filter | M1, M2 | M2, M6 |
+| 5 | Topics (category) on memories | S1.1 table (ADR-024), R4 filter | M1, M2 | M2, M6 |
 | 6 | Filter first, then search (filters in SQL) | R5 | M2 | M6 |
 | 7 | One question set | R2 | M4 | M6 |
 | 8 | A clean move off ChromaDB | R3, R12 | M1 | M6, M10 |

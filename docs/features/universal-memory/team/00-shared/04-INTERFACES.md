@@ -94,7 +94,8 @@ class MemoryDomainService:
 
     def approve_candidate(self, ctx: "AuthContext", candidate_id: UUID, *, edits: dict | None = None,
                           actor_id: UUID) -> CommitResult: ...
-    # Scope memory:approve. edits: kind, subject, predicate, value, tags; anything else is InvalidClaim.
+    # Scope memory:approve. edits: kind, subject, predicate, value, tags, category (a name), space_is_new;
+    # anything else is InvalidClaim, and so is an unknown category without space_is_new (03-CONTRACTS.md 3.9).
     # transactional: locks candidate, validates evidence refs, applies edits, creates CanonicalMemory +
     # SourceEvidence rows, sets candidate.status="applied", committed_memory, emits memory.created/approved.
     # Idempotent: an already-applied candidate returns CommitResult(created=False, outcome="applied").
@@ -102,6 +103,7 @@ class MemoryDomainService:
 
     def create_manual(self, ctx: "AuthContext", claim: "CandidateClaim", *, tags: list[str], actor_id: UUID) -> UUID: ...
     # Scope memory:propose (ADR-012). Returns the existing memory's id when the space already holds the claim.
+    # The memory goes into the category "Other".
     # creates ImportJob(method="manual") + candidate(claim_type="explicit") + approve_candidate in one transaction.
 
     def update_memory(self, ctx: "AuthContext", memory_id: UUID, *, changes: dict, expected_version: int,
@@ -123,6 +125,8 @@ The service checks `ctx.scopes` and filters by `ctx.space_id`; it does not re-re
 Also from M1: `universal_memory/events/emit.py::record_event(space, event_type: str, *, actor=None, memory=None, candidate=None, import_job=None, payload: dict | None = None, request_id: str = "") -> MemoryEvent`. It raises `ValueError` on an unknown `event_type`, on a row from another space, and on payload keys named `value`, `quote`, `content`, `input_text` at any depth. It checks key names only: never put text under another key.
 
 And: `universal_memory/models/__init__.py::claim_hash(kind, subject, predicate, value) -> str` for `content_hash` and `dedup_key`; `universal_memory/policies/defaults.py::policy_snapshot(policy=None) -> dict` for `ImportJob.policy_snapshot`.
+
+And: `universal_memory/services/spaces.py::ensure_personal_space(user) -> MemorySpace`, which creates the personal space with its seven starter categories on first use and is safe to call on every request.
 
 Stub strategy for consumers before M1 lands: `tests/fakes.py::FakeDomainService` with the same methods backed by dicts, returning `CommitResult`. M3's review tests inject it; M4 does not call the domain service.
 
@@ -154,7 +158,7 @@ class AuthContext:
     request_id: str = ""
 
 def resolve_personal_space(user) -> AuthContext: ...
-# get_or_create the user's MemorySpace(kind="personal") (creation is allowed here and only here)
+# calls M1's ensure_personal_space(user), which creates the space on first use (allowed here and only here)
 
 def resolve_org_space(user, org_id: int) -> AuthContext: ...
 # Team must exist and user must be a current TeamMember, else NotAMember. Space get_or_create for the team.
@@ -222,6 +226,8 @@ class CandidateDraft:
     confidence: float
     evidence: tuple[EvidenceDraft, ...]
     tags: tuple[str, ...]
+    category: str                # "" or a name of 1..64 characters (03-CONTRACTS.md 3.9)
+    space_is_new: bool
     requires_review: bool
     recommended_action: str      # "add" | "review" (dedup/merge are S5)
     dedup_key: str
@@ -282,6 +288,8 @@ Rules:
 4. A chunk that fails to persist raises; the task catches it, increments `progress.failed`, continues with the next chunk, and ends in `partially_completed` if any candidates exist, else `failed`. The job is never left in `extracting` with no owner: the task's `finally` block transitions it (roadmap S1.4 "Extraction failures do not corrupt the import job").
 
 Stub: M3's review tests create `MemoryCandidate` rows with `tests/factories.py::candidate(job, **overrides)` (M4 owns the factory; day one version is a plain `objects.create` wrapper that M3 may write first and M4 adopts).
+
+Added 2026-12-30: copy `tags`, `category` and `space_is_new` from the draft to the candidate. The name comes from a model that read imported text, so treat it as data: cut or drop anything over 64 characters (Postgres refuses it), and set `space_is_new` only when none of the owner's `space.categories` has that name.
 
 ## 6. M2 (adapters) to M3 (batch processing) and M4 (pipeline): normalized records and `BaseMemoryAdapter`
 

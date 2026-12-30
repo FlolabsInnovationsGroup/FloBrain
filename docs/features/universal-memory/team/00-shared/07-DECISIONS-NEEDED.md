@@ -231,7 +231,7 @@ Status: DECIDED 2026-12-23 (lead). Context: Chroma is a per-machine folder (V6),
 
 ## ADR-015 One read path, legacy move, retirement date
 
-Status: DECIDED 2026-12-23 (lead). Decision: from R9 the main chat recalls only through the gateway from the new store, behind `RETRIEVAL_V2` (default off). `um_import_legacy` moves `MemoryNode` rows once (skipping `is_excluded` and superseded rows; `content_hash` makes it repeatable; moved rows arrive `active`, `user_confirmed`, `data_class` D2, `category` `uncategorised`). The old store is read-only from the moment the move starts. The old recall and app are removed in R12, two weeks after the flag is on in production.
+Status: DECIDED 2026-12-23 (lead). Decision: from R9 the main chat recalls only through the gateway from the new store, behind `RETRIEVAL_V2` (default off). `um_import_legacy` moves `MemoryNode` rows once (skipping `is_excluded` and superseded rows; `content_hash` makes it repeatable; moved rows arrive `active`, `user_confirmed`, `data_class` D2, `category` "Other", since 2026-12-30). The old store is read-only from the moment the move starts. The old recall and app are removed in R12, two weeks after the flag is on in production.
 
 ## ADR-016 Retrieval before imports
 
@@ -278,6 +278,16 @@ Options:
 Recommendation: option 1. It keeps what belongs to the team, always lets a person delete their account, and also fixes the loss of teams that happens today. Open points: whether an `intern` may inherit a team when nobody else is left, and whether the new owner is told.
 
 It changes `users/` or `teams/` (two approvals, `05-CONVENTIONS.md` section 6).
+
+---
+
+## ADR-024 Spaces: categories the user defines
+
+Status: DECIDED 2026-12-30 (team update). Decision: a memory belongs to a category from a table the owner controls, not to one of nine fixed values. Personal owners start with seven. Extraction suggests a category, the review decides. All memories share one vector index, plus an index on owner and category.
+
+Chosen by M1 where the update was silent: the model is called `MemoryCategory`, because `MemorySpace` already means the owner; teams start with no categories; deleting a category keeps its memories. Rules in `03-CONTRACTS.md` 3.9.
+
+Open: which seat builds the endpoints to manage categories and to move a memory between them.
 
 ---
 

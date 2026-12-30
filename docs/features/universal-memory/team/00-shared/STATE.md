@@ -117,7 +117,7 @@ Status values: `not started`, `in progress`, `in review`, `merged`, `blocked`.
 | 2026-12-23 | M3 | buddy call tokens, manifests, ceilings for the gateway HTTP path | NEEDS BUDDY PLATFORM OWNER |
 | 2026-12-23 | M1 | OKF repo location and content owner (ADR-020) | platform owner |
 | 2026-12-28 | M1 | ADR-023, account deletion with team memories; blocks turning on `UM_ENABLED` | M1, M2, `users/` owner |
-| 2026-12-28 | M3 | `tags` on candidates: contract accepts them, the model has no column | M3 to say if S1.5 needs it |
+| 2026-12-30 | all | ADR-024: which seat builds the endpoints for categories ("spaces") and for moving a memory | lead |
 
 ## Skeleton run 2026-12-23 (after the R-task skeletons)
 
