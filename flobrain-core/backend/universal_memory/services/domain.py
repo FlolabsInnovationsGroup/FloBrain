@@ -18,6 +18,7 @@ from universal_memory.models import (
     CanonicalMemory,
     ImportJob,
     MemoryCandidate,
+    MemoryCategory,
     MemoryEvent,
     MemoryKind,
     MemorySpace,
@@ -26,13 +27,15 @@ from universal_memory.models import (
     claim_hash,
 )
 from universal_memory.policies.defaults import policy_snapshot
+from universal_memory.services.spaces import FALLBACK_CATEGORY
 from users.models import User
 
 MAX_VALUE_CHARS = 4000  # 03-CONTRACTS.md section 5
+MAX_CATEGORY_CHARS = MemoryCategory._meta.get_field("name").max_length
 
 CLAIM_FIELDS = ("kind", "subject", "predicate", "value")
-APPROVAL_EDITS = frozenset({*CLAIM_FIELDS, "tags"})
-MEMORY_CHANGES = frozenset({*APPROVAL_EDITS, "valid_from", "valid_until"})
+APPROVAL_EDITS = frozenset({*CLAIM_FIELDS, "tags", "category", "space_is_new"})
+MEMORY_CHANGES = frozenset({*CLAIM_FIELDS, "tags", "valid_from", "valid_until"})
 
 _Candidate = MemoryCandidate.Status
 _Memory = CanonicalMemory.Status
@@ -133,6 +136,9 @@ class MemoryDomainService:
 
         A claim the space already holds is not stored twice: the candidate becomes
         ``skipped`` and the result points at the existing memory.
+
+        ``edits`` may replace the claim fields, ``tags``, ``category`` (a name) and
+        ``space_is_new``. See ``_category`` for where the memory ends up.
         """
         _require(ctx, "memory:approve")
         return self._approve(ctx, candidate_id, edits=edits or {}, actor_id=actor_id)
@@ -274,8 +280,8 @@ class MemoryDomainService:
 
         _refuse_unknown(edits, APPROVAL_EDITS)
         claim = {name: edits.get(name, getattr(candidate, name)) for name in CLAIM_FIELDS}
-        tags = edits.get("tags", [])
-        _validate({**claim, "tags": tags})
+        tags = edits.get("tags", candidate.tags)
+        _validate({**edits, **claim, "tags": tags})
         job = candidate.import_job
         rows = _evidence_rows(candidate, job)
 
@@ -296,7 +302,10 @@ class MemoryDomainService:
             import_job=job,
         )
         try:
-            _save_unique(memory)
+            # Together, so a duplicate claim does not leave a new, empty category.
+            with transaction.atomic():
+                memory.category = _category(candidate, edits, actor_id)
+                _save_unique(memory)
         except DuplicateActiveClaim as duplicate:
             self._close(candidate, _Candidate.SKIPPED, duplicate.existing_memory_id, actor_id)
             return CommitResult(duplicate.existing_memory_id, "skipped", created=False)
@@ -335,6 +344,28 @@ def _space(ctx: MemoryContext) -> MemorySpace:
     if space is None:
         raise NotInScope("No such memory space.")
     return space
+
+
+def _category(candidate: MemoryCandidate, edits: dict, actor_id: UUID) -> MemoryCategory | None:
+    """The category an approved memory goes into.
+
+    A missing one is created only when it is marked as new. Otherwise a name the
+    reviewer typed is refused, and a suggested one falls back to "Other", or to
+    none if the owner has no "Other".
+    """
+    typed = "category" in edits
+    name = " ".join(edits.get("category", candidate.category).split())
+    # The candidate's mark is about the candidate's own suggestion only.
+    is_new = edits.get("space_is_new", candidate.space_is_new and not typed)
+    owned = MemoryCategory.objects.filter(space_id=candidate.space_id)
+    if name and is_new:
+        return owned.get_or_create(
+            space_id=candidate.space_id, name__iexact=name, defaults={"name": name, "created_by_id": actor_id}
+        )[0]
+    found = owned.filter(name__iexact=name).first()
+    if found is None and typed:
+        raise InvalidClaim({"category": ["No such category. Set space_is_new to create it."]})
+    return found or owned.filter(name__iexact=FALLBACK_CATEGORY).first()
 
 
 def _lock_memory(ctx: MemoryContext, memory_id: UUID, *, include_gone: bool = False) -> CanonicalMemory:
@@ -389,6 +420,12 @@ def _validate(fields: dict) -> None:
             text = fields[name]
             if not isinstance(text, str) or not text.strip() or len(text) > limit:
                 errors[name] = [f"Must be text of 1 to {limit} characters."]
+    if "category" in fields:
+        name = fields["category"]
+        if not isinstance(name, str) or not name.strip() or len(name) > MAX_CATEGORY_CHARS:
+            errors["category"] = [f"Must be text of 1 to {MAX_CATEGORY_CHARS} characters."]
+    if not isinstance(fields.get("space_is_new", False), bool):
+        errors["space_is_new"] = ["Must be true or false."]
     if "tags" in fields:
         tags = fields["tags"]
         if not isinstance(tags, list) or not all(isinstance(tag, str) and tag.strip() for tag in tags):

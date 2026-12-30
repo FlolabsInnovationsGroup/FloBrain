@@ -45,18 +45,7 @@ class CanonicalMemory(SameSpaceMixin, UUIDModel):
         PERSONAL = 2
         REGULATED = 3
 
-    class Category(models.TextChoices):
-        WORK = "work"
-        PERSONAL = "personal"
-        PREFERENCES = "preferences"
-        PEOPLE = "people"
-        PROJECTS = "projects"
-        DECISIONS = "decisions"
-        HEALTH = "health"
-        FINANCE = "finance"
-        UNCATEGORISED = "uncategorised"
-
-    same_space_fields = ("import_job", "policy", "superseded_by")
+    same_space_fields = ("import_job", "policy", "superseded_by", "category")
 
     space = models.ForeignKey(
         "universal_memory.MemorySpace", on_delete=models.CASCADE, related_name="memories"
@@ -87,8 +76,13 @@ class CanonicalMemory(SameSpaceMixin, UUIDModel):
     data_class = models.SmallIntegerField(
         choices=DataClass.choices, default=DataClass.PERSONAL, db_index=True
     )
-    category = models.CharField(
-        max_length=32, choices=Category.choices, default=Category.UNCATEGORISED, db_index=True
+    # Deleting a category keeps its memories.
+    category = models.ForeignKey(
+        "universal_memory.MemoryCategory",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="memories",
     )
     proposed_by_buddy = models.CharField(max_length=64, null=True, blank=True, db_index=True)
     confidence = models.FloatField(
@@ -131,6 +125,7 @@ class CanonicalMemory(SameSpaceMixin, UUIDModel):
             models.Index(fields=["space", "status"], name="um_memory_space_status_idx"),
             models.Index(fields=["space", "kind"], name="um_memory_space_kind_idx"),
             models.Index(fields=["space", "subject"], name="um_memory_space_subject_idx"),
+            models.Index(fields=["space", "category"], name="um_memory_space_category_idx"),
         ]
 
     def __str__(self):
