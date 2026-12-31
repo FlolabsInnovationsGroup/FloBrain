@@ -1,6 +1,7 @@
 from django.urls import path
 
 from . import views
+from .chat_api import MeetingChatView
 
 urlpatterns = [
     path("", views.MeetingListView.as_view(), name="meeting-list"),
@@ -18,5 +19,14 @@ urlpatterns = [
         views.MeetingWaitingRoomView.as_view(),
         name="meeting-waiting-room",
     ),
-    path("preferences/", views.MeetingPreferencesView.as_view(), name="meeting-preferences"),
+    path(
+        "preferences/",
+        views.MeetingPreferencesView.as_view(),
+        name="meeting-preferences",
+    ),
+    path(
+        "<int:meeting_id>/chat/",
+        MeetingChatView.as_view(),
+        name="meeting-chat",
+    ),
 ]
