@@ -6108,6 +6108,7 @@ html:not(.light):not(.dark) .fb-v2-chat-print-go {
 /* Shared text and row pieces */
 .fb-v2-lb-positive { color: var(--lb-success); }
 .fb-v2-lb-negative { color: var(--lb-text-secondary); }
+.fb-v2-lb-error { margin: 0; color: var(--fb-v2-error); font-size: 12px; }
 .fb-v2-lb-icon-success { color: var(--lb-success); }
 .fb-v2-lb-empty {
   margin: 8px 0;
@@ -6445,8 +6446,9 @@ html:not(.light):not(.dark) .fb-v2-chat-print-go {
   transition: background-color 150ms ease;
 }
 .fb-v2-lb-merch-redeem:hover:not(:disabled),
-.fb-v2-lb-nominate:hover { background: var(--lb-accent-hover); }
-.fb-v2-lb-merch-redeem:disabled {
+.fb-v2-lb-nominate:hover:not(:disabled) { background: var(--lb-accent-hover); }
+.fb-v2-lb-merch-redeem:disabled,
+.fb-v2-lb-nominate:disabled {
   background: var(--lb-track);
   color: var(--lb-text-secondary);
   cursor: not-allowed;

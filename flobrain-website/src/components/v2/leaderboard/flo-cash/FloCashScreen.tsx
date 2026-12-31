@@ -43,7 +43,20 @@ function matchesMerch(item: MerchItem, filter: MerchFilter): boolean {
 }
 
 /** /leaderboard/flo-cash */
-export function FloCashScreen({ data }: { data: FloCashData }) {
+export function FloCashScreen({
+  data,
+  onRedeem,
+  redeeming = false,
+  redeemed,
+  redeemError,
+}: {
+  data: FloCashData;
+  onRedeem?: (item: MerchItem) => void;
+  redeeming?: boolean;
+  /** Name of the item that was just redeemed. */
+  redeemed?: string;
+  redeemError?: string;
+}) {
   const [historyFilter, setHistoryFilter] = useState<HistoryFilter>("all");
   const [showAll, setShowAll] = useState(false);
   const [merchFilter, setMerchFilter] = useState<MerchFilter>("all");
@@ -111,14 +124,28 @@ export function FloCashScreen({ data }: { data: FloCashData }) {
           value={merchFilter}
           onChange={setMerchFilter}
         />
+        {redeemError ? (
+          <p role="alert" className="fb-v2-lb-error">
+            {redeemError}
+          </p>
+        ) : null}
+        {redeemed ? (
+          <p role="status" className="fb-v2-lb-positive">
+            {redeemed} redeemed.
+          </p>
+        ) : null}
         {merch.length === 0 ? (
           <p className="fb-v2-lb-empty">No merch in this category right now.</p>
         ) : (
           <ul className="fb-v2-lb-merch-grid" aria-label="Merch">
             {merch.map((item) => (
               <li key={item.id}>
-                {/* TODO(api): wire Redeem to the redemption endpoint. */}
-                <MerchCard item={item} affordable={item.price <= data.balance} />
+                <MerchCard
+                  item={item}
+                  affordable={item.price <= data.balance}
+                  busy={redeeming}
+                  onRedeem={onRedeem}
+                />
               </li>
             ))}
           </ul>

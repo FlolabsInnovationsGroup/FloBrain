@@ -271,7 +271,10 @@ describe("LeaderboardOverview", () => {
     expect(
       screen.getByRole("button", { name: "Nominate a Teammate" })
     ).toBeInTheDocument();
-    expect(screen.getByText(/Submitting earns ƒ50/)).toBeInTheDocument();
+    // The reward is a backend setting (off by default), so nothing is promised here.
+    const nomination = screen.getByRole("region", { name: "Peer Nomination" });
+    expect(nomination).toHaveTextContent("Recognise someone who went above and beyond.");
+    expect(nomination).not.toHaveTextContent(/ƒ|earn|weekly challenge/i);
 
     expect(screen.getByRole("heading", { name: "FloLabs Commissions" })).toBeInTheDocument();
     expect(screen.getByText("Coming soon")).toBeInTheDocument();

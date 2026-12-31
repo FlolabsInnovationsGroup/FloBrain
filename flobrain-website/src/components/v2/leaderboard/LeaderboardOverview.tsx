@@ -1,13 +1,13 @@
 "use client";
 
 import { Check, Lock, Plus, UserPlus } from "lucide-react";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 
 import { cn } from "@/lib/utils";
 
 import { LeaderboardTabs } from "./LeaderboardTabs";
-import { RecognitionView } from "./RecognitionView";
 import { InitialAvatar, ProgressBar, SectionHead } from "./primitives";
+import { NominationForm } from "./recognition/NominationForm";
 
 import type {
   BadgeRingTone,
@@ -67,6 +67,7 @@ function TrackedStatusIcon({ status }: { status: TrackedStatus }) {
 
 export function LeaderboardOverview({ data }: { data: LeaderboardOverviewData }) {
   const [showNominationForm, setShowNominationForm] = useState(false);
+  const closeNominationForm = useCallback(() => setShowNominationForm(false), []);
   const {
     intern,
     tracked,
@@ -94,12 +95,7 @@ export function LeaderboardOverview({ data }: { data: LeaderboardOverviewData })
 
         <div className={cn("lb-frame", showNominationForm && "lb-frame-view lb-frame-recognition")}>
           {showNominationForm ? (
-            <RecognitionView
-              key="overview-nomination-form"
-              data={data.recognitionForm}
-              recognition={recognition}
-              view="form"
-            />
+            <NominationForm onClose={closeNominationForm} />
           ) : (
             <>
           <div className="lb-top">

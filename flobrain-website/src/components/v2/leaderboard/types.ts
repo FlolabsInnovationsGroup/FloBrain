@@ -45,12 +45,11 @@ export interface FloCashTransaction {
   amount: number;
 }
 
-export type MerchCategory = "apparel" | "desk";
-
 export interface MerchItem {
   id: string;
   name: string;
-  category: MerchCategory;
+  /** Lower case; "apparel" and "desk" have their own filter. */
+  category: string;
   /** Price in FloCash. */
   price: number;
   /** Product photo. Without one, the card shows an image placeholder. */
@@ -100,7 +99,10 @@ export interface RecognitionData {
     receivedThisTerm: number;
     nominationsSent: number;
     floCashEarned: number;
+    nominationsLeftThisWeek: number;
   };
   /** Ranked by count, highest first. */
   mostRecognised: readonly RecognitionLeader[];
+  /** FloCash paid for an approved nomination; 0 = no reward. */
+  nominationReward: number;
 }

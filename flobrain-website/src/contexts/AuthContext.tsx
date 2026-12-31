@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { api } from "@/lib/api";
+import { clearUserData } from "@/lib/query-client";
 
 const STORAGE_KEYS = {
   accessToken: "flobrain_access_token",
@@ -76,6 +77,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => clearTimeout(id);
   }, []);
 
+  // Signed out or switched account in another tab: this tab now sends the new
+  // tokens, so it must not keep showing the previous user's data.
+  useEffect(() => {
+    const handleStorage = (event: StorageEvent) => {
+      // key is null when the whole storage was cleared.
+      if (event.key !== STORAGE_KEYS.userId && event.key !== null) return;
+      clearUserData({ refetch: true });
+      setUserId(getStoredAuth()?.userId ?? null);
+    };
+    window.addEventListener("storage", handleStorage);
+    return () => window.removeEventListener("storage", handleStorage);
+  }, []);
+
   const login = useCallback(async (email: string, password: string) => {
     const res = await api.signIn(email, password);
     if (res.error || !res.data) {
@@ -91,6 +105,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       res.data.refresh_token,
       res.data.userId
     );
+    clearUserData({ refetch: true });
     setUserId(res.data.userId);
     return { ok: true };
   }, []);
@@ -115,6 +130,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         res.data.refresh_token,
         res.data.userId
       );
+      clearUserData({ refetch: true });
       setUserId(res.data.userId);
       return { ok: true };
     },
@@ -124,8 +140,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = useCallback(async () => {
     const uid = userId ?? localStorage.getItem(STORAGE_KEYS.userId);
     const refresh = localStorage.getItem(STORAGE_KEYS.refreshToken);
+    // Hide private data before waiting for the server. The tokens stay until it
+    // answers, because signing out needs them, so clear again afterwards.
+    clearUserData();
     if (uid) await api.signOut(uid, refresh);
     clearStoredAuth();
+    clearUserData();
     setUserId(null);
   }, [userId]);
 

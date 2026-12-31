@@ -186,35 +186,6 @@ export interface LeaderboardRankingsData {
   };
 }
 
-export interface NominationField {
-  id: string;
-  label: string;
-  placeholder: string;
-}
-
-export interface NominationFormData {
-  title: string;
-  subtitle: string;
-  collapseLabel: string;
-  expandLabel: string;
-  nomineeLabel: string;
-  nomineePlaceholder: string;
-  teamLabel: string;
-  teamPlaceholder: string;
-  teams: readonly string[];
-  fields: readonly NominationField[];
-  rewardPrefix: string;
-  rewardAmount: string;
-  rewardSuffix: string;
-  submitLabel: string;
-  success: {
-    title: string;
-    description: string;
-    actionLabel: string;
-    rewardLabel: string;
-  };
-}
-
 export interface FloCashEarning {
   id: string;
   label: string;
@@ -347,7 +318,6 @@ export interface LeaderboardOverviewData {
     rows: readonly FloLabsRow[];
   };
   rankings: LeaderboardRankingsData;
-  recognitionForm: NominationFormData;
 }
 
 const LEADERBOARD_RANKING_ROWS: readonly LeaderboardRankingRow[] = [
@@ -1499,8 +1469,7 @@ export const LEADERBOARD_OVERVIEW_DATA: LeaderboardOverviewData = {
   },
   nomination: {
     title: "Peer Nomination",
-    description:
-      "Recognise someone who went above and beyond. Submitting earns ƒ50 and counts toward your weekly challenge.",
+    description: "Recognise someone who went above and beyond.",
     ctaLabel: "Nominate a Teammate",
   },
   floLabs: {
@@ -1592,62 +1561,6 @@ export const LEADERBOARD_OVERVIEW_DATA: LeaderboardOverviewData = {
         { id: "w13", label: "W13", points: 290 },
         { id: "w14", label: "W14", points: 320, isCurrent: true },
       ],
-    },
-  },
-  recognitionForm: {
-    title: "Nominate a Teammate",
-    subtitle: "Recognise someone who went above and beyond",
-    collapseLabel: "Collapse nomination form",
-    expandLabel: "Expand nomination form",
-    nomineeLabel: "Nominee name",
-    nomineePlaceholder: "Who deserves a shout-out?",
-    teamLabel: "Team",
-    teamPlaceholder: "Select a team...",
-    teams: [
-      "Robotics",
-      "UX Design",
-      "Automation",
-      "Data Analytics",
-      "Moodchanger",
-      "Marketing",
-      "Influencer",
-    ],
-    fields: [
-      {
-        id: "team-impact",
-        label: "Team impact",
-        placeholder: "How did they move the team forward?",
-      },
-      {
-        id: "guidance",
-        label: "Guidance & support provided",
-        placeholder: "Did they mentor or unblock others?",
-      },
-      {
-        id: "motivation",
-        label: "Motivation & inspiration",
-        placeholder: "How did they lift the crew's energy?",
-      },
-      {
-        id: "availability",
-        label: "Availability & helpfulness",
-        placeholder: "Were they there when it counted?",
-      },
-      {
-        id: "additional",
-        label: "Additional comments",
-        placeholder: "Anything else worth recognising...",
-      },
-    ],
-    rewardPrefix: "Submitting earns",
-    rewardAmount: "ƒ50",
-    rewardSuffix: "+ counts toward your weekly challenge",
-    submitLabel: "Submit Nomination",
-    success: {
-      title: "Nomination sent",
-      description: "Your teammate will feel the love on the Peer Recognition Wall.",
-      actionLabel: "Nominate someone else",
-      rewardLabel: "+ƒ50 added to your FloCash",
     },
   },
 };

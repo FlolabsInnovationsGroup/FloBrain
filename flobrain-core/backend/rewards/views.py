@@ -1,10 +1,9 @@
 
-from datetime import datetime
+import uuid
 
 from django.db import transaction
 from django.db.models import Sum
 from django.shortcuts import get_object_or_404
-from django.utils import timezone
 
 from rest_framework import status
 from rest_framework.response import Response
@@ -13,6 +12,7 @@ from rest_framework.views import APIView
 from users.models import User
 from flobrain.api_support import (
     authenticate,
+    bad_request,
     unauthorized,
     paginate,
     JWTUserRateThrottle,
@@ -24,13 +24,7 @@ from .serializers import (
     MerchItemSerializer,
     RedemptionSerializer,
 )
-
-
-def get_flo_cash_balance(user):
-    result = FloCashTransaction.objects.filter(user=user).aggregate(
-        balance=Sum("amount")
-    )
-    return result["balance"] or 0
+from .services import get_flo_cash_balance, term_start
 
 
 class FloCashView(APIView):
@@ -43,17 +37,12 @@ class FloCashView(APIView):
 
         balance = get_flo_cash_balance(user)
 
-        now = timezone.now()
-        term_start = timezone.make_aware(
-            datetime(now.year, 1, 1)
-        )
-
         earned_this_term = (
             FloCashTransaction.objects.filter(
                 user=user,
                 type=FloCashTransaction.TYPE_EARNED,
                 amount__gt=0,
-                created_at__gte=term_start,
+                created_at__gte=term_start(),
             ).aggregate(total=Sum("amount"))["total"]
             or 0
         )
@@ -102,13 +91,16 @@ class FloCashRedeemView(APIView):
         if not user:
             return unauthorized()
 
-        item_id = request.data.get("item_id")
+        # The body can be any JSON value, not only an object.
+        item_id = request.data.get("item_id") if isinstance(request.data, dict) else None
 
         if not item_id:
-            return Response(
-                {"error": "item_id is required."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+            return bad_request("item_id is required.")
+
+        try:
+            item_id = uuid.UUID(str(item_id))
+        except ValueError:
+            return bad_request("item_id must be a valid id.")
 
         try:
             with transaction.atomic():
@@ -124,23 +116,17 @@ class FloCashRedeemView(APIView):
                 )
 
                 if not item.active:
-                    return Response(
-                        {"error": "This item is not available."},
-                        status=status.HTTP_400_BAD_REQUEST,
-                    )
+                    return bad_request("This item is not available.")
 
                 if item.stock <= 0:
-                    return Response(
-                        {"error": "This item is out of stock."},
-                        status=status.HTTP_400_BAD_REQUEST,
-                    )
+                    return bad_request("This item is out of stock.")
 
                 balance = get_flo_cash_balance(locked_user)
 
                 if balance < item.price:
                     return Response(
                         {
-                            "error": "Insufficient Flo Cash balance.",
+                            "detail": "Insufficient Flo Cash balance.",
                             "balance": balance,
                             "price": item.price,
                         },
@@ -178,6 +164,6 @@ class FloCashRedeemView(APIView):
 
         except MerchItem.DoesNotExist:
             return Response(
-                {"error": "Merch item not found."},
+                {"detail": "Merch item not found."},
                 status=status.HTTP_404_NOT_FOUND,
             )

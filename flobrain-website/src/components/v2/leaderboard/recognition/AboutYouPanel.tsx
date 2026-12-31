@@ -11,7 +11,8 @@ export function AboutYouPanel({
   you: RecognitionData["you"];
   onNominate?: () => void;
 }) {
-  const { receivedThisTerm, nominationsSent, floCashEarned } = you;
+  const { receivedThisTerm, nominationsSent, floCashEarned, nominationsLeftThisWeek } = you;
+  const limitReached = nominationsLeftThisWeek === 0;
 
   return (
     <section className="lb-panel fb-v2-lb-side-panel" aria-labelledby="recognition-about-you">
@@ -36,7 +37,13 @@ export function AboutYouPanel({
         </span>
       </p>
 
-      <button type="button" className="fb-v2-lb-nominate" onClick={onNominate}>
+      <button
+        type="button"
+        className="fb-v2-lb-nominate"
+        disabled={limitReached}
+        title={limitReached ? "You have used all your nominations for this week" : undefined}
+        onClick={onNominate}
+      >
         <Plus size={12} strokeWidth={3} aria-hidden="true" />
         Nominate a Teammate
       </button>

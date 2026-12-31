@@ -106,6 +106,47 @@ must share the Redis cache (`REDIS_URL`), not the per-process memory cache.
 `keys.W001` means users cannot save API keys. `keys.W002` means AI chat calls
 will be refused (see below).
 
+## Releasing Flo Cash and recognitions (migration `rewards.0002`)
+
+**Merging to `main` publishes the website by itself** (`vercel-deploy.yml`). The
+backend has no deploy workflow in this repository, so it does not follow. Release
+the backend first, from the branch to be merged:
+
+1. Build the backend image from the branch.
+2. Run the one-off `migrate` task and wait for it to finish.
+3. Roll out `web`, then `worker` and `scheduler`.
+4. Check that `GET /api/recognitions/` answers 401 without a token. A 404 means
+   the old backend is still running.
+5. Merge, which publishes the website.
+
+| State | Result |
+| --- | --- |
+| New database, old backend | Works. The migration only adds a nullable column. |
+| New backend, old database | **The wallet, redeeming and recognitions all answer 500.** Never skip step 2. |
+| New website, old backend | The wallet works; the Recognition page shows "Not found." and nominations fail. |
+
+Settings, all optional, on `web`:
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `RECOGNITION_WEEKLY_LIMIT` | `5` | Nominations one person may send per week |
+| `RECOGNITION_REQUIRES_APPROVAL` | `True` | Nominations wait for approval in the Django admin |
+| `RECOGNITION_FLO_CASH_REWARD` | `0` | Flo Cash paid to the nominator on approval |
+
+After the release:
+
+- Redemptions are approved, fulfilled and rejected with the actions on the
+  Redemptions list. Rejecting returns the Flo Cash and the stock. Redemptions
+  rejected **before** this release were not refunded: check for them once and add
+  an adjustment to the ledger where one is owed.
+- Ledger rows can no longer be edited or deleted. Correct a mistake by adding an
+  adjustment, which can't take a balance below zero. Balances that are already
+  negative are not changed.
+
+To roll back, put back the website first and then the backend, and leave the
+migration in place. Reversing it (`migrate rewards 0001`) keeps every ledger row
+but forgets which ones were recognition rewards.
+
 ## Multimodal service
 
 The backend sends `MULTIMODAL_API_KEY`, and the signed request tokens, **only

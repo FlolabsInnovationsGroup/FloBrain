@@ -1,12 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 
 import { LeaderboardView } from "../LeaderboardView";
 import { FilterPills, SectionHead, type FilterOption } from "../primitives";
 import type { Recognition, RecognitionData } from "../types";
 import { AboutYouPanel } from "./AboutYouPanel";
 import { MostRecognisedPanel } from "./MostRecognisedPanel";
+import { NominationForm } from "./NominationForm";
 import { RecognitionCard } from "./RecognitionCard";
 
 type WallFilter = "everyone" | "team" | "me";
@@ -32,38 +33,45 @@ function matchesWall(recognition: Recognition, filter: WallFilter): boolean {
 /** /leaderboard/recognition */
 export function RecognitionScreen({ data }: { data: RecognitionData }) {
   const [filter, setFilter] = useState<WallFilter>("everyone");
+  const [nominating, setNominating] = useState(false);
+  const closeForm = useCallback(() => setNominating(false), []);
   const visible = data.recognitions.filter((recognition) => matchesWall(recognition, filter));
 
   return (
     <LeaderboardView title="Recognition">
-      <section className="lb-panel fb-v2-lb-main-panel" aria-labelledby="recognition-wall">
-        <SectionHead
-          id="recognition-wall"
-          title="Peer Recognition Wall"
-          meta="from teammates · newest first"
-        />
-        <FilterPills
-          label="Filter recognitions"
-          options={WALL_OPTIONS}
-          value={filter}
-          onChange={setFilter}
-        />
-        {visible.length === 0 ? (
-          <p className="fb-v2-lb-empty">{WALL_EMPTY[filter]}</p>
-        ) : (
-          <ul className="fb-v2-lb-recognition-grid" aria-label="Recognitions">
-            {visible.map((recognition) => (
-              <li key={recognition.id}>
-                <RecognitionCard recognition={recognition} asOf={data.asOf} />
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+      {nominating ? (
+        <div className="lb-panel fb-v2-lb-main-panel">
+          <NominationForm onClose={closeForm} reward={data.nominationReward} />
+        </div>
+      ) : (
+        <section className="lb-panel fb-v2-lb-main-panel" aria-labelledby="recognition-wall">
+          <SectionHead
+            id="recognition-wall"
+            title="Peer Recognition Wall"
+            meta="from teammates · newest first"
+          />
+          <FilterPills
+            label="Filter recognitions"
+            options={WALL_OPTIONS}
+            value={filter}
+            onChange={setFilter}
+          />
+          {visible.length === 0 ? (
+            <p className="fb-v2-lb-empty">{WALL_EMPTY[filter]}</p>
+          ) : (
+            <ul className="fb-v2-lb-recognition-grid" aria-label="Recognitions">
+              {visible.map((recognition) => (
+                <li key={recognition.id}>
+                  <RecognitionCard recognition={recognition} asOf={data.asOf} />
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
 
       <div className="fb-v2-lb-side">
-        {/* TODO(api): open the nomination form once the endpoint exists. */}
-        <AboutYouPanel you={data.you} />
+        <AboutYouPanel you={data.you} onNominate={() => setNominating(true)} />
         <MostRecognisedPanel leaders={data.mostRecognised} />
       </div>
     </LeaderboardView>
