@@ -21,6 +21,7 @@ from rest_framework.views import APIView
 from calendar_app.models import CalendarEvent, MeetingAttendee
 from calendar_app.recurrence import RecurrenceError, occurrences
 from teams.models import Team, TeamMember
+from users.display import public_name
 from users.models import UserPreferences
 
 from flobrain.api_support import (
@@ -93,7 +94,7 @@ def _can_view(event, user):
 # ---------------------------------------------------------------------
 
 def _person(user):
-    name = user.username or user.email or "User"
+    name = public_name(user)
 
     return {
         "id": str(user.id),
