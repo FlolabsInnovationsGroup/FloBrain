@@ -429,6 +429,8 @@ UM_EXTRACTION_MAX_CHUNK_TOKENS = int(os.environ.get("UM_EXTRACTION_MAX_CHUNK_TOK
 UM_IMPORT_MAX_TEXT_CHARS = int(os.environ.get("UM_IMPORT_MAX_TEXT_CHARS", "200000"))
 # Seconds the import worker waits for the AI service's /memory/extract (M4: 15 minutes or more).
 UM_EXTRACTION_TIMEOUT_S = int(os.environ.get("UM_EXTRACTION_TIMEOUT_S", "900"))
+# S2.3 (approved 2026-12-31): conversations sent to the AI service, and checkpointed, per batch.
+UM_IMPORT_BATCH_SIZE = int(os.environ.get("UM_IMPORT_BATCH_SIZE", "20"))
 
 # Memory retrieval (10-RETRIEVAL-PLAN.md section 6): upper limits; the orchestrator picks the real numbers.
 RETRIEVAL_V2 = os.environ.get("RETRIEVAL_V2", "False") == "True"

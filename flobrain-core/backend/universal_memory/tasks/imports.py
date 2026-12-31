@@ -1,4 +1,4 @@
-"""``process_import_job`` (S1.3, M3): created -> validating -> parsing -> extracting -> reconciling -> review_required.
+"""``process_import_job`` (S1.3, S2.3, M3): created -> validating -> parsing -> extracting (batches) -> reconciling -> review_required.
 
 The task carries ids only and rebuilds the caller's rights when it runs (``authz.from_job``),
 and again just before any text leaves FloBrain (``authz.recheck``). Every state change goes
@@ -9,11 +9,9 @@ from __future__ import annotations
 
 from celery import shared_task
 
-from universal_memory.events.emit import record_event
-from universal_memory.models import ImportJob, MemoryCategory, MemoryEvent, Sensitivity
-from universal_memory.services import ai_service, authz, jobs
-from universal_memory.services.candidates import persist_drafts
-from universal_memory.services.ingestion import normalize_paste
+from universal_memory.adapters.base import AdapterError
+from universal_memory.models import ImportJob, MemoryCategory, Sensitivity
+from universal_memory.services import ai_service, authz, batches, jobs
 
 # code -> (message for the user, may the user retry)
 FAILURES = {
@@ -23,6 +21,8 @@ FAILURES = {
     "private_only": ("Private-only text is never sent to the AI service.", False),
     "extraction_unavailable": ("The AI service is not available. Try again later.", True),
     "extraction_failed": ("The AI service could not read this text.", False),
+    "archive_unavailable": ("Archive imports are not available yet.", False),
+    "archive_unreadable": ("This archive could not be read.", False),
 }
 
 
@@ -55,70 +55,125 @@ def _fail(job_id, code: str, ctx) -> None:
     _move(job_id, "failed", ctx, reason_code=code, before_save=store)
 
 
-def run_import(job_id: str, payload: dict) -> None:
-    job = ImportJob.objects.select_related("space").filter(id=job_id, state=ImportJob.State.CREATED).first()
-    if job is None:
-        return  # already running, finished or cancelled
+def _context(job, payload):
     try:
-        try:
-            ctx = authz.from_job(payload)
-        except authz.AuthzError:
-            ctx = None
-        if ctx is None or ctx.space_id != job.space_id:
-            _move(job.id, "validating", None)
-            return _fail(job.id, "access_revoked", None)
-        _move(job.id, "validating", ctx)
-        if not job.input_text.strip():
-            return _fail(job.id, "input_gone", ctx)
-        if not job.policy_snapshot.get("allow_external_extraction", False):
-            return _fail(job.id, "external_extraction_disabled", ctx)
-        if job.space.default_sensitivity == Sensitivity.PRIVATE_ONLY:
-            return _fail(job.id, "private_only", ctx)
-        _move(job.id, "parsing", ctx)
-        record = normalize_paste(job)
-        _move(job.id, "extracting", ctx)
-        try:
-            authz.recheck(ctx)
-        except authz.AuthzError:
-            return _fail(job.id, "access_revoked", ctx)
-        try:
-            answer = ai_service.extract(
-                [record],
-                policy={"allow_external_extraction": True, "require_review": True,
-                        "default_sensitivity": job.space.default_sensitivity},
-                spaces=owner_spaces(job.space_id),
-            )
-        except ai_service.AIServiceError as exc:
-            return _fail(job.id, "extraction_unavailable" if exc.retryable else "extraction_failed", ctx)
-        _finish(job, record, answer, ctx)
+        ctx = authz.from_job(payload)
+    except authz.AuthzError:
+        return None
+    return ctx if ctx.space_id == job.space_id else None
+
+
+def run_import(job_id: str, payload: dict, *, one_batch: bool = False) -> bool:
+    """Starts a ``created`` job, then reads its batches (S2.3). Returns True when batches remain:
+    the Celery task runs one batch per call and queues the next; a direct call reads them all."""
+    try:
+        if not _start(job_id, payload):
+            return False
+        while True:
+            more = run_batch(job_id, payload)
+            if not more or one_batch:
+                return more
     except _Stop:
-        return
+        return False
 
 
-def _finish(job, record, answer, ctx) -> None:
-    saved, rejected = persist_drafts(job, record, answer.get("drafts") or [])
-    failed = [item for item in answer.get("failed") or [] if isinstance(item, dict)]
-    failed_parts = len(failed)
-    record_event(
-        job.space, MemoryEvent.Type.CANDIDATES_PERSISTED, import_job=job, request_id=ctx.request_id,
-        payload={"chunk_id": record.record_id, "count": saved, "failed_count": failed_parts + rejected},
-    )
+def _start(job_id, payload) -> bool:
+    """True when the job is (now) reading its batches."""
+    job = ImportJob.objects.select_related("space").filter(id=job_id).first()
+    if job is None or job.state not in (ImportJob.State.CREATED, ImportJob.State.EXTRACTING):
+        return False  # running elsewhere, finished or cancelled
+    if job.state == ImportJob.State.EXTRACTING:
+        return True  # a run that died: go on at the checkpoint
+    ctx = _context(job, payload)
+    if ctx is None:
+        _move(job.id, "validating", None)
+        return _fail(job.id, "access_revoked", None) or False
+    _move(job.id, "validating", ctx)
+    if job.method == ImportJob.Method.PASTE and not job.input_text.strip():
+        return _fail(job.id, "input_gone", ctx) or False
+    if not job.policy_snapshot.get("allow_external_extraction", False):
+        return _fail(job.id, "external_extraction_disabled", ctx) or False
+    if job.space.default_sensitivity == Sensitivity.PRIVATE_ONLY:
+        return _fail(job.id, "private_only", ctx) or False
+    _move(job.id, "parsing", ctx)
+    try:
+        progress = batches.start(job, batches.source_for(job))
+    except batches.SourceUnavailable:
+        return _fail(job.id, "archive_unavailable", ctx) or False
+    except AdapterError:
+        return _fail(job.id, "archive_unreadable", ctx) or False
 
-    def count(job):
-        job.progress = {"total": 1, "processed": 1, "succeeded": int(not failed_parts), "skipped": 0,
-                        "failed": int(bool(failed_parts)), "checkpoint": None}
-        job.counts = {**(job.counts or {}), "candidates": saved}
+    def keep(job):
+        job.progress = progress
 
-    if failed_parts and not saved:
-        retryable = any(item.get("retryable") is True for item in failed)
-        return _fail(job.id, "extraction_unavailable" if retryable else "extraction_failed", ctx)
+    _move(job.id, "extracting", ctx, before_save=keep)
+    return True
+
+
+def run_batch(job_id, payload) -> bool:
+    """One batch from the checkpoint. True when more remain."""
+    job = ImportJob.objects.select_related("space").filter(id=job_id, state=ImportJob.State.EXTRACTING).first()
+    if job is None:
+        return False
+    ctx = _context(job, payload)
+    if ctx is None:
+        return _fail(job.id, "access_revoked", None) or False
+    seen = job.progress or {}
+    source = batches.source_for(job)
+    batch = [] if batches.done(seen) else batches.next_batch(source, seen)
+    if not batch:  # every record read (or the source is shorter than counted)
+        return _finish(job.id, ctx) or False
+    try:
+        authz.recheck(ctx)  # just before any text leaves FloBrain
+    except authz.AuthzError:
+        return _fail(job.id, "access_revoked", ctx) or False
+    answer, retryable = None, True
+    try:
+        answer = ai_service.extract(
+            [record for record, _ in batch],
+            policy={"allow_external_extraction": True, "require_review": True,
+                    "default_sensitivity": job.space.default_sensitivity},
+            spaces=owner_spaces(job.space_id),
+        )
+    except ai_service.AIServiceError as exc:
+        retryable = exc.retryable
+    progress = batches.save_batch(job.id, seen, batch, answer, retryable=retryable, request_id=ctx.request_id)
+    if progress is not None and batches.done(progress):
+        return _finish(job.id, ctx) or False
+    return True
+
+
+def _finish(job_id, ctx) -> None:
+    job = ImportJob.objects.get(id=job_id)
+    progress = job.progress or {}
+    if progress.get("failed") and not job.counts.get("candidates"):
+        code = "extraction_unavailable" if progress.get("failed_retryable") else "extraction_failed"
+        return _fail(job.id, code, ctx)
+
+    def close_retry(job):
+        job.progress = {name: value for name, value in (job.progress or {}).items() if name != "retry"}
+
     # S1.5 rule (approved 2026-12-31): what was found is always reviewed. The failures stay in
     # progress.failed, and the review ends the job as partially_completed.
-    _move(job.id, "reconciling", ctx, before_save=count,
-          reason_code="some_parts_failed" if failed_parts else None)
+    _move(job.id, "reconciling", ctx, before_save=close_retry,
+          reason_code="some_parts_failed" if progress.get("failed") else None)
     _move(job.id, "review_required", ctx)
 
 
-@shared_task(name="universal_memory.tasks.process_import_job", bind=True, ignore_result=True)
+@shared_task(name="universal_memory.tasks.process_import_job", bind=True, ignore_result=True,
+             acks_late=True, reject_on_worker_lost=True)
 def process_import_job(self, job_id: str, payload: dict) -> None:
-    run_import(job_id, payload)
+    """One batch per run. A worker that dies is replaced by the broker's redelivery; an error is retried
+    with Celery's defaults, then the job fails as retryable, and its retry goes on at the checkpoint."""
+    try:
+        more = run_import(job_id, payload, one_batch=True)
+    except Exception as exc:
+        if self.request.retries < self.max_retries:
+            raise self.retry(exc=exc) from None
+        try:
+            _fail(job_id, "extraction_unavailable", None)
+        except _Stop:
+            pass
+        raise
+    if more:
+        process_import_job.delay(job_id, payload)
