@@ -228,3 +228,57 @@ class S23BatchRulesTests(BatchCase):
         failed = self.job(job)
         self.assertEqual((failed.state, failed.error["code"], failed.progress["checkpoint"]["position"]),
                          ("failed", "extraction_unavailable", 3))
+
+
+class StalledImportTests(BatchCase):
+    """The 5-minute check: an import whose worker died is queued again (real worker test, 2026-12-31)."""
+
+    def age(self, job, minutes):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        ImportJob.objects.filter(id=job.id).update(updated_at=timezone.now() - timedelta(minutes=minutes))
+
+    def test_a_stalled_import_is_queued_once_and_resumes_at_its_checkpoint(self):
+        job, ai = self.make_job(), FakeAI(crash={"c7"})
+        with self.assertRaises(RuntimeError):
+            self.import_with(job, ai)
+        self.age(job, 21)
+        with mock.patch.object(imports.process_import_job, "delay") as queued:
+            self.assertEqual(imports.resume_stalled(), 1)
+            self.assertEqual(imports.resume_stalled(), 0)  # claimed: the next sweep leaves it alone
+        (job_id, payload), _ = queued.call_args
+        self.assertEqual(job_id, str(job.id))
+        with mock.patch.object(ai_service, "extract", ai):
+            imports.run_import(job_id, payload)  # what the queued task does
+        self.assertEqual(ai.batches[-2:], [["c7", "c8", "c9"], ["c10"]])
+        self.assertEqual(self.job(job).state, "review_required")
+
+    def test_busy_finished_and_waiting_imports_are_left_alone(self):
+        busy, ai = self.make_job(), FakeAI(crash={"c4"})
+        with self.assertRaises(RuntimeError):
+            self.import_with(busy, ai)
+        self.age(busy, 19)  # under UM_IMPORT_STALL_MINUTES: maybe a slow AI call
+        done = self.make_job()
+        self.import_with(done, FakeAI())
+        self.age(done, 60)  # review_required: waits for the owner, not for a worker
+        with mock.patch.object(imports.process_import_job, "delay") as queued:
+            self.assertEqual(imports.resume_stalled(), 0)
+        queued.assert_not_called()
+
+    def test_a_team_import_is_queued_with_its_team(self):
+        from teams.models import Team, TeamMember
+
+        red = Team.objects.create(name="Red", created_by=self.anna)
+        TeamMember.objects.create(team=red, user=self.anna, role="lead")
+        self.ctx = authz.resolve_org_space(self.anna, red.id)
+        job = self.make_job()
+        self.age(job, 30)  # queued, never started: its first message was lost
+        with mock.patch.object(imports.process_import_job, "delay") as queued:
+            imports.resume_stalled()
+        (_, payload), _ = queued.call_args
+        self.assertEqual(payload, authz.job_payload(self.ctx) | {"request_id": ""})
+        with mock.patch.object(ai_service, "extract", FakeAI()):
+            imports.run_import(str(job.id), payload)
+        self.assertEqual(self.job(job).state, "review_required")

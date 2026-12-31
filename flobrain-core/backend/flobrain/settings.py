@@ -431,6 +431,9 @@ UM_IMPORT_MAX_TEXT_CHARS = int(os.environ.get("UM_IMPORT_MAX_TEXT_CHARS", "20000
 UM_EXTRACTION_TIMEOUT_S = int(os.environ.get("UM_EXTRACTION_TIMEOUT_S", "900"))
 # S2.3 (approved 2026-12-31): conversations sent to the AI service, and checkpointed, per batch.
 UM_IMPORT_BATCH_SIZE = int(os.environ.get("UM_IMPORT_BATCH_SIZE", "20"))
+# S2.3 (approved 2026-12-31): an import with no progress for this long is queued again. Longer than one
+# AI call (UM_EXTRACTION_TIMEOUT_S), so a slow batch is never taken for a dead one.
+UM_IMPORT_STALL_MINUTES = int(os.environ.get("UM_IMPORT_STALL_MINUTES", "20"))
 
 # Memory retrieval (10-RETRIEVAL-PLAN.md section 6): upper limits; the orchestrator picks the real numbers.
 RETRIEVAL_V2 = os.environ.get("RETRIEVAL_V2", "False") == "True"
@@ -559,6 +562,12 @@ CELERY_BEAT_SCHEDULE = {
     "calendar-reminder-sweep": {
         "task": "calendar_app.tasks.send_calendar_reminders",
         "schedule": 60,
+    },
+
+    # Universal Memory S2.3: queues again the imports whose worker died (approved 2026-12-31).
+    "um-resume-stalled-imports": {
+        "task": "universal_memory.tasks.resume_stalled_imports",
+        "schedule": 5 * 60,
     },
 }
 

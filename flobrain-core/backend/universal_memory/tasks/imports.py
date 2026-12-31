@@ -7,11 +7,18 @@ ids, states and counts, never the text.
 """
 from __future__ import annotations
 
+import logging
+from datetime import timedelta
+
 from celery import shared_task
+from django.conf import settings
+from django.utils import timezone
 
 from universal_memory.adapters.base import AdapterError
 from universal_memory.models import ImportJob, MemoryCategory, Sensitivity
 from universal_memory.services import ai_service, authz, batches, jobs
+
+logger = logging.getLogger(__name__)
 
 # code -> (message for the user, may the user retry)
 FAILURES = {
@@ -177,3 +184,35 @@ def process_import_job(self, job_id: str, payload: dict) -> None:
         raise
     if more:
         process_import_job.delay(job_id, payload)
+
+
+def job_payload_for(job: ImportJob) -> dict:
+    """What ``dispatch`` would have queued: the creator, in the main chat, for the job's own space."""
+    return {"user_id": str(job.created_by_id), "space_id": str(job.space_id), "reader": authz.MAIN_CHAT,
+            "org_id": job.space.owner_team_id, "room_id": None, "buddy_id": None, "channel_id": None,
+            "purpose": "", "request_id": ""}
+
+
+def resume_stalled() -> int:
+    """Imports that are ``created`` or ``extracting`` with no change for ``UM_IMPORT_STALL_MINUTES`` are
+    queued again. Their worker died, and the broker hands a killed task out again only after its
+    ``visibility_timeout`` and to a worker started after it (real worker test, 2026-12-31). The run starts at
+    the checkpoint; a batch another run saves first is dropped. Returns how many were queued."""
+    cutoff = timezone.now() - timedelta(minutes=settings.UM_IMPORT_STALL_MINUTES)
+    stalled = ImportJob.objects.select_related("space").filter(
+        state__in=(ImportJob.State.CREATED, ImportJob.State.EXTRACTING), updated_at__lt=cutoff)
+    queued = 0
+    for job in stalled:
+        # Claim it, so that a second sweep (or a second scheduler) does not queue it too.
+        if not ImportJob.objects.filter(id=job.id, state=job.state, updated_at=job.updated_at).update(
+                updated_at=timezone.now()):
+            continue
+        process_import_job.delay(str(job.id), job_payload_for(job))
+        queued += 1
+        logger.info("import queued again", extra={"job_id": str(job.id), "state": job.state})
+    return queued
+
+
+@shared_task(name="universal_memory.tasks.resume_stalled_imports", ignore_result=True)
+def resume_stalled_imports() -> None:
+    resume_stalled()

@@ -9,6 +9,7 @@ Read this first every session. Update it before you stop. Commit it with the cod
   - `tasks/imports.py`: one batch per task run (`acks_late`, `reject_on_worker_lost`, Celery's retries, then failed as retryable); paste runs through the same code with one record.
   - `UM_IMPORT_BATCH_SIZE` = 20 (approved). Failure M4 does not name, or no answer: the whole batch fails (approved).
   - New failure codes `archive_unavailable` (no reader for archives until S2.1/S2.2) and `archive_unreadable` (`AdapterError`).
+  - Real worker test (2026-12-31; Redis, Postgres, Celery 5.7 solo pool on Windows, worker killed in batch 3): the resume code works, but Redis hands a killed task out again only after `visibility_timeout` (1 hour by default) and only to a worker started after that. Fix approved the same day: `resume_stalled_imports` every 5 minutes (Celery beat, `um-resume-stalled-imports`) queues again `created` or `extracting` jobs with no change for `UM_IMPORT_STALL_MINUTES` (20). Real worker run with it: the running worker resumed at c7 and finished, 10 candidates, 10 distinct.
   - Known gap: a retry whose failed records give no new candidate lands in `review_required` with nothing open (same open question as a job with zero candidates; ask lead/M1).
   - Next: R11 proposals, then the SPACES doc fix in #435.
 
@@ -82,11 +83,12 @@ Earlier (PR #435):
 
 ## Last green run
 
-- 2026-12-31, `feat/memory-s2-3-batches` (on #447):
+- 2026-12-31, `feat/memory-s2-3-batches` (on #447), with the stalled-import check:
   - `python manage.py check` -> `System check identified no issues (0 silenced).`
   - `python manage.py makemigrations --check --dry-run` -> `No changes detected`
-  - `python manage.py test universal_memory` -> `Ran 282 tests in 31.845s  OK (skipped=99)`
-  - `python manage.py test --noinput` -> `Ran 1407 tests in 310.166s  OK (skipped=99)`
+  - `python manage.py test universal_memory` -> `Ran 285 tests in 27.664s  OK (skipped=99)`
+  - `python manage.py test --noinput` -> `Ran 1410 tests in 318.657s  OK (skipped=99)`
+- 2026-12-31, same branch before the check:
   - Postgres 15 (throwaway container, stopped after): `python manage.py test universal_memory` -> `Ran 282 tests in 73.244s  OK (skipped=95)`
 - 2026-12-31, `feat/memory-r5-search-wiring` (on 4c-1, on #445):
   - `python manage.py check` -> `System check identified no issues (0 silenced).`
