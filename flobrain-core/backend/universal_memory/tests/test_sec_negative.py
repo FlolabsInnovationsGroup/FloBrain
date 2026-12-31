@@ -6,7 +6,20 @@ Skeleton generated from docs/features/universal-memory/team/00-shared/09-TEST-PL
 Rule: a test leaves ``self.skipTest`` only in the PR, by the owning seat, that implements the behaviour.
 Each docstring quotes the acceptance criterion it proves. Keep the docstrings.
 """
-from django.test import TestCase
+from django.test import TestCase, override_settings
+from rest_framework.test import APIClient
+
+from universal_memory.models import CanonicalMemory, ImportJob
+from users.jwt_utils import make_access_token
+from users.models import User
+
+IMPORTS = "/api/v2/me/memory/imports/"
+
+
+def _client(user):
+    client = APIClient()
+    client.credentials(HTTP_AUTHORIZATION=f"Bearer {make_access_token(str(user.id))}")
+    return client
 
 
 class SecNegativeTests(TestCase):
@@ -20,7 +33,18 @@ class SecNegativeTests(TestCase):
 
     def test_03_forged_owner_id(self):
         """Security negative test 3 (roadmap 16.4): Caller submits a forged owner ID. Passable from S1.3."""
-        self.skipTest("S1.3 not implemented")
+        anna, eve = User.objects.create(email="anna@example.test"), User.objects.create(email="eve@example.test")
+        forged = {"owner": str(eve.id), "created_by": str(eve.id), "space_id": "00000000-0000-0000-0000-000000000001",
+                  "space": "x", "sensitivity": "normal"}
+        with override_settings(ROOT_URLCONF="universal_memory.urls_testing"):
+            for name, value in forged.items():
+                response = _client(anna).post(IMPORTS, {"method": "paste", "content": "hi", name: value}, format="json")
+                self.assertEqual((response.status_code, response.data["code"]), (400, "validation_error"), name)
+                self.assertIn(name, response.data["errors"])
+            created = _client(anna).post(IMPORTS, {"method": "paste", "content": "hi"}, format="json")
+        job = ImportJob.objects.get()
+        self.assertEqual((job.created_by_id, job.space.owner_user_id), (anna.id, anna.id))
+        self.assertEqual(created.status_code, 201)
 
     def test_04_privilege_escalation_via_body(self):
         """Security negative test 4 (roadmap 16.4): Caller attempts to elevate its own permissions. Passable from S1.2."""
@@ -64,7 +88,17 @@ class SecNegativeTests(TestCase):
 
     def test_14_duplicate_import_jobs(self):
         """Security negative test 14 (roadmap 16.4): Duplicate import jobs attempt to create repeated memories. Passable from S1.3."""
-        self.skipTest("S1.3 not implemented")
+        anna = User.objects.create(email="anna@example.test")
+        manual = {"method": "manual", "claim": {"kind": "fact", "subject": "user", "predicate": "lives in", "value": "Lagos"}}
+        with override_settings(ROOT_URLCONF="universal_memory.urls_testing"):
+            same_key = [_client(anna).post(IMPORTS, manual, format="json", HTTP_IDEMPOTENCY_KEY="k1") for _ in range(3)]
+            new_key = _client(anna).post(IMPORTS, manual, format="json", HTTP_IDEMPOTENCY_KEY="k2")
+        self.assertEqual([r.status_code for r in same_key], [201, 200, 200])
+        self.assertEqual(len({r.data["id"] for r in same_key}), 1)
+        self.assertEqual(new_key.status_code, 201)
+        self.assertEqual(new_key.data["counts"]["applied"], 0)  # a second job, but no second memory
+        self.assertEqual(ImportJob.objects.filter(created_by=anna).count(), 2)
+        self.assertEqual(CanonicalMemory.objects.count(), 1)
 
     def test_15_revoked_browser_grant(self):
         """Security negative test 15 (roadmap 16.4): Revoked browser grants attempt to submit queued captures. Passable from S8.2."""
