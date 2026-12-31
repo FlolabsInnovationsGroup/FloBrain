@@ -4,6 +4,15 @@ Read this first every session. Update it before you stop. Commit it with the cod
 
 ## Current task
 
+- 2026-12-31, Step 4 PR 4a: deciding what to search (R6, R8 M3 part). Branch `feat/memory-r6-router`, stacked on `feat/memory-s1-5-batch` (#443). PR to `main`. Plan and both recommendations approved 2026-12-31.
+  - `flobrain/settings.py` (approved): the `RETRIEVAL_*` limits of 10-RETRIEVAL-PLAN.md section 6, `RETRIEVAL_SPACE_WIDEN_MIN_HITS` = 3, and PROPOSED `RETRIEVAL_SHORT_LOOKUP_WORDS` = 4, `RETRIEVAL_CHARS_PER_TOKEN` = 4, `RETRIEVAL_WEBSITE_MAX_TOKENS` = 1500, `RETRIEVAL_DEFAULT_MODEL_WINDOW` = 16000.
+  - `retrieval/router.py`: rules per reader; short or exact lookups get one query; an optional planner may only drop indexes and add rewrites, else rules and one query; the plan is logged with the request id, counts only.
+  - `retrieval/spaces.py`: spaces whose name or description share a word with the question, plus "About me" and "Other".
+  - `retrieval/orchestrator.py`: `search(engine, plan, ctx)`, widening to every space when fewer than 3 memory hits. `Search.find` is the plug for M2's hybrid search (PR 4c).
+  - `retrieval/budget.py`: `ceiling` (smallest of window minus answer room and prompt, plan cap, caller ceiling; website fixed cap) and `fit`.
+  - No planner model call exists yet: M4's service has no `/memory/plan`. The router works with it off.
+  - Human direction 2026-12-31 for PR 4c: check Ahsan's and M1's PRs (last 5 days); what is missing, M3 builds without conflicting with theirs, and the PR 4c description lists what M3 built so they need not.
+
 - 2026-12-31, Step 3 PR 3b: batch and spaces. Branch `feat/memory-s1-5-batch`, stacked on `feat/memory-s1-5-review` (#442). PR to `main`.
   - `POST {p}/imports/<job_id>/candidates/batch/`: up to 200 decisions, each in its own savepoint; six counts; each failure named by a fixed code (`not_found`, `invalid_state_transition`, `validation_error`).
   - `services/categories.py` + `GET {p}/spaces/` (`memory:read`, with `memory_count`) and `PATCH {p}/spaces/<id>/` (`memory:admin`: name and/or description). "About me" and "Other" keep their names (M1's fallback and chat search find them by name); a name taken (any case) is 400. No event: there is no event type for spaces (ask M1).
@@ -52,6 +61,11 @@ Earlier (PR #435):
 
 ## Last green run
 
+- 2026-12-31, `feat/memory-r6-router` (on #443):
+  - `python manage.py check` -> `System check identified no issues (0 silenced).`
+  - `python manage.py makemigrations --check --dry-run` -> `No changes detected`
+  - `python manage.py test universal_memory` -> `Ran 259 tests in 24.516s  OK (skipped=107)`
+  - `python manage.py test --noinput` -> `Ran 1384 tests in 306.656s  OK (skipped=107)`
 - 2026-12-31, `feat/memory-s1-5-batch` (on #442):
   - `python manage.py check` -> `System check identified no issues (0 silenced).`
   - `python manage.py makemigrations --check --dry-run` -> `No changes detected`
