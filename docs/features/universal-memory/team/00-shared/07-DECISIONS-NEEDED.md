@@ -2,7 +2,7 @@
 
 One ADR per unresolved question. Status values: `OPEN`, `DECIDED <date>`, `SUPERSEDED`. The lead (M1) decides unless stated. Record the decision inline under "Decision" and copy a one-liner to `00-shared/STATE.md`.
 
-Deadline convention: "day one" is 2026-12-15. ADR-001 to ADR-012 were decided on 2026-12-14 (ADR-005 later superseded by ADR-014); ADR-013 to ADR-018 were decided on 2026-12-23 when the 18 December change requests were integrated; ADR-019 to ADR-022 are OPEN and owned outside the four seats. the "Decision:" lines below are binding. Reopen one only with a new entry and a note in `00-shared/STATE.md`.
+Deadline convention: "day one" is 2026-12-15. ADR-001 to ADR-012 were decided on 2026-12-14 (ADR-005 later superseded by ADR-014); ADR-013 to ADR-018 were decided on 2026-12-23 when the 18 December change requests were integrated; ADR-019 to ADR-022 are OPEN and owned outside the four seats. the "Decision:" lines below are binding. Reopen one only with a new entry and a note in `00-shared/STATE.md`. ADR-023 is PROPOSED (2026-12-28).
 
 ---
 
@@ -146,6 +146,8 @@ Recommendation: `{"detail", "code", "errors"?}` as in `03-CONTRACTS.md` section 
 
 Decision: `{"detail", "code", "errors"?}` as in `03-CONTRACTS.md` section 1.1, built on `api_support`'s `detail`; the OpenAPI file wins if it ever arrives and differs (V3).
 
+Note 2026-12-28: `flobrain/api_errors.py` arrived on `main` on 2026-12-18 with a different shape for validation errors (bare fields, no `detail` or `code`). The decision stands for Universal Memory routes; `api/envelope.py` builds on `api_errors.error_response`.
+
 ---
 
 ## ADR-009 Stages in scope and cycle length
@@ -169,6 +171,8 @@ Context: merges to `main` before the S1 exit gate would expose half-built routes
 Recommendation: `UM_ENABLED` (default `False`) read in `universal_memory/urls.py`; when false, `urlpatterns = []` so routes 404. Tests set it true via `override_settings`.
 
 Decision: `UM_ENABLED` setting, default `False`, read in `universal_memory/urls.py`; when false `urlpatterns = []` so routes 404; tests set it true with `override_settings`; turned on in the environment at the S1 exit gate.
+
+Correction 2026-12-28: `override_settings(UM_ENABLED=True)` alone does not work, because Django reads `urlpatterns` once, at import. API tests use `@override_settings(ROOT_URLCONF="universal_memory.urls_testing")`, which mounts the same `routes` list. Nothing else in the decision changes.
 
 ---
 
@@ -227,7 +231,7 @@ Status: DECIDED 2026-12-23 (lead). Context: Chroma is a per-machine folder (V6),
 
 ## ADR-015 One read path, legacy move, retirement date
 
-Status: DECIDED 2026-12-23 (lead). Decision: from R9 the main chat recalls only through the gateway from the new store, behind `RETRIEVAL_V2` (default off). `um_import_legacy` moves `MemoryNode` rows once (skipping `is_excluded` and superseded rows; `content_hash` makes it repeatable; moved rows arrive `active`, `user_confirmed`, `data_class` D2, `category` `uncategorised`). The old store is read-only from the moment the move starts. The old recall and app are removed in R12, two weeks after the flag is on in production.
+Status: DECIDED 2026-12-23 (lead). Decision: from R9 the main chat recalls only through the gateway from the new store, behind `RETRIEVAL_V2` (default off). `um_import_legacy` moves `MemoryNode` rows once (skipping `is_excluded` and superseded rows; `content_hash` makes it repeatable; moved rows arrive `active`, `user_confirmed`, `data_class` D2, `category` "Other", since 2026-12-30). The old store is read-only from the moment the move starts. The old recall and app are removed in R12, two weeks after the flag is on in production.
 
 ## ADR-016 Retrieval before imports
 
@@ -256,6 +260,38 @@ Status: OPEN. `room` is reserved as a `MemorySpace.kind` and as a column in the 
 ## ADR-022 Plan caps and D3 handling
 
 Status: OPEN for product. Until decided: ceiling = model window minus answer room minus fixed prompt, then the caller's ceiling; D3 items omitted and counted; `AIModel` gets a `context_window` field (R8, additive).
+
+---
+
+## ADR-023 Account deletion when the user created a team with memories
+
+Status: PROPOSED 2026-12-28. Decider: M1 with M2 and the owner of `users/` and `teams/`. Deadline: before `UM_ENABLED` is turned on in any shared environment.
+
+Context: `Team.created_by` is `CASCADE`, so deleting an account already deletes every team that user created, for all its members. With ADR-011 the delete now fails instead when such a team has an organization space: `ProtectedError`, which `DeleteAccountView` (`users/views.py`) does not handle. Proved by `test_s1_1_models.py::test_team_with_memories_cannot_be_deleted`. No organization space can exist while the flag is off.
+
+Options:
+
+1. Hand the team over. Inside the account deletion transaction, `created_by` moves to another `lead`, else to the longest-standing `member`. A team with nobody else in it is deleted together with its space.
+2. Refuse with 409 and name the teams. The user then has no way forward: `teams/views.py` has no endpoint to hand over or delete a team.
+3. Return ADR-011 to `CASCADE`. One person leaving deletes the memories of everyone else in the team.
+
+Recommendation: option 1. It keeps what belongs to the team, always lets a person delete their account, and also fixes the loss of teams that happens today. Open points: whether an `intern` may inherit a team when nobody else is left, and whether the new owner is told.
+
+It changes `users/` or `teams/` (two approvals, `05-CONVENTIONS.md` section 6).
+
+---
+
+## ADR-024 Spaces: categories the user defines
+
+Status: DECIDED 2026-12-30 (team update). Decision: a memory belongs to a category from a table the owner controls, not to one of nine fixed values. Personal owners start with seven. Extraction suggests a category, the review decides. All memories share one vector index, plus an index on owner and category.
+
+Chosen by M1 where the update was silent: the model is called `MemoryCategory`, because `MemorySpace` already means the owner; teams start with no categories; deleting a category keeps its memories. Rules in `03-CONTRACTS.md` 3.9.
+
+Open:
+
+1. Which seat builds the endpoints to manage categories and to move a memory between them.
+2. Whether "About me" and "Other" are fixed. M3 proposed that they can be neither renamed nor deleted, because retrieval (R8) should always search both. Today the database allows both, and a memory falls back to no category when "Other" is gone. Fixing them needs a marker column that does not depend on the name. Decider: M1.
+3. Whether teams get starter categories (lead).
 
 ---
 
