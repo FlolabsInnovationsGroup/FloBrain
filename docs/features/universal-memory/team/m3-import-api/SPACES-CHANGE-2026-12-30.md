@@ -1,86 +1,71 @@
-# Change request: named memory spaces (2026-12-30)
+# Change request: named memory spaces (2026-12-30, corrected 2026-12-31)
 
-Status: **agreed in principle, contracts not yet updated.** Written by M3 from the change as given to the M3 seat on 2026-12-30; there is no other source document. The lead (or M1) copies the proposed contract text below into `00-shared/03-CONTRACTS.md`, `04-INTERFACES.md` and `07-DECISIONS-NEEDED.md`; `00-shared/*` is not edited from a seat PR.
+Status: **built by M1 (data) and M3 (jobs, review, retrieval) in the stacked PRs; contracts not yet updated.** Written by M3. The lead (or M1) copies the contract text in section 4 into `00-shared/03-CONTRACTS.md` and `04-INTERFACES.md`; `00-shared/*` is not edited from a seat PR.
 
-| Seat | Position on 2026-12-30 |
-|---|---|
-| M3 | owns the job, review and orchestrator parts below |
-| M4 | agreed to receive the user's space list with the text and return a suggested space per candidate |
-| M1 | working on the database change; model shape is M1's decision |
-| M2 | not yet consulted: the authorization rules in section 3 need M2 review |
+**Correction (2026-12-31).** The first version of this note proposed several `MemorySpace` rows per user. M1 built it differently, and this note now describes what was built:
+- A user still has **one** `MemorySpace` (the owner's container that every permission check uses).
+- The "spaces" the user sees are **`MemoryCategory`** rows (`um_memory_categories`) inside it: areas of life such as Work or Health. In code they are called *categories*; in the app and the API they are called *spaces*.
+- `CanonicalMemory.category` points at one of them. A candidate keeps the suggested name as text (`category`, `space_is_new`) until the user approves.
 
-## 1. What changes, in plain words
+## 1. What it means, in plain words
 
-A user's memory is no longer one box. It is split into **named spaces**, like folders: two that always exist, **About me** and **Other**, plus spaces the user creates (for example "Work", "Fitness").
+- Every new personal space starts with seven areas: **About me**, Academics, Work, Home, Health, Money and **Other** (`services/spaces.py`, M1). The user can add more by approving a suggestion marked new.
+- When a user imports text, the worker sends the owner's areas (name and description, at most 100) to extraction (M4) with the text. M4 suggests an area for each candidate, or a new name with `space_is_new: true`.
+- In review the user keeps the suggestion, picks another area, or types a new name and marks it new. **A new area is created only when the user approves**, in the same transaction (M1's domain service).
+- A suggested name that does not exist and is not marked new falls back to **Other** at approval. A name the user typed that does not exist and is not marked new is refused (400).
+- The user can rename an area or change its description. **About me** and **Other** keep their names.
+- When an AI reader asks for memory, the orchestrator picks areas whose name or description matches the question, always adds **About me** and **Other**, and searches again over every area when the first round finds fewer than `RETRIEVAL_SPACE_WIDEN_MIN_HITS`.
 
-- When a user imports text, the backend sends the user's existing spaces to extraction (M4) with the text. Extraction suggests a space for each memory it finds.
-- In review, the user keeps the suggested space, picks a different existing space, or renames the suggestion. A new space is created **only after the user confirms it**.
-- When an AI reader asks for memory, the orchestrator picks which of the user's spaces to search, and always includes **About me** and **Other**. If that finds too little, it searches every space that reader is allowed to see.
+## 2. Who built what
 
-## 2. Responsibilities
-
-| # | Item (as given) | Owner | Task it lands in |
-|---|---|---|---|
-| 1 | Send the user's approved spaces to M4 with the text | M3 (payload), M4 (use it) | S1.3 PR 2 (`process_import_job` -> `extract_import_job`) |
-| 2 | In approval, let the user accept, change or rename the space | M3 | S1.5 |
-| 3 | Create a new space only after the user says yes | M3 (calls M1's domain service) | S1.5 |
-| 4 | Orchestrator picks the user's spaces to search; always About me and Other | M3 | R8 |
-| 5 | If too little is found, search all spaces that reader may see | M3 | R8 |
-| - | Spaces in the database, About me and Other created for every user | M1 | S1.1 (or 0002 if 0001 merged) |
-| - | Suggested space in extraction output | M4 | S1.4 |
-| - | Which spaces a reader (buddy, room, website chat) may see | M2 | R9 access scope |
+| Item | Owner | Where |
+|---|---|---|
+| `MemoryCategory` table, the seven starter areas, `CanonicalMemory.category`, candidate `category` and `space_is_new` | M1 | #419, `models/categories.py`, `services/spaces.py` |
+| Approval puts the memory in the chosen area; a new one is created only then | M1 | `services/domain.py` `_category` |
+| Send the owner's areas to M4 with the text | M3 | S1.3 PR 2, `tasks/imports.py` `owner_spaces` |
+| Suggested area in extraction output | M4 | S1.4 |
+| Review: keep, change or type a new area (`PATCH` candidate) | M3 | S1.5, `services/review.py` |
+| `GET {p}/spaces/`, `PATCH {p}/spaces/{id}/` (rename, description) | M3 | S1.5, `api/views/spaces.py`, `services/categories.py` |
+| Orchestrator picks areas, always About me and Other, widens when too little is found | M3 | R6 / R8, `retrieval/spaces.py`, `retrieval/orchestrator.py` |
+| The area filter in the search SQL | M3 (in M2's filter) | R5 wiring, `core/access/filters.py` `in_spaces` |
+| Which areas a buddy may see (`BuddyGrant.spaces`) | M2 with the buddy platform owner | R9 |
 
 ## 3. Rules that stay true
 
-1. **The backend still decides ownership.** The contract rule "the backend assigns owner, space, sensitivity" becomes: *the backend assigns owner and sensitivity; the user may choose a space, but only among spaces the backend has verified belong to them (or a new name they confirm). A space id the caller does not own is a 404, never a silent reassignment.*
-2. **Extraction only suggests.** A suggested space from the model is a candidate field like any other; it never creates a space and never moves a memory by itself (imported text is data, never instructions).
-3. **About me and Other always exist** for every user and cannot be deleted or renamed (PROPOSED; M1 confirms).
-4. **The search filter is in the SQL.** Space selection narrows the `WHERE`; widening means a second search with more spaces, never filtering results afterwards.
-5. **No new space without a yes.** A rename in review is held on the candidate until the approval; the space is created in the same transaction as the approval.
+1. **The backend still decides ownership.** The user chooses an area only inside their own `MemorySpace`; owner, space and sensitivity are never taken from a request. An area id from another owner is 404.
+2. **Extraction only suggests.** The suggested area is a candidate field like any other; it never creates an area and never moves a memory.
+3. **About me and Other always exist** in a new personal space and keep their names.
+4. **The area filter is in the SQL.** Choosing areas narrows the `WHERE`; widening is a second search, never filtering results afterwards.
+5. **No new area without a yes.** A typed name is held on the candidate until approval.
 
-## 4. Proposed contract text (for the lead to copy)
+## 4. Contract text for the lead to copy
 
-### 4.1 `03-CONTRACTS.md` 3.1 `MemorySpace` (M1 decides the final shape)
+### 4.1 `04-INTERFACES.md`: `/memory/extract` request
 
-Needed by M3, whatever M1 chooses:
-- a user can own **many** personal spaces (today `um_space_one_personal_per_user` allows one);
-- each has a display `name` (unique per owner, case-insensitive, PROPOSED max 64 chars);
-- the two built-in spaces are recognisable without matching on the name (PROPOSED: `system_key` = `about_me` | `other` | null);
-- existing code that needs "the user's personal space" (import destination before review, legacy move) uses **Other** (PROPOSED).
+The request gains `"spaces": [{"key": str, "description": str}]`, the owner's areas, at most 100. Without it, M4 uses its own seven starter areas.
 
-### 4.2 `04-INTERFACES.md` section 4: `extract_import_job` payload
+### 4.2 `03-CONTRACTS.md` section 5: candidate schema
 
-```
-{"job_id": str, "user_id": str, "space_id": str, "org_id": int | None, "attempt": int,
- "spaces": [{"id": str, "name": str, "system_key": "about_me" | "other" | None}]}
-```
+Each candidate draft may carry `"space": str` (1 to 64 characters) and `"space_is_new": bool`. Stored on the candidate as `category` and `space_is_new`. A bad or missing name is stored as "" and becomes Other at approval.
 
-`space_id` stays the job's destination before review. `spaces` is the list built by the worker from the database at dispatch time, re-checked by M4's task with `recheck()`; it carries ids and names only.
+### 4.3 `03-CONTRACTS.md` 2.2: candidate review
 
-### 4.3 `03-CONTRACTS.md` section 5: candidate schema
+- The `Candidate` representation includes `category` and `space_is_new`.
+- `PATCH {p}/candidates/{id}/` accepts `tags`, `category` and `space_is_new`. A `category` that is not one of the owner's areas needs `space_is_new: true`, otherwise 400.
+- `approve` (single and batch) puts the memory in the chosen area, creating it first when it is marked new.
+- New routes: `GET {p}/spaces/` (the owner's areas, for the review screen) and `PATCH {p}/spaces/{id}/` (`name` and or `description`; About me and Other keep their names; a duplicate name is 400; another owner's id is 404).
 
-Each candidate gains `"suggested_space": {"id": str | null, "name": str}`. `id` must be one of the ids sent in `spaces`, or null with a new `name` (1..64 chars). An unknown id is treated as null (a new-name suggestion), never trusted.
-
-### 4.4 `03-CONTRACTS.md` 2.2: candidate review
-
-- `Candidate` representation gains `suggested_space` and `space_choice` (`{"id": uuid | null, "name": str}`, null until the user acts).
-- `PATCH {p}/candidates/{id}/` accepts `"space": {"id": uuid}` (pick an existing space) or `"space": {"name": str}` (rename / new). The id must be one of the caller's spaces (404 otherwise).
-- `approve` (single and batch) commits the memory into the chosen space; when the choice is a new name, the space is created in the same transaction, only then. The response adds `"space_id"` and `"space_created": bool`.
-- New audit event `space.created` (payload: `space_id`, `candidate_id`; never the memory value).
-
-### 4.5 `10-RETRIEVAL-PLAN.md` section 6: new setting
+### 4.4 `10-RETRIEVAL-PLAN.md` section 6: new setting
 
 | Setting | Start value | Purpose |
 |---|---|---|
-| `RETRIEVAL_SPACE_WIDEN_MIN_HITS` | 3 (PROPOSED, tune with the R2 question set) | if the first round returns fewer results than this from the selected spaces, the orchestrator runs again over every space the reader is allowed to see |
-
-The orchestrator always adds About me and Other to the selected spaces; the router may choose further spaces but, like indexes, may only choose among spaces the `AuthContext` allows.
+| `RETRIEVAL_SPACE_WIDEN_MIN_HITS` | 3 (PROPOSED, tune with the R2 question set) | if the chosen areas give fewer memory results than this, search again over every area the reader may see |
 
 ## 5. Open points
 
 | Question | Who answers |
 |---|---|
-| Final `MemorySpace` shape and the migration (0001 or 0002) | M1 |
-| Do org spaces get named sub-spaces too, or only personal? | lead |
-| Which spaces a buddy may see by default (all, or only those the user shares)? | M2 with the buddy platform owner |
-| Can a user delete or merge spaces, and what happens to their memories? | lead (not this cycle unless decided) |
+| An audit event for an area rename (none is recorded today) | lead or M1 |
+| Do team spaces get named areas too? The tables allow it; no starter areas are created for teams | lead |
+| Which areas a buddy may see by default (all, or only those the user shares)? | M2 with the buddy platform owner |
+| Can a user delete or merge areas, and what happens to their memories? | lead (not this cycle unless decided) |
