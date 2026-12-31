@@ -34,4 +34,13 @@ class R8OrchestratorHistoryTestsDb(TestCase):
 class R8OrchestratorHistoryTestsUnit(SimpleTestCase):
     def test_ceiling_is_the_smallest_of_limits(self):
         """R8: ceiling = the smallest of: the model's window minus answer room and fixed prompt, the plan's cap, the caller's ceiling."""
-        self.skipTest("R8 not implemented")
+        from universal_memory.retrieval.budget import ModelInfo, ceiling
+
+        model = ModelInfo("m", window_tokens=8000, fixed_prompt_tokens=1000)  # 8000 * 0.75 - 1000 = 5000
+        self.assertEqual(ceiling(model, reader="main_chat"), 5000)
+        self.assertEqual(ceiling(model, reader="main_chat", plan_cap=3000), 3000)
+        self.assertEqual(ceiling(model, reader="main_chat", plan_cap=3000, caller_ceiling=1200), 1200)
+        self.assertEqual(ceiling(model, reader="main_chat", caller_ceiling=99999), 5000)  # a limit, not a target
+        self.assertEqual(ceiling(ModelInfo(window_tokens=1000, fixed_prompt_tokens=900), reader="buddy"), 0)
+        self.assertEqual(ceiling(ModelInfo(), reader="main_chat"), 12000)  # the default window, 16000
+        self.assertEqual(ceiling(model, reader="website"), 1500)  # the website chat's fixed cap
