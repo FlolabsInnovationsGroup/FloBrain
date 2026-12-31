@@ -450,6 +450,13 @@ UM_ARCHIVE_MAX_UNCOMPRESSED_BYTES = int(
     os.environ.get("UM_ARCHIVE_MAX_UNCOMPRESSED_BYTES", str(2 * 1024 * 1024 * 1024))
 )
 UM_ARCHIVE_MAX_RATIO = int(os.environ.get("UM_ARCHIVE_MAX_RATIO", "100"))
+# Embedding model for Universal Memory search. It is never downloaded while serving:
+# run `manage.py um_download_embedding_model` once per machine or image.
+RETRIEVAL_EMBED_MODEL_DIR = os.environ.get("RETRIEVAL_EMBED_MODEL_DIR") or str(
+    Path.home() / ".cache" / "flobrain" / "all-MiniLM-L6-v2"
+)
+RETRIEVAL_EMBED_BATCH_SIZE = int(os.environ.get("RETRIEVAL_EMBED_BATCH_SIZE", "32"))
+RETRIEVAL_EMBED_MAX_TOKENS = int(os.environ.get("RETRIEVAL_EMBED_MAX_TOKENS", "256"))
 
 
 # Shared cache (Flo-Chat presence, the Notion sync lock). Set CACHE_URL to a
