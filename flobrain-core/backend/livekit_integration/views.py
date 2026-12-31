@@ -1,7 +1,6 @@
 from datetime import timedelta
 
 from django.conf import settings
-from django.db import models
 from django.utils import timezone
 
 from rest_framework.views import APIView
@@ -12,7 +11,8 @@ from livekit import api
 
 from users.views import get_user_from_request
 from chat.models import ChatRoom
-from calendar_app.models import CalendarEvent, MeetingAttendee
+from meetings.views import _visible_meeting
+from users.display import public_name
 
 from .models import CallSession
 
@@ -63,24 +63,16 @@ class LiveKitTokenView(APIView):
 
             room_name = f"flobrain-chat-{chat_room.id}"
 
-        # Validate calendar meeting ownership or invitation.
+        # Same rule as the meetings API: the organizer, invitees who have not
+        # declined, and members of the meeting's team.
         else:
-            event = (
-                CalendarEvent.objects.filter(
-                    id=event_id,
-                    event_type=CalendarEvent.TYPE_MEETING,
-                )
-                .filter(
-                    models.Q(owner=user)
-                    | models.Q(attendees__user=user)
-                )
-                .exclude(
-                    attendees__user=user,
-                    attendees__response_status=MeetingAttendee.DECLINED,
-                )
-                .distinct()
-                .first()
-            )
+            meeting_id = None
+            if not isinstance(event_id, bool):
+                try:
+                    meeting_id = int(event_id)
+                except (TypeError, ValueError):
+                    meeting_id = None
+            event = _visible_meeting(meeting_id, user) if meeting_id and meeting_id > 0 else None
 
             if not event:
                 return Response(
@@ -110,7 +102,7 @@ class LiveKitTokenView(APIView):
                 settings.LIVEKIT_API_SECRET,
             )
             .with_identity(str(user.id))
-            .with_name(getattr(user, "username", "") or user.email)
+            .with_name(public_name(user))
             .with_ttl(timedelta(minutes=15))
             .with_grants(
                 api.VideoGrants(

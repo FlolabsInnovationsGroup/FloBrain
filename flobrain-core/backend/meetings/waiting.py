@@ -12,7 +12,8 @@ from channels.layers import get_channel_layer
 from django.core.cache import cache
 from django.utils import timezone
 
-from chat.serializers import display_name, initials
+from chat.serializers import initials
+from users.display import public_name
 
 logger = logging.getLogger(__name__)
 
@@ -82,7 +83,7 @@ def mark_waiting(meeting_id, occurrence_start, user, now=None):
     state, now_ts = _load_state(meeting_id, occurrence_start, now)
     user_id = str(user.id)
     existing = state.get(user_id)
-    name = display_name(user)
+    name = public_name(user)
     state[user_id] = {
         "id": user_id,
         "name": name,
