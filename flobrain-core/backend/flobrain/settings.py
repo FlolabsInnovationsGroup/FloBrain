@@ -443,6 +443,28 @@ UM_EXTRACTION_CLIENT = os.environ.get(
 )
 UM_EXTRACTION_MAX_CHUNK_TOKENS = int(os.environ.get("UM_EXTRACTION_MAX_CHUNK_TOKENS", "1500"))
 UM_IMPORT_MAX_TEXT_CHARS = int(os.environ.get("UM_IMPORT_MAX_TEXT_CHARS", "200000"))
+# Seconds the import worker waits for the AI service's /memory/extract (M4: 15 minutes or more).
+UM_EXTRACTION_TIMEOUT_S = int(os.environ.get("UM_EXTRACTION_TIMEOUT_S", "900"))
+
+# Memory retrieval (10-RETRIEVAL-PLAN.md section 6): upper limits; the orchestrator picks the real numbers.
+RETRIEVAL_V2 = os.environ.get("RETRIEVAL_V2", "False") == "True"
+RETRIEVAL_MAX_QUERIES = int(os.environ.get("RETRIEVAL_MAX_QUERIES", "5"))
+RETRIEVAL_K_PER_SEARCH = int(os.environ.get("RETRIEVAL_K_PER_SEARCH", "40"))
+RETRIEVAL_RRF_K = int(os.environ.get("RETRIEVAL_RRF_K", "60"))
+RETRIEVAL_RERANK_TOP = int(os.environ.get("RETRIEVAL_RERANK_TOP", "40"))
+RETRIEVAL_MAX_ROUNDS = int(os.environ.get("RETRIEVAL_MAX_ROUNDS", "3"))
+RETRIEVAL_TIME_BUDGET_MS = int(os.environ.get("RETRIEVAL_TIME_BUDGET_MS", "8000"))
+RETRIEVAL_ANSWER_ROOM = float(os.environ.get("RETRIEVAL_ANSWER_ROOM", "0.25"))
+RETRIEVAL_PLAN_TIMEOUT_S = float(os.environ.get("RETRIEVAL_PLAN_TIMEOUT_S", "1.5"))
+RETRIEVAL_RERANK_TIMEOUT_S = float(os.environ.get("RETRIEVAL_RERANK_TIMEOUT_S", "2.5"))
+# Spaces change (M3, approved 2026-12-30): fewer memory hits than this in the chosen spaces widens the search.
+RETRIEVAL_SPACE_WIDEN_MIN_HITS = int(os.environ.get("RETRIEVAL_SPACE_WIDEN_MIN_HITS", "3"))
+# R6: a question of this many words or fewer (or one with an id or a code) gets one query and no rewrite.
+RETRIEVAL_SHORT_LOOKUP_WORDS = int(os.environ.get("RETRIEVAL_SHORT_LOOKUP_WORDS", "4"))
+# PROPOSED values: rough token estimate, the website chat's fixed cap, a model window when the caller gives none.
+RETRIEVAL_CHARS_PER_TOKEN = int(os.environ.get("RETRIEVAL_CHARS_PER_TOKEN", "4"))
+RETRIEVAL_WEBSITE_MAX_TOKENS = int(os.environ.get("RETRIEVAL_WEBSITE_MAX_TOKENS", "1500"))
+RETRIEVAL_DEFAULT_MODEL_WINDOW = int(os.environ.get("RETRIEVAL_DEFAULT_MODEL_WINDOW", "16000"))
 # Archive uploads: file size, entry count, unpacked size and compression ratio limits.
 UM_UPLOAD_MAX_BYTES = int(os.environ.get("UM_UPLOAD_MAX_BYTES", str(200 * 1024 * 1024)))
 UM_ARCHIVE_MAX_ENTRIES = int(os.environ.get("UM_ARCHIVE_MAX_ENTRIES", "20000"))
