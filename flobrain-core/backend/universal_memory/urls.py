@@ -12,6 +12,7 @@ from django.urls import include, path
 
 routes = [
     path("", include("universal_memory.api.routes.imports")),
+    path("", include("universal_memory.api.routes.candidates")),
 ]
 
 urlpatterns = routes if settings.UM_ENABLED else []

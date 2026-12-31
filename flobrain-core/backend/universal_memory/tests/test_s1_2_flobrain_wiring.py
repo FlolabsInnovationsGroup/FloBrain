@@ -160,10 +160,8 @@ class DjangoDatabaseTests(WiringTestCase):
         anna, eve = authz.resolve_personal_space(self.anna), authz.resolve_personal_space(self.eve)
         ImportJob.objects.create(space_id=anna.space_id, created_by=self.anna, method="paste", source_provider="chatgpt")
         ImportJob.objects.create(space_id=eve.space_id, created_by=self.eve, method="paste", source_provider="chatgpt")
-        where = own_space(anna)
-        # SQLite stores UUIDs as 32 hex characters; Postgres compares the uuid type.
-        params = {k: v.replace("-", "") for k, v in where.params.items()}
-        rows = DjangoDatabase().query(f"SELECT created_by_id FROM um_import_jobs WHERE {where.sql}", params)
+        where = own_space(anna)  # M2's filter, with str(uuid) as it is
+        rows = DjangoDatabase().query(f"SELECT created_by_id FROM um_import_jobs WHERE {where.sql}", where.params)
         self.assertEqual(len(rows), 1)
 
 

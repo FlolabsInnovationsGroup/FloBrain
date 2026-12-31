@@ -4,6 +4,13 @@ Read this first every session. Update it before you stop. Commit it with the cod
 
 ## Current task
 
+- 2026-12-31, Step 3 PR 3a: review one memory at a time (S1.5). Branch `feat/memory-s1-5-review`, stacked on `feat/memory-s1-3-suggested-spaces` (#439). PR to `main`.
+  - `services/review.py`: `edit` (tags and space only), `approve` (through M1's `approve_candidate`, optional `edits`), `decide` (reject, skip, defer); the job row is locked first; `_settle` moves the job on and stores the counts.
+  - Routes: `imports/<job_id>/candidates/`, `candidates/<id>/` (GET, PATCH), `approve/`, `reject/`, `skip/`, `defer/`.
+  - Worker follows the approved S1.5 rule (failures counted, job still reviewed).
+  - `core/django_db.py`: on SQLite only, values that are exactly a UUID are sent as 32 hex characters, so M2's SQL works unchanged in CI (promised to Ahsan).
+  - Next: PR 3b (batch, `GET spaces/`, `PATCH spaces/<id>/` rename for all memories, approved 2026-12-31).
+
 - 2026-12-30, Step 2 follow-up: suggested spaces. Branch `feat/memory-s1-3-candidate-space`, stacked on `feat/memory-s1-3-import-worker` (#438). PR to `main`.
   - M1 added the columns in #419 (`2fca478b`): `MemoryCandidate.category` (name), `space_is_new`, `tags`; `MemoryCategory`; `services/spaces.py::ensure_personal_space` with seven starters. **No M3 model change or migration.**
   - The whole M3 stack was rebased onto `2fca478b` (no conflicts; old heads kept as local `backup/*-pre-rebase`).
@@ -40,6 +47,12 @@ Earlier (PR #435):
 
 ## Last green run
 
+- 2026-12-31, `feat/memory-s1-5-review` (on #439):
+  - `python manage.py check` -> `System check identified no issues (0 silenced).`
+  - `python manage.py makemigrations --check --dry-run` -> `No changes detected`
+  - `python manage.py test universal_memory` -> `Ran 248 tests in 23.550s  OK (skipped=113)`
+  - `python manage.py test --noinput` -> `Ran 1373 tests in 315.542s  OK (skipped=113)`
+  - Postgres 15 (throwaway container, stopped after): `python manage.py test universal_memory` -> `Ran 248 tests in 59.879s  OK (skipped=109)`, including `test_concurrent_approvals_no_duplicates`.
 - 2026-12-30, `feat/memory-s1-3-candidate-space` (on #438, all rebased on #419 `2fca478b`):
   - `python manage.py check` -> `System check identified no issues (0 silenced).`
   - `python manage.py makemigrations --check --dry-run` -> `No changes detected`
@@ -103,6 +116,10 @@ Earlier (pack generator):
 - 2026-12-30: the request `policy` can only make the space policy stricter (`allow_external_extraction` false, `require_review` true), never looser. VERIFY: which `ProcessingPolicy` row applies to a space is not written down; the oldest row of the space, else the defaults.
 - 2026-12-30: an Idempotency-Key reused in another space (personal vs team) is a 409, because the fingerprint includes the space id.
 - 2026-12-30 (human approved): new setting `UM_EXTRACTION_TIMEOUT_S`, default 900 s; M3 may add the `space` field on `MemoryCandidate` itself if it integrates M1, M2 and M4 without merge conflicts.
+- 2026-12-31 (approved): S1.5 rule: when some parts fail but candidates exist, the worker still goes to `review_required`; the review ends the job `partially_completed`.
+- 2026-12-31 (approved): `GET {p}/spaces/` read-only; "rename the space" covers both one memory during review and an existing space for all its memories (PR 3b).
+- 2026-12-31, NEEDS CONFIRMATION (contract 2.2): `PATCH candidates/<id>/` takes only `tags`, `category`, `space_is_new`. A wording change (`kind`, `subject`, `predicate`, `value`) goes in `POST approve/` as `{"edits": {...}}`, the same shape as batch decisions. Reason: M1's approval marks a memory `user_confirmed` only when the rewrite comes as `edits`, and the candidate has no column to keep the original wording.
+- 2026-12-31: Reject, skip and defer repeated give 200 and change nothing; a decided candidate cannot be changed (409). Decisions need the job in `review_required` (409 otherwise), except a repeated approve, which returns the same memory.
 - PROPOSED caps awaiting confirmation: `title` 255; manual `claim.tags` 20 items x 64 chars. `UM_IMPORT_MAX_TEXT_CHARS` comes from M1's settings (default 200000).
 
 ## Architecture change of 2026-12-30: named memory spaces

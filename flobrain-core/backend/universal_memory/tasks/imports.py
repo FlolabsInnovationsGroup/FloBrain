@@ -112,10 +112,10 @@ def _finish(job, record, answer, ctx) -> None:
     if failed_parts and not saved:
         retryable = any(item.get("retryable") is True for item in failed)
         return _fail(job.id, "extraction_unavailable" if retryable else "extraction_failed", ctx)
-    if failed_parts:
-        _move(job.id, "partially_completed", ctx, reason_code="some_parts_failed", before_save=count)
-        return
-    _move(job.id, "reconciling", ctx, before_save=count)
+    # S1.5 rule (approved 2026-12-31): what was found is always reviewed. The failures stay in
+    # progress.failed, and the review ends the job as partially_completed.
+    _move(job.id, "reconciling", ctx, before_save=count,
+          reason_code="some_parts_failed" if failed_parts else None)
     _move(job.id, "review_required", ctx)
 
 

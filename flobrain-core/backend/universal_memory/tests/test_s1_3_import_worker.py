@@ -139,11 +139,12 @@ class ProcessImportJobTests(WorkerTestCase):
         self.assertFalse(self.run_with(job, ctx).called)
         self.assertEqual(job.error["code"], "input_gone")
 
-    def test_failed_parts_give_partial_or_failed(self):
+    def test_failed_parts_are_still_reviewed_or_fail_the_job(self):
+        """S1.5 rule of 2026-12-31: what was found is reviewed; the failures are counted."""
         job, ctx = self.make_job()
         gone = [{"conversation_id": "RID", "error": "unavailable", "retryable": True}]
         self.run_with(job, ctx, {"drafts": [draft("I prefer Python", record_id="RID")], "failed": gone})
-        self.assertEqual((job.state, job.counts["candidates"]), ("partially_completed", 1))
+        self.assertEqual((job.state, job.counts["candidates"], job.progress["failed"]), ("review_required", 1, 1))
         job, ctx = self.make_job()
         self.run_with(job, ctx, {"drafts": [], "failed": gone})
         self.assertEqual((job.state, job.error["code"]), ("failed", "extraction_unavailable"))
