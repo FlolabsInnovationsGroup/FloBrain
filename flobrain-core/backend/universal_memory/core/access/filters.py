@@ -85,7 +85,24 @@ def memories(ctx: AuthContext, spaces: Collection[str] | None = None) -> Where:
     allowed = ctx.spaces
     if spaces is not None:
         allowed = set(spaces) if allowed is None else set(spaces) & set(allowed)
-    return where if allowed is None else where & one_of("category", allowed)
+    return where if allowed is None else where & in_spaces(ctx, allowed)
+
+
+def in_spaces(ctx: AuthContext, names: Collection[str]) -> Where:
+    """Memories filed under these spaces (areas of life) of the caller's memory space, by name, any case.
+
+    M3, 2026-12-31: since M1's spaces change (#419) a memory links to its ``um_memory_categories`` row
+    instead of holding a name, so the names are looked up there. A memory without a space matches none.
+    """
+    params = {f"space_name_{n}": name.upper() for n, name in enumerate(sorted({name.upper() for name in names}))}
+    if not params:
+        return NOTHING
+    names_sql = ", ".join(f"%({name})s" for name in params)
+    return Where(
+        "category_id IN (SELECT id FROM um_memory_categories WHERE space_id = %(space_names_space)s "
+        f"AND UPPER(name) IN ({names_sql}))",
+        {"space_names_space": str(ctx.space_id), **params},
+    )
 
 
 def knowledge(ctx: AuthContext) -> Where:

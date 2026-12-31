@@ -4,6 +4,12 @@ Read this first every session. Update it before you stop. Commit it with the cod
 
 ## Current task
 
+- 2026-12-31, Step 4 PR 4c, in two PRs (the copy alone is over 400 lines):
+  - 4c-1 `feat/memory-r5-search-port` (on #445): M2's `memory/search` and `memory/settings.py` from #44 `0ac16048` copied to `core/search/`, `core/settings.py`, imports only; `clean` and `RankItem` in `core/search/m2_parts.py`.
+  - 4c-2 `feat/memory-r5-search-wiring` (on 4c-1): `filters.in_spaces` (space names -> `um_memory_categories` ids, any case, in the caller's space), `retrieval/engine.py` `HybridEngine` (run, merge, load; M2's numbers from `RETRIEVAL_*`; M1's `embed()` imported lazily, keywords only until #441), `gateway.default_engine` uses it when `RETRIEVAL_V2` is on.
+  - Checked 2026-12-31 (PRs of the last 5 days): Ahsan's #44 unchanged since `0ac16048`; M1's #441 (`embed()`) merges cleanly with this stack; M1's STATE says migrations 0002 (pgvector) and 0003 (index tables) exist on local branches, waiting for pgvector on staging. So M3 builds no table.
+  - Not run anywhere yet: the hybrid SQL itself (needs pgvector and M1's 0002/0003). R9 01, 03, 05 to 11 and the R5 tests stay skipped.
+
 - 2026-12-31, Step 4 PR 4b: the gateway (R9 M3 part, S4.3). Branch `feat/memory-r9-gateway`, stacked on `feat/memory-r6-router` (#444). PR to `main`.
   - `services/gateway.py` `request_context(scope, question, model, chat, ceiling_tokens)`: scope check, `recheck`, route, search with widening, second lock (over ceiling; not-may-leave for every reader but the main chat), M4's `/memory/rank`, budget, `memory.disclosed` (ids and counts; the website has no space, log only). A refusal is disclosed too. No engine plugged in raises `SearchUnavailable` (503), never an empty answer.
   - `ai_service.rank`; `_call` shared with `extract`. Text that may not leave is sent as "".
@@ -68,6 +74,12 @@ Earlier (PR #435):
 
 ## Last green run
 
+- 2026-12-31, `feat/memory-r5-search-wiring` (on 4c-1, on #445):
+  - `python manage.py check` -> `System check identified no issues (0 silenced).`
+  - `python manage.py makemigrations --check --dry-run` -> `No changes detected`
+  - `python manage.py test universal_memory` -> `Ran 275 tests in 25.740s  OK (skipped=103)`
+  - `python manage.py test --noinput` -> `Ran 1400 tests in 311.933s  OK (skipped=103)`
+  - Postgres 15 without pgvector (throwaway container, stopped after): `python manage.py test universal_memory` -> `Ran 275 tests in 70.031s  OK (skipped=99)`
 - 2026-12-31, `feat/memory-r9-gateway` (on #444):
   - `python manage.py check` -> `System check identified no issues (0 silenced).`
   - `python manage.py makemigrations --check --dry-run` -> `No changes detected`

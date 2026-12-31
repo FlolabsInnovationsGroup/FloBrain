@@ -49,7 +49,7 @@ class ContextPackage:
 
 
 Ranker = Callable[[str, Sequence], tuple[list, str | None]]
-_engine: Callable[[], orchestrator.Search] | None = None  # PR 4c plugs M2's hybrid search in here
+_engine: Callable[[], orchestrator.Search] | None = None  # tests plug a stand-in in here
 
 
 def use_engine(factory: Callable[[], orchestrator.Search] | None) -> None:
@@ -58,9 +58,14 @@ def use_engine(factory: Callable[[], orchestrator.Search] | None) -> None:
 
 
 def default_engine() -> orchestrator.Search:
-    if _engine is None:
+    """M2's hybrid search when ``RETRIEVAL_V2`` is on; else none, and the call is refused as unavailable."""
+    if _engine is not None:
+        return _engine()
+    if not settings.RETRIEVAL_V2:
         raise SearchUnavailable("No search engine.")
-    return _engine()
+    from universal_memory.retrieval.engine import HybridEngine
+
+    return HybridEngine()
 
 
 def ai_rank(question: str, items: Sequence) -> tuple[list, str | None]:
