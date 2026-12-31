@@ -3,14 +3,16 @@ from django.db import transaction
 from rest_framework import serializers
 
 from flobrain.sanitize import PlainTextField
+from users.display import public_name
 from users.models import User
 from .models import ChatRoom, ChatRoomMember, ChatRoomResource, Message
 
 
 def display_name(user):
+    """Name other people see in Flo-Chat. Never the email address."""
     if user is None:
         return "FloBrain"
-    return getattr(user, "full_name", None) or user.username or user.email
+    return public_name(user)
 
 
 def initials(name):
@@ -23,8 +25,12 @@ def initials(name):
 
 
 def handle(user):
-    base = user.username or user.email.split("@")[0]
-    return "@" + "".join(ch for ch in base.lower() if ch.isalnum() or ch in "._-")
+    """@handle from the user's name; ``@user-<id prefix>`` when there is none.
+
+    Never built from the email address, which would reveal it.
+    """
+    base = "".join(ch for ch in (user.username or "").lower() if ch.isalnum() or ch in "._-")
+    return "@" + (base or f"user-{user.id.hex[:8]}")
 
 
 def person(user, online_ids=None):
