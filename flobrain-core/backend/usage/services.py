@@ -52,56 +52,59 @@ def _refresh_quota_period(quota, now):
 
 
 def check_user_quota(user):
-    """
-    Check configured limits before sending an AI request.
+    """Check configured limits before sending a company-key AI request."""
+    with transaction.atomic():
+        quota = (
+            UserPlanQuota.objects
+            .select_for_update()
+            .filter(user=user)
+            .first()
+        )
 
-    Users without a quota record retain their existing access.
-    Admin overrides bypass limits.
-    """
-    try:
-        with transaction.atomic():
-            quota = (
-                UserPlanQuota.objects
-                .select_for_update()
-                .get(user=user)
+        # Quota creation and backfill are handled separately.
+        # Do not silently grant unlimited access when a record is missing.
+        if quota is None:
+            raise RuntimeError(
+                f"UserPlanQuota is missing for user {user.pk}."
             )
 
-            _refresh_quota_period(quota, timezone.now())
+        _refresh_quota_period(quota, timezone.now())
 
-            if quota.admin_override:
-                return
+        if quota.admin_override:
+            return
 
-            if (
-                quota.monthly_token_limit is not None
-                and quota.tokens_used_this_period >= quota.monthly_token_limit
-            ):
-                raise UsageLimitExceeded("token")
+        if (
+            quota.monthly_token_limit is not None
+            and quota.tokens_used_this_period >= quota.monthly_token_limit
+        ):
+            raise UsageLimitExceeded("token")
 
-            if (
-                quota.monthly_request_limit is not None
-                and quota.requests_used_this_period >= quota.monthly_request_limit
-            ):
-                raise UsageLimitExceeded("request")
-
-    except UserPlanQuota.DoesNotExist:
-        return
+        if (
+            quota.monthly_request_limit is not None
+            and quota.requests_used_this_period >= quota.monthly_request_limit
+        ):
+            raise UsageLimitExceeded("request")
 
 
-def _update_usage_summaries(user, total_tokens, now):
+def _update_usage_summaries(
+    user,
+    total_tokens,
+    prompt_tokens,
+    completion_tokens,
+    now,
+):
     """Update daily and monthly usage summaries."""
     today = timezone.localdate(now)
 
-    daily_start = today
-    daily_end = today
-
-    monthly_start = today.replace(day=1)
-    monthly_end = today.replace(
-        day=calendar.monthrange(today.year, today.month)[1]
-    )
-
     periods = [
-        ("daily", daily_start, daily_end),
-        ("monthly", monthly_start, monthly_end),
+        ("daily", today, today),
+        (
+            "monthly",
+            today.replace(day=1),
+            today.replace(
+                day=calendar.monthrange(today.year, today.month)[1]
+            ),
+        ),
     ]
 
     for period_type, period_start, period_end in periods:
@@ -123,17 +126,21 @@ def _update_usage_summaries(user, total_tokens, now):
                 period_end=period_end,
                 period_type=period_type,
                 total_tokens=total_tokens,
-                prompt_tokens=0,
-                completion_tokens=0,
+                prompt_tokens=prompt_tokens,
+                completion_tokens=completion_tokens,
                 request_count=1,
             )
         else:
             summary.total_tokens += total_tokens
+            summary.prompt_tokens += prompt_tokens
+            summary.completion_tokens += completion_tokens
             summary.request_count += 1
             summary.period_end = period_end
             summary.save(
                 update_fields=[
                     "total_tokens",
+                    "prompt_tokens",
+                    "completion_tokens",
                     "request_count",
                     "period_end",
                     "updated_at",
@@ -141,26 +148,40 @@ def _update_usage_summaries(user, total_tokens, now):
             )
 
 
-def record_chat_usage(user, chat, message, model, total_tokens):
+def record_chat_usage(
+    user,
+    chat,
+    message,
+    model,
+    total_tokens,
+    prompt_tokens=0,
+    completion_tokens=0,
+    credential_source="platform",
+):
     """
-    Record a successful chat completion and update quota and summary data.
+    Record successful chat usage.
 
-    The multimodal service currently supplies total_tokens only, so prompt
-    and completion token breakdowns remain zero.
+    Customer-key requests are recorded for usage reporting but do not
+    consume the user's monthly platform quota.
     """
     total_tokens = max(0, int(total_tokens or 0))
+    prompt_tokens = max(0, int(prompt_tokens or 0))
+    completion_tokens = max(0, int(completion_tokens or 0))
     now = timezone.now()
 
     with transaction.atomic():
-        quota = (
-            UserPlanQuota.objects
-            .select_for_update()
-            .filter(user=user)
-            .first()
-        )
+        quota = None
 
-        if quota:
-            _refresh_quota_period(quota, now)
+        if credential_source != "customer":
+            quota = (
+                UserPlanQuota.objects
+                .select_for_update()
+                .filter(user=user)
+                .first()
+            )
+
+            if quota:
+                _refresh_quota_period(quota, now)
 
         record = TokenUsageRecord.objects.create(
             user=user,
@@ -169,11 +190,12 @@ def record_chat_usage(user, chat, message, model, total_tokens):
             provider="openai",
             model=model or "unknown",
             request_type="chat_completion",
-            prompt_tokens=0,
-            completion_tokens=0,
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
             total_tokens=total_tokens,
             metadata={
                 "token_count_source": "multimodal_service",
+                "credential_source": credential_source,
             },
         )
 
@@ -188,6 +210,12 @@ def record_chat_usage(user, chat, message, model, total_tokens):
                 ]
             )
 
-        _update_usage_summaries(user, total_tokens, now)
+        _update_usage_summaries(
+            user=user,
+            total_tokens=total_tokens,
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            now=now,
+        )
 
     return record
