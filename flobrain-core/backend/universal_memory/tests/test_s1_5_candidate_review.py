@@ -107,7 +107,34 @@ class S15CandidateReviewTests(ReviewTestCase):
 
     def test_batch_partial_failures_reported(self):
         """S1.5: Partial batch failures are reported accurately."""
-        self.skipTest("S1.5 batch is PR 3b")
+        job, (a, b, c, d) = make_review(self.ctx, ("A", "B", "C", "D"))
+        self.act(a, "approve")  # stored before the batch
+        _, (twin,) = make_review(self.ctx, ("A",))  # the same claim in another job
+        other_job, (elsewhere,) = make_review(self.ctx, ("E",))
+        decisions = [
+            {"candidate_id": str(b.id), "action": "approve", "edits": {"tags": ["x"]}},
+            {"candidate_id": str(c.id), "action": "reject", "reason": "wrong"},
+            {"candidate_id": str(a.id), "action": "reject"},  # already decided
+            {"candidate_id": "00000000-0000-0000-0000-000000000009", "action": "approve"},  # no such candidate
+            {"candidate_id": str(elsewhere.id), "action": "approve"},  # another job's candidate
+            {"candidate_id": str(d.id), "action": "skip"},
+        ]
+        response = self.as_(self.anna).post(f"{ME}/imports/{job.id}/candidates/batch/", {"decisions": decisions},
+                                            format="json")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["counts"], {"approved": 1, "applied": 1, "skipped": 1, "rejected": 1,
+                                                   "conflicted": 0, "failed": 3})
+        self.assertEqual([(r["outcome"], r.get("error")) for r in response.data["results"]], [
+            ("applied", None), ("rejected", None), ("failed", "invalid_state_transition"),
+            ("failed", "not_found"), ("failed", "not_found"), ("skipped", None),
+        ])
+        self.assertEqual(self.job(job).state, "completed")
+        self.assertEqual(MemoryCandidate.objects.get(id=elsewhere.id).status, "pending")
+        twin_result = self.as_(self.anna).post(
+            f"{ME}/imports/{twin.import_job_id}/candidates/batch/",
+            {"decisions": [{"candidate_id": str(twin.id), "action": "approve"}]}, format="json")
+        self.assertEqual(twin_result.data["counts"]["skipped"], 1)  # duplicate claim: no second memory
+        self.assertEqual(CanonicalMemory.objects.filter(value="A").count(), 1)
 
 
 @skipUnless(connection.vendor == "postgresql", "needs row locks: run on Postgres")
@@ -210,3 +237,87 @@ class S15ReviewFlowTests(ReviewTestCase):
         self.assertEqual(len(client.get(f"{ME}/imports/{job.id}/candidates/", {"status": "pending"}).data["results"]), 1)
         self.assertEqual(self.as_(self.eve).get(f"{ME}/imports/{job.id}/candidates/").status_code, 404)
         self.assertEqual(self.as_(self.eve).get(f"{ME}/candidates/{a.id}/").status_code, 404)
+
+
+class S15BatchRulesTests(ReviewTestCase):
+    def post(self, job, decisions, user=None, prefix=ME):
+        return self.as_(user or self.anna).post(f"{prefix}/imports/{job.id}/candidates/batch/",
+                                                {"decisions": decisions}, format="json")
+
+    def test_malformed_batches_are_refused_whole(self):
+        job, (a,) = make_review(self.ctx)
+        one = {"candidate_id": str(a.id), "action": "approve"}
+        for decisions in ([], [one] * 201, [{**one, "action": "reject", "edits": {"tags": ["x"]}}],
+                          [{**one, "status": "applied"}], [{**one, "action": "ZZ-MARKER"}]):
+            with self.subTest(size=len(decisions)):
+                response = self.post(job, decisions)
+                self.assertEqual((response.status_code, response.data["code"]), (400, "validation_error"))
+                self.assertNotIn("ZZ-MARKER", response.content.decode())
+        self.assertEqual(MemoryCandidate.objects.get(id=a.id).status, "pending")
+
+    def test_only_reviewers_of_the_space_may_send_a_batch(self):
+        team_ctx = authz.resolve_org_space(self.anna, self.red.id)
+        job, (a,) = make_review(team_ctx)
+        team = f"/api/v2/orgs/{self.red.id}/memory"
+        one = [{"candidate_id": str(a.id), "action": "approve"}]
+        self.assertEqual(self.post(job, one, self.carl, team).status_code, 403)
+        self.assertEqual(self.post(job, one, self.eve, team).status_code, 404)
+        self.assertEqual(self.post(job, one, self.anna).status_code, 404)  # personal route, team job
+        self.assertEqual(self.post(job, one, self.anna, team).data["counts"]["applied"], 1)
+
+
+class SpacesTests(ReviewTestCase):
+    def spaces(self, user=None, prefix=ME):
+        return self.as_(user or self.anna).get(f"{prefix}/spaces/")
+
+    def rename(self, space_id, body, user=None, prefix=ME):
+        return self.as_(user or self.anna).patch(f"{prefix}/spaces/{space_id}/", body, format="json")
+
+    def by_name(self, name):
+        return MemoryCategory.objects.get(space_id=self.ctx.space_id, name=name)
+
+    def test_the_list_shows_the_owners_spaces_with_counts(self):
+        _, (a,) = make_review(self.ctx)
+        self.act(a, "approve")  # filed under Work
+        rows = {row["name"]: row["memory_count"] for row in self.spaces().data["results"]}
+        self.assertEqual(set(rows), {"About me", "Academics", "Work", "Home", "Health", "Money", "Other"})
+        self.assertEqual((rows["Work"], rows["Home"]), (1, 0))
+        self.assertEqual(self.spaces(self.eve).data["results"][0]["memory_count"], 0)  # Eve's own starters
+        self.assertEqual(self.spaces(self.eve, f"/api/v2/orgs/{self.red.id}/memory").status_code, 404)
+
+    def test_renaming_a_space_moves_all_its_memories(self):
+        _, candidates = make_review(self.ctx, ("A", "B"))
+        memory_ids = [self.act(c, "approve").data["memory_id"] for c in candidates]
+        work = self.by_name("Work")
+        response = self.rename(work.id, {"name": "  My   Job "})
+        self.assertEqual((response.status_code, response.data["name"], response.data["memory_count"]), (200, "My Job", 2))
+        self.assertEqual({CanonicalMemory.objects.get(id=m).category.name for m in memory_ids}, {"My Job"})
+        self.assertEqual(self.rename(work.id, {"name": "my job"}).status_code, 200)  # its own name, new casing
+        self.assertFalse(MemoryEvent.objects.filter(payload__icontains="Job").exists())
+
+    def test_rename_rules(self):
+        home, other, about = self.by_name("Home"), self.by_name("Other"), self.by_name("About me")
+        cases = [
+            (self.rename(home.id, {"name": "health"}), 400),  # another space has it
+            (self.rename(about.id, {"name": "Me"}), 400),  # fixed name
+            (self.rename(other.id, {"name": "Misc"}), 400),  # fixed name
+            (self.rename(other.id, {"description": "Unsorted things."}), 200),  # its description may change
+            (self.rename(home.id, {}), 400),
+            (self.rename(home.id, {"name": "x" * 65}), 400),
+            (self.rename(home.id, {"owner": "x"}), 400),
+            (self.rename(self.by_name("Money").id, {"name": "Finance"}, user=self.eve), 404),  # Anna's space
+        ]
+        for response, expected in cases:
+            self.assertEqual(response.status_code, expected)
+        self.assertEqual(self.by_name("Other").description, "Unsorted things.")
+        self.assertTrue(MemoryCategory.objects.filter(space_id=self.ctx.space_id, name="Home").exists())
+
+    def test_in_a_team_only_the_lead_renames(self):
+        team_ctx = authz.resolve_org_space(self.anna, self.red.id)
+        _, (a,) = make_review(team_ctx)
+        team = f"/api/v2/orgs/{self.red.id}/memory"
+        self.act(a, "approve", {"edits": {"category": "Launch", "space_is_new": True}}, prefix=team)
+        launch = MemoryCategory.objects.get(space_id=team_ctx.space_id, name="Launch")
+        self.assertEqual(len(self.spaces(self.carl, team).data["results"]), 1)  # members may read
+        self.assertEqual(self.rename(launch.id, {"name": "Go-live"}, self.carl, team).status_code, 403)
+        self.assertEqual(self.rename(launch.id, {"name": "Go-live"}, self.anna, team).status_code, 200)

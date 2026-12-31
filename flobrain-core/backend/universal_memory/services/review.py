@@ -20,7 +20,7 @@ from django.utils import timezone
 from universal_memory.events.emit import record_event
 from universal_memory.models import ImportJob, MemoryCandidate, MemoryCategory, MemoryEvent
 from universal_memory.services import authz, ingestion, jobs
-from universal_memory.services.domain import InvalidClaim, MemoryDomainService
+from universal_memory.services.domain import InvalidCandidateState, InvalidClaim, MemoryDomainService
 from users.models import User
 
 _S = MemoryCandidate.Status
@@ -159,3 +159,42 @@ def decide(ctx, candidate_id: UUID, action: str, *, actor_id: UUID, reason: str 
         _event(ctx, candidate, action, actor_id)
         _settle(job, jobs.OWNER, ctx, actor_id)
     return candidate
+
+
+MAX_BATCH = 200  # PROPOSED (03-CONTRACTS.md 2.2)
+_OUTCOME = {"reject": "rejected", "skip": "skipped", "defer": "deferred"}
+_ERRORS = (  # what one failed decision reports; never text from the request
+    (authz.NotFound, "not_found"),
+    (InvalidCandidateAction, "invalid_state_transition"),
+    (InvalidCandidateState, "invalid_state_transition"),
+    (InvalidClaim, "validation_error"),
+)
+
+
+def batch(ctx, job_id: UUID, decisions: list[dict], *, actor_id: UUID) -> dict:
+    """Each decision on its own: one that fails is reported and the others still count."""
+    authz.require_scope(ctx, authz.APPROVE)
+    ingestion.get_job(ctx, job_id)
+    counts = dict.fromkeys(("approved", "applied", "skipped", "rejected", "conflicted", "failed"), 0)
+    results = []
+    for decision in decisions:
+        candidate_id, action = decision["candidate_id"], decision["action"]
+        result = {"candidate_id": str(candidate_id)}
+        try:
+            with transaction.atomic():
+                if not authz.candidates_qs(ctx).filter(id=candidate_id, import_job_id=job_id).exists():
+                    raise authz.NotFound("Not found.")
+                if action == "approve":
+                    _, done = approve(ctx, candidate_id, actor_id=actor_id, edits=decision.get("edits"))
+                    result |= {"outcome": done.outcome, "memory_id": str(done.memory_id)}
+                    counts["approved"] += 1
+                else:
+                    decide(ctx, candidate_id, action, actor_id=actor_id, reason=decision.get("reason", ""))
+                    result["outcome"] = _OUTCOME[action]
+        except tuple(kind for kind, _ in _ERRORS) as exc:
+            code = next(code for kind, code in _ERRORS if isinstance(exc, kind))
+            result |= {"outcome": "failed", "error": code}
+        if result["outcome"] in counts:
+            counts[result["outcome"]] += 1
+        results.append(result)
+    return {"counts": counts, "results": results}

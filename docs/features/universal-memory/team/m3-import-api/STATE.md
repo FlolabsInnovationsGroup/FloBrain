@@ -4,6 +4,11 @@ Read this first every session. Update it before you stop. Commit it with the cod
 
 ## Current task
 
+- 2026-12-31, Step 3 PR 3b: batch and spaces. Branch `feat/memory-s1-5-batch`, stacked on `feat/memory-s1-5-review` (#442). PR to `main`.
+  - `POST {p}/imports/<job_id>/candidates/batch/`: up to 200 decisions, each in its own savepoint; six counts; each failure named by a fixed code (`not_found`, `invalid_state_transition`, `validation_error`).
+  - `services/categories.py` + `GET {p}/spaces/` (`memory:read`, with `memory_count`) and `PATCH {p}/spaces/<id>/` (`memory:admin`: name and/or description). "About me" and "Other" keep their names (M1's fallback and chat search find them by name); a name taken (any case) is 400. No event: there is no event type for spaces (ask M1).
+  - With 3b, all five S1.5 skeletons run (the concurrency one on Postgres).
+
 - 2026-12-31, Step 3 PR 3a: review one memory at a time (S1.5). Branch `feat/memory-s1-5-review`, stacked on `feat/memory-s1-3-suggested-spaces` (#439). PR to `main`.
   - `services/review.py`: `edit` (tags and space only), `approve` (through M1's `approve_candidate`, optional `edits`), `decide` (reject, skip, defer); the job row is locked first; `_settle` moves the job on and stores the counts.
   - Routes: `imports/<job_id>/candidates/`, `candidates/<id>/` (GET, PATCH), `approve/`, `reject/`, `skip/`, `defer/`.
@@ -47,6 +52,12 @@ Earlier (PR #435):
 
 ## Last green run
 
+- 2026-12-31, `feat/memory-s1-5-batch` (on #442):
+  - `python manage.py check` -> `System check identified no issues (0 silenced).`
+  - `python manage.py makemigrations --check --dry-run` -> `No changes detected`
+  - `python manage.py test universal_memory` -> `Ran 254 tests in 24.194s  OK (skipped=112)`
+  - `python manage.py test --noinput` -> `Ran 1379 tests in 313.102s  OK (skipped=112)`
+  - Postgres 15 (throwaway container, stopped after): `python manage.py test universal_memory` -> `Ran 254 tests in 67.780s  OK (skipped=108)`
 - 2026-12-31, `feat/memory-s1-5-review` (on #439):
   - `python manage.py check` -> `System check identified no issues (0 silenced).`
   - `python manage.py makemigrations --check --dry-run` -> `No changes detected`
@@ -118,7 +129,7 @@ Earlier (pack generator):
 - 2026-12-30 (human approved): new setting `UM_EXTRACTION_TIMEOUT_S`, default 900 s; M3 may add the `space` field on `MemoryCandidate` itself if it integrates M1, M2 and M4 without merge conflicts.
 - 2026-12-31 (approved): S1.5 rule: when some parts fail but candidates exist, the worker still goes to `review_required`; the review ends the job `partially_completed`.
 - 2026-12-31 (approved): `GET {p}/spaces/` read-only; "rename the space" covers both one memory during review and an existing space for all its memories (PR 3b).
-- 2026-12-31, NEEDS CONFIRMATION (contract 2.2): `PATCH candidates/<id>/` takes only `tags`, `category`, `space_is_new`. A wording change (`kind`, `subject`, `predicate`, `value`) goes in `POST approve/` as `{"edits": {...}}`, the same shape as batch decisions. Reason: M1's approval marks a memory `user_confirmed` only when the rewrite comes as `edits`, and the candidate has no column to keep the original wording.
+- 2026-12-31, M3 human APPROVED; lead/M1 to confirm in the contract (2.2): `PATCH candidates/<id>/` takes only `tags`, `category`, `space_is_new`. A wording change (`kind`, `subject`, `predicate`, `value`) goes in `POST approve/` as `{"edits": {...}}`, the same shape as batch decisions. Reason: M1's approval marks a memory `user_confirmed` only when the rewrite comes as `edits`, and the candidate has no column to keep the original wording.
 - 2026-12-31: Reject, skip and defer repeated give 200 and change nothing; a decided candidate cannot be changed (409). Decisions need the job in `review_required` (409 otherwise), except a repeated approve, which returns the same memory.
 - PROPOSED caps awaiting confirmation: `title` 255; manual `claim.tags` 20 items x 64 chars. `UM_IMPORT_MAX_TEXT_CHARS` comes from M1's settings (default 200000).
 

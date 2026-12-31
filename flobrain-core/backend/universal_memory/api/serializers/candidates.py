@@ -62,3 +62,39 @@ class CandidateSerializer(serializers.ModelSerializer):
             "created_at", "updated_at",
         )
         read_only_fields = fields
+
+
+class BatchDecisionSerializer(RejectUnknownFieldsMixin, serializers.Serializer):
+    candidate_id = serializers.UUIDField()
+    action = serializers.ChoiceField(choices=("approve", "reject", "skip", "defer"), error_messages=_NO_ECHO)
+    edits = ApprovalEditsSerializer(required=False)
+    reason = PlainTextField(max_length=500, required=False)
+
+    def validate(self, data):
+        if "edits" in data and data["action"] != "approve":
+            raise serializers.ValidationError({"edits": ["Only an approval takes edits."]})
+        if "reason" in data and data["action"] != "reject":
+            raise serializers.ValidationError({"reason": ["Only a rejection takes a reason."]})
+        return data
+
+
+class BatchSerializer(RejectUnknownFieldsMixin, serializers.Serializer):
+    decisions = BatchDecisionSerializer(many=True, allow_empty=False, max_length=200)  # PROPOSED cap
+
+
+class SpaceSerializer(serializers.Serializer):
+    id = serializers.UUIDField()
+    name = serializers.CharField()
+    description = serializers.CharField()
+    memory_count = serializers.IntegerField()
+    created_at = serializers.DateTimeField()
+
+
+class SpaceRenameSerializer(RejectUnknownFieldsMixin, serializers.Serializer):
+    name = PlainTextField(max_length=64, multiline=False, required=False)
+    description = PlainTextField(max_length=500, required=False, allow_blank=True)
+
+    def validate(self, data):
+        if not data:
+            raise serializers.ValidationError({"name": ["Send a name or a description."]})
+        return data

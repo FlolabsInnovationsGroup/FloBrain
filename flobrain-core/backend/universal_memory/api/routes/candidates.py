@@ -5,6 +5,7 @@ from universal_memory.api.views import candidates as views
 
 _ROUTES = (
     ("imports/<uuid:job_id>/candidates/", views.JobCandidatesView, "job-candidates"),
+    ("imports/<uuid:job_id>/candidates/batch/", views.JobBatchView, "job-candidates-batch"),
     ("candidates/<uuid:candidate_id>/", views.CandidateDetailView, "candidate"),
     ("candidates/<uuid:candidate_id>/approve/", views.CandidateApproveView, "candidate-approve"),
     ("candidates/<uuid:candidate_id>/reject/", views.CandidateRejectView, "candidate-reject"),

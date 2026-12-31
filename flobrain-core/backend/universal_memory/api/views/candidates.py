@@ -7,6 +7,7 @@ from flobrain.api_support import paginate
 from universal_memory.api.envelope import error
 from universal_memory.api.serializers.candidates import (
     ApproveSerializer,
+    BatchSerializer,
     CandidateEditSerializer,
     CandidateSerializer,
     EmptySerializer,
@@ -97,3 +98,11 @@ class CandidateSkipView(_DecisionView):
 
 class CandidateDeferView(_DecisionView):
     action = "defer"
+
+
+class JobBatchView(_CandidateView):
+    required_scope = {"POST": authz.APPROVE}
+
+    def post(self, request, job_id, org_id=None):
+        decisions = self.body(BatchSerializer)["decisions"]
+        return Response(review.batch(self.ctx, job_id, decisions, actor_id=self.ctx.user_id))
