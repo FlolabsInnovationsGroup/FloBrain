@@ -4,6 +4,13 @@ Read this first every session. Update it before you stop. Commit it with the cod
 
 ## Current task
 
+- 2026-12-31, Step 6: buddy proposals (R11 M3 part). Branch `feat/memory-r11-proposals`, stacked on `feat/memory-s2-3-batches` (#448). PR to `main`. Plan and both recommendations approved 2026-12-31.
+  - `POST {p}/proposals/` (`api/views/proposals.py`, debug-only buddy login as for `memory/context/`): one `external_proposal` job per call, straight to `review_required`; candidates `inferred`, `requires_review`; 202 `{job_id, counts}` with the six outcomes; `Idempotency-Key`.
+  - Buddy kept on the job (`input_ref` `buddy:<id>`), class floor in `policy_snapshot["data_class_floor"]` (max of the buddy's ceiling and D2) until M1 adds `proposed_by_buddy` and `data_class` to `MemoryCandidate` (asked in the PR; M3 writes no migration because M1's local 0002/0003 would clash).
+  - Evidence: references plus the buddy's quote (1 to 500 characters, required for now because M1's `_evidence_rows` needs a quote), marked `verified: false`.
+  - A call with nothing new: job `failed`, code `nothing_to_review`.
+  - The shared skeleton `test_buddy_proposal_stored_and_counted` stays skipped (it needs M1's two columns).
+
 - 2026-12-31, Step 5: resumable archive imports (S2.3). Branch `feat/memory-s2-3-batches`, stacked on `feat/memory-r5-search-wiring` (#447). PR to `main`. Plan and both recommendations approved 2026-12-31.
   - `services/batches.py`: sources (`PasteSource`; `AdapterSource` over the pinned adapter contract; `register_source` for S2.1/S2.2), `start` (count once, resume at the checkpoint, or read the failed records again after a retry), `next_batch`, `save_batch` (candidates, counts, checkpoint in one transaction under the job lock; a batch saved twice or after a cancel is dropped).
   - `tasks/imports.py`: one batch per task run (`acks_late`, `reject_on_worker_lost`, Celery's retries, then failed as retryable); paste runs through the same code with one record.
@@ -83,6 +90,12 @@ Earlier (PR #435):
 
 ## Last green run
 
+- 2026-12-31, `feat/memory-r11-proposals` (on #448):
+  - `python manage.py check` -> `System check identified no issues (0 silenced).`
+  - `python manage.py makemigrations --check --dry-run` -> `No changes detected`
+  - `python manage.py test universal_memory` -> `Ran 292 tests in 27.567s  OK (skipped=99)`
+  - `python manage.py test --noinput` -> `Ran 1417 tests in 309.167s  OK (skipped=99)`
+  - Postgres 15 (throwaway container, stopped after): `python manage.py test universal_memory` -> `Ran 292 tests in 77.913s  OK (skipped=95)`
 - 2026-12-31, `feat/memory-s2-3-batches` (on #447), with the stalled-import check:
   - `python manage.py check` -> `System check identified no issues (0 silenced).`
   - `python manage.py makemigrations --check --dry-run` -> `No changes detected`

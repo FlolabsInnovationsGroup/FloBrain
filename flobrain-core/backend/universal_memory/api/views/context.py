@@ -22,6 +22,14 @@ from universal_memory.services import authz, gateway
 _BUDDY_ID = re.compile(r"^[A-Za-z0-9_.:-]{1,64}$")
 
 
+def buddy_caller(request):
+    """``(user, buddy_id)``, or None. Debug-only until the buddy registry issues call tokens."""
+    user, buddy_id = authenticate(request), request.headers.get("X-Buddy-Id", "")
+    if user is None or not settings.DEBUG or not _BUDDY_ID.fullmatch(buddy_id):
+        return None
+    return user, buddy_id
+
+
 class ContextView(APIView):
     authentication_classes = ()
     permission_classes = ()
@@ -29,9 +37,10 @@ class ContextView(APIView):
     throttle_scope = "v2_write"
 
     def post(self, request):
-        user, buddy_id = authenticate(request), request.headers.get("X-Buddy-Id", "")
-        if user is None or not settings.DEBUG or not _BUDDY_ID.fullmatch(buddy_id):
+        caller = buddy_caller(request)
+        if caller is None:
             return unauthorized()
+        user, buddy_id = caller
         body = ContextRequestSerializer(data=request.data)
         if not body.is_valid():
             return _invalid(body.errors)
