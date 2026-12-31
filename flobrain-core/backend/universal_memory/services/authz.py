@@ -51,6 +51,14 @@ def resolve_org_space(user, org_id: int, *, purpose: str = "", request_id: str =
     )
 
 
+def resolve_buddy(user, buddy_id: str, *, org_id: int | None = None, purpose: str = "",
+                  request_id: str = "") -> AuthContext:
+    """Until the buddy registry exists every buddy has no grant: memory is off (``ConsentRequired``)."""
+    return _resolve.resolve_buddy(
+        user.id, buddy_id, FloBrainDirectory(), org_id=org_id, purpose=purpose, request_id=request_id
+    )
+
+
 def job_payload(ctx: AuthContext) -> dict[str, Any]:
     """What a Celery task may carry: ids only, never rights."""
     return _resolve.job_payload(ctx)

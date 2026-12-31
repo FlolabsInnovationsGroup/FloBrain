@@ -4,6 +4,13 @@ Read this first every session. Update it before you stop. Commit it with the cod
 
 ## Current task
 
+- 2026-12-31, Step 4 PR 4b: the gateway (R9 M3 part, S4.3). Branch `feat/memory-r9-gateway`, stacked on `feat/memory-r6-router` (#444). PR to `main`.
+  - `services/gateway.py` `request_context(scope, question, model, chat, ceiling_tokens)`: scope check, `recheck`, route, search with widening, second lock (over ceiling; not-may-leave for every reader but the main chat), M4's `/memory/rank`, budget, `memory.disclosed` (ids and counts; the website has no space, log only). A refusal is disclosed too. No engine plugged in raises `SearchUnavailable` (503), never an empty answer.
+  - `ai_service.rank`; `_call` shared with `extract`. Text that may not leave is sent as "".
+  - `POST /api/v2/memory/context/` (`api/views/context.py`): JWT plus `X-Buddy-Id` only when `DEBUG`; `consent_required`, `access_denied`, `not_found`; `room` refused until ADR-021.
+  - `authz.resolve_buddy`: until the buddy registry exists every buddy is off (`ConsentRequired`).
+  - Un-skipped: S4.3, R9 04, 12 and the HTTP contract test. R9 04 "empty package" is realised as M2's design: `ConsentRequired` / 403 with no item, and the refusal disclosed.
+
 - 2026-12-31, Step 4 PR 4a: deciding what to search (R6, R8 M3 part). Branch `feat/memory-r6-router`, stacked on `feat/memory-s1-5-batch` (#443). PR to `main`. Plan and both recommendations approved 2026-12-31.
   - `flobrain/settings.py` (approved): the `RETRIEVAL_*` limits of 10-RETRIEVAL-PLAN.md section 6, `RETRIEVAL_SPACE_WIDEN_MIN_HITS` = 3, and PROPOSED `RETRIEVAL_SHORT_LOOKUP_WORDS` = 4, `RETRIEVAL_CHARS_PER_TOKEN` = 4, `RETRIEVAL_WEBSITE_MAX_TOKENS` = 1500, `RETRIEVAL_DEFAULT_MODEL_WINDOW` = 16000.
   - `retrieval/router.py`: rules per reader; short or exact lookups get one query; an optional planner may only drop indexes and add rewrites, else rules and one query; the plan is logged with the request id, counts only.
@@ -61,6 +68,12 @@ Earlier (PR #435):
 
 ## Last green run
 
+- 2026-12-31, `feat/memory-r9-gateway` (on #444):
+  - `python manage.py check` -> `System check identified no issues (0 silenced).`
+  - `python manage.py makemigrations --check --dry-run` -> `No changes detected`
+  - `python manage.py test universal_memory` -> `Ran 265 tests in 25.047s  OK (skipped=103)`
+  - `python manage.py test --noinput` -> `Ran 1390 tests in 311.496s  OK (skipped=103)`
+  - Postgres 15 (throwaway container, stopped after): `python manage.py test universal_memory` -> `Ran 265 tests in 69.572s  OK (skipped=99)`
 - 2026-12-31, `feat/memory-r6-router` (on #443):
   - `python manage.py check` -> `System check identified no issues (0 silenced).`
   - `python manage.py makemigrations --check --dry-run` -> `No changes detected`

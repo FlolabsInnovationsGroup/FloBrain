@@ -14,6 +14,7 @@ routes = [
     path("", include("universal_memory.api.routes.imports")),
     path("", include("universal_memory.api.routes.candidates")),
     path("", include("universal_memory.api.routes.spaces")),
+    path("", include("universal_memory.api.routes.context")),
 ]
 
 urlpatterns = routes if settings.UM_ENABLED else []

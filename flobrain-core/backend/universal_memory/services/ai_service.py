@@ -56,26 +56,42 @@ def _http_error(exc: urllib.error.HTTPError) -> AIServiceError:
     return AIServiceError(code, retryable=code in RETRYABLE_CODES, status=exc.code)
 
 
-def extract(records, *, policy: dict, spaces: list[dict] | None = None) -> dict:
-    """``POST /memory/extract``. ``spaces=None`` lets M4 use its seven starter spaces."""
+def _call(path: str, body: dict, timeout: float) -> dict:
     base, key = settings.MULTIMODAL_SERVICE_URL, settings.MULTIMODAL_API_KEY
     if not base or not key:
         raise AIServiceError("not_configured", retryable=False)
-    url = f"{base}/memory/extract"
+    url = f"{base}{path}"
     if not credentials_allowed(url):
         raise AIServiceError("insecure_transport", retryable=False)
-    body = {"records": [_record(record) for record in records], "policy": policy}
-    if spaces is not None:
-        body["spaces"] = spaces
     headers = {"Content-Type": "application/json", "Authorization": f"Bearer {key}"}
     try:
-        answer = _post(url, json.dumps(body).encode("utf-8"), headers, settings.UM_EXTRACTION_TIMEOUT_S)
+        answer = _post(url, json.dumps(body).encode("utf-8"), headers, timeout)
     except urllib.error.HTTPError as exc:
         raise _http_error(exc) from None
     except (urllib.error.URLError, TimeoutError, OSError):
         raise AIServiceError("unavailable", retryable=True) from None
     except ValueError:
         raise AIServiceError("invalid_output", retryable=False) from None
-    if not isinstance(answer, dict) or not isinstance(answer.get("drafts", []), list):
+    if not isinstance(answer, dict):
+        raise AIServiceError("invalid_output", retryable=False)
+    return answer
+
+
+def extract(records, *, policy: dict, spaces: list[dict] | None = None) -> dict:
+    """``POST /memory/extract``. ``spaces=None`` lets M4 use its seven starter spaces."""
+    body = {"records": [_record(record) for record in records], "policy": policy}
+    if spaces is not None:
+        body["spaces"] = spaces
+    answer = _call("/memory/extract", body, settings.UM_EXTRACTION_TIMEOUT_S)
+    if not isinstance(answer.get("drafts", []), list):
+        raise AIServiceError("invalid_output", retryable=False)
+    return answer
+
+
+def rank(question: str, items: list[dict]) -> dict:
+    """``POST /memory/rank``: ``items`` are ``{key, text, may_leave}``, already permission-checked, in search
+    order. M4 answers 200 with ``fallback`` when its model fails; ``keys`` is then the order sent."""
+    answer = _call("/memory/rank", {"question": question, "items": items}, settings.RETRIEVAL_RERANK_TIMEOUT_S)
+    if not isinstance(answer.get("keys"), list):
         raise AIServiceError("invalid_output", retryable=False)
     return answer

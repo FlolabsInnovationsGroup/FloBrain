@@ -40,6 +40,8 @@ class RoutePlan:
     short: bool
     source: str  # "rules" | "planner"
     fallback: str | None = None  # why the planner's answer was not used
+    files: tuple = ()  # M2's SearchPlan.files: ids the platform handed over in this call
+    chat_id: int | None = None  # M2's SearchPlan.chat_id: old turns of this chat only
 
     def log_fields(self) -> dict:
         """What the log may hold: names and counts, never the user's words."""
