@@ -1,6 +1,7 @@
 import logging
 import mimetypes
 
+from .meeting_access import can_access_meeting_chat_room
 from django.db import transaction
 from django.db.models import Q
 from django.http import FileResponse
@@ -119,13 +120,25 @@ def _filter_messages(messages, params):
 def _membership(room_id, user, *, lock=False):
     """The user's membership in the room, or None.
 
-    Non-members get the same 404 as a missing room so room ids don't leak.
+    Non-members and unauthorized meeting users get the same 404.
     """
-    qs = ChatRoomMember.objects.select_related("room")
-    if lock:
-        qs = qs.select_for_update()
-    return qs.filter(room_id=room_id, user=user).first()
+    qs = ChatRoomMember.objects.all()
 
+    if lock:
+        # Lock only the membership row. Avoid nullable joins.
+        qs = qs.select_for_update()
+    else:
+        qs = qs.select_related("room__meeting_event")
+
+    member = qs.filter(
+        room_id=room_id,
+        user=user,
+    ).first()
+
+    if member and not can_access_meeting_chat_room(member.room, user):
+        return None
+
+    return member
 
 def _member_payload(member):
     return {
@@ -304,12 +317,15 @@ class ChatRoomMessagesView(APIView):
             return error_response
 
         try:
-            room = ChatRoom.objects.get(
+            room = ChatRoom.objects.select_related("meeting_event").get(
                 pk=room_id,
                 members=user,
             )
 
         except ChatRoom.DoesNotExist:
+            return _not_found()
+
+        if not can_access_meeting_chat_room(room, user):
             return _not_found()
 
         limit = parse_bounded_int(
@@ -336,6 +352,16 @@ class ChatRoomMessagesView(APIView):
         messages, filter_errors = _filter_messages(messages, request.query_params)
         if filter_errors:
             return _validation_error(filter_errors)
+
+        # Meeting personal messages are visible only to their participants.
+        if room.meeting_event_id:
+            messages = messages.filter(
+                Q(channel=Message.CHANNEL_GROUP)
+                | (
+                    Q(channel=Message.CHANNEL_PERSONAL)
+                    & (Q(sender=user) | Q(recipient=user))
+                )
+            )
 
         # Fetch one extra row to know whether an older page exists.
         page = list(messages.order_by("-id")[: limit + 1])
