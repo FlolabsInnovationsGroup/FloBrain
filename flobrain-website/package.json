@@ -15,6 +15,7 @@
     "test": "vitest"
   },
   "dependencies": {
+    "@livekit/components-react": "^2.9.26",
     "@next/third-parties": "^16.5.3",
     "@radix-ui/react-dialog": "^1.1.15",
     "@radix-ui/react-label": "^2.1.8",
@@ -28,6 +29,7 @@
     "clsx": "^2.1.1",
     "framer-motion": "^12.23.26",
     "jspdf": "^4.2.1",
+    "livekit-client": "^2.26.3",
     "lucide-react": "^0.561.0",
     "next": "^16.5.3",
     "next-themes": "^0.4.6",
