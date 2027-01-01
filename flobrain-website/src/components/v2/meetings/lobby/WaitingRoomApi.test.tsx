@@ -1,5 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
-import { usePathname, useRouter } from "next/navigation";
+import { act, screen, waitFor } from "@testing-library/react";
 import type { Mock } from "vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -8,10 +7,11 @@ const api = vi.hoisted(() => ({
   joinWaitingRoom: vi.fn(),
   leaveWaitingRoom: vi.fn(),
 }));
+const http = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn() }));
 
 vi.mock("@/contexts/AuthContext", () => ({ getAccessToken: () => "tok" }));
 vi.mock("@/lib/axios", () => ({
-  apiClient: {},
+  apiClient: http,
   getApiBaseUrl: () => "http://localhost:8000",
 }));
 vi.mock("@/lib/api/meetings", async (importOriginal) => {
@@ -19,10 +19,17 @@ vi.mock("@/lib/api/meetings", async (importOriginal) => {
   return { ...actual, ...api };
 });
 
-import { MOCK_MEETING_LOBBY } from "./lobbyMockData";
-import type { MeetingLobbyData } from "./lobbyTypes";
+import {
+  answer,
+  AT,
+  AT_QUERY,
+  meetingResponses,
+  mockNavigation,
+  renderMeeting,
+  WAITING_BUSY as waitingPayload,
+} from "@/test/meetings";
 import { MeetingLobbyLayout } from "./MeetingLobbyLayout";
-import { MeetingLobbyProvider } from "./MeetingLobbyProvider";
+import { MeetingLobbyLoader } from "./MeetingLobbyLoader";
 import { WaitingRoom } from "./WaitingRoom";
 
 class FakeSocket {
@@ -52,31 +59,6 @@ class FakeSocket {
   }
 }
 
-const waitingPayload = {
-  server_time: "2026-12-04T11:06:00+00:00",
-  current_meeting: {
-    title: "Multi-Modal Perception",
-    started_at: "2026-12-04T10:30:00+00:00",
-    scheduled_end_at: "2026-12-04T11:00:00+00:00",
-  },
-  estimated_wait_minutes: 5,
-  participants: [
-    { id: "me", name: "Kendra Avery", initials: "KA", is_you: true },
-    { id: "dina", name: "Dina Tarek", initials: "DT", is_you: false },
-  ],
-  invited_count: 5,
-};
-
-const lobbyWithNumericId: MeetingLobbyData = {
-  ...MOCK_MEETING_LOBBY,
-  meeting: {
-    ...MOCK_MEETING_LOBBY.meeting,
-    id: "42",
-    startsAt: "2026-12-04T11:00:00+00:00",
-  },
-};
-
-const BASE = "/meetings/42";
 let push: Mock;
 
 beforeEach(() => {
@@ -86,16 +68,10 @@ beforeEach(() => {
   FakeSocket.instances = [];
   vi.stubGlobal("WebSocket", FakeSocket);
 
-  push = vi.fn();
-  vi.mocked(useRouter).mockReturnValue({
-    push,
-    replace: vi.fn(),
-    back: vi.fn(),
-    forward: vi.fn(),
-    refresh: vi.fn(),
-    prefetch: vi.fn(),
-  } as unknown as ReturnType<typeof useRouter>);
-  vi.mocked(usePathname).mockReturnValue(`${BASE}/waiting`);
+  const answers = (url: string) => answer(meetingResponses(), url);
+  http.get.mockReset().mockImplementation(answers);
+  http.post.mockReset().mockImplementation(answers);
+  ({ push } = mockNavigation("/meetings/42/waiting"));
 });
 
 afterEach(() => {
@@ -103,12 +79,12 @@ afterEach(() => {
 });
 
 function renderWaiting() {
-  return render(
-    <MeetingLobbyProvider lobby={lobbyWithNumericId}>
+  return renderMeeting(
+    <MeetingLobbyLoader meetingId="42">
       <MeetingLobbyLayout>
         <WaitingRoom />
       </MeetingLobbyLayout>
-    </MeetingLobbyProvider>
+    </MeetingLobbyLoader>
   );
 }
 
@@ -120,8 +96,8 @@ describe("Waiting room API integration", () => {
       expect(screen.getByText("Waiting (2 of 5)")).toBeInTheDocument();
     });
     expect(screen.getByText("You · Dina Tarek")).toBeInTheDocument();
-    expect(api.fetchWaitingRoom).toHaveBeenCalledWith("42", "2026-12-04T11:00:00+00:00");
-    expect(api.joinWaitingRoom).toHaveBeenCalledWith("42", "2026-12-04T11:00:00+00:00");
+    expect(api.fetchWaitingRoom).toHaveBeenCalledWith("42", AT);
+    expect(api.joinWaitingRoom).toHaveBeenCalledWith("42", AT);
 
     const socket = FakeSocket.instances[0];
     expect(socket.url).toContain("/ws/meetings/42/waiting-room/");
@@ -148,6 +124,7 @@ describe("Waiting room API integration", () => {
   it("enters the meeting when the previous meeting becomes null", async () => {
     renderWaiting();
     await waitFor(() => expect(FakeSocket.instances.length).toBe(1));
+    expect(http.post).not.toHaveBeenCalled();
 
     act(() => {
       FakeSocket.instances[0].open();
@@ -159,7 +136,9 @@ describe("Waiting room API integration", () => {
       });
     });
 
-    await waitFor(() => expect(push).toHaveBeenCalledWith(BASE));
+    await waitFor(() => expect(push).toHaveBeenCalledWith(`/meetings/42${AT_QUERY}`));
+    expect(http.post).toHaveBeenCalledTimes(1);
+    expect(http.post).toHaveBeenCalledWith("/api/livekit/token/", { calendar_event_id: 42 });
   });
 
   it("deletes waiting presence when leaving", async () => {
@@ -171,7 +150,7 @@ describe("Waiting room API integration", () => {
     });
 
     await waitFor(() => {
-      expect(api.leaveWaitingRoom).toHaveBeenCalledWith("42", "2026-12-04T11:00:00+00:00");
+      expect(api.leaveWaitingRoom).toHaveBeenCalledWith("42", AT);
       expect(push).toHaveBeenCalledWith("/meetings");
     });
   });

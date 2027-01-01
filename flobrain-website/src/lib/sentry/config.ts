@@ -1,5 +1,7 @@
 import type { BrowserOptions, EdgeOptions, NodeOptions } from "@sentry/nextjs";
 
+import { redactAccessTokens } from "./redact";
+
 const dsn = process.env.NEXT_PUBLIC_SENTRY_DSN;
 const environment =
   process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT ?? process.env.NODE_ENV ?? "development";
@@ -59,6 +61,11 @@ export function getSentryClientOptions(): BrowserOptions {
   return {
     ...sharedOptions,
     enableLogs: true,
+    beforeBreadcrumb: (breadcrumb) => redactAccessTokens(breadcrumb),
+    beforeSend: (event) => redactAccessTokens(event),
+    beforeSendTransaction: (event) => redactAccessTokens(event),
+    beforeSendSpan: (span) => redactAccessTokens(span),
+    beforeSendLog: (log) => redactAccessTokens(log),
   };
 }
 

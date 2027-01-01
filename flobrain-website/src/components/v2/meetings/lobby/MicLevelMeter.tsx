@@ -1,34 +1,34 @@
 "use client";
 
+import { createAudioAnalyser, type LocalAudioTrack } from "livekit-client";
 import { useEffect, useState } from "react";
 
 export const MIC_LEVEL_SEGMENTS = 20;
-/** Level shown when motion is reduced, matching the design's resting state. */
-const RESTING_LEVEL = 9;
+const SAMPLE_MS = 100;
 
-function prefersReducedMotion(): boolean {
-  return typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-}
-
-/**
- * Simulated microphone level. No audio is read: while `active` the bars drift
- * between plausible speaking levels; when muted they stay empty.
- */
-export function MicLevelMeter({ active }: { active: boolean }) {
-  const [level, setLevel] = useState(RESTING_LEVEL);
+/** Live microphone level. Empty while there is no track (muted, blocked or starting). */
+export function MicLevelMeter({ track }: { track: LocalAudioTrack | null }) {
+  const [level, setLevel] = useState(0);
 
   useEffect(() => {
-    if (!active || prefersReducedMotion()) return;
+    if (!track) return;
+    let analyser: ReturnType<typeof createAudioAnalyser>;
+    try {
+      // Cloned so closing the meter never touches the track itself.
+      analyser = createAudioAnalyser(track, { cloneTrack: true });
+    } catch {
+      return; // No Web Audio: the meter stays empty.
+    }
     const timer = window.setInterval(() => {
-      setLevel((previous) => {
-        const next = previous + Math.round(Math.random() * 6 - 3);
-        return Math.min(MIC_LEVEL_SEGMENTS - 4, Math.max(3, next));
-      });
-    }, 180);
-    return () => window.clearInterval(timer);
-  }, [active]);
-
-  const shown = active ? level : 0;
+      const volume = Math.min(1, analyser.calculateVolume());
+      setLevel(Math.round(volume * MIC_LEVEL_SEGMENTS));
+    }, SAMPLE_MS);
+    return () => {
+      window.clearInterval(timer);
+      void analyser.cleanup();
+      setLevel(0);
+    };
+  }, [track]);
 
   return (
     <div
@@ -37,15 +37,15 @@ export function MicLevelMeter({ active }: { active: boolean }) {
       aria-label="Microphone level"
       aria-valuemin={0}
       aria-valuemax={MIC_LEVEL_SEGMENTS}
-      aria-valuenow={shown}
-      aria-valuetext={active ? "Simulated input level" : "Microphone muted"}
-      data-active={active ? "true" : undefined}
+      aria-valuenow={level}
+      aria-valuetext={track ? `Level ${level} of ${MIC_LEVEL_SEGMENTS}` : "No microphone input"}
+      data-active={track ? "true" : undefined}
     >
       {Array.from({ length: MIC_LEVEL_SEGMENTS }, (_, index) => (
         <span
           key={index}
           className="fb-meeting-lobby-meter-bar"
-          data-lit={index < shown ? "true" : undefined}
+          data-lit={index < level ? "true" : undefined}
         />
       ))}
     </div>

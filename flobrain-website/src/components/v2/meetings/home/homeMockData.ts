@@ -1,11 +1,53 @@
 // Static mock for the Meetings list (945-4542) and Recordings (947-5422) frames.
 // TODO(api): replace with the meetings list, calendar and recordings endpoints.
-import { MOCK_MEETING_ROOM } from "../meetingMockData";
+import type { MeetingUpcoming } from "../meetingTypes";
 import type { MeetingListItem, MeetingRecordingItem, MeetingTeam } from "./homeTypes";
 
 export const MEETINGS_HOME_DATE_LABEL = "Fri, Dec 4, 2026";
 export const MEETINGS_HOME_TODAY = "2026-12-04";
 export const MEETINGS_CALENDAR_MONTH = { year: 2026, month: 11, selectedDay: 4 };
+
+export const MOCK_UPCOMING_COUNT = 20;
+
+export const MOCK_UPCOMING_MEETINGS: readonly MeetingUpcoming[] = [
+  {
+    id: "multi-modal-perception",
+    timeLabel: "Starting soon · 10:30 AM",
+    title: "Multi-Modal Perception",
+    tag: "Robotics",
+    recurrence: "Every Fri",
+    linkLabel: "zoom.us/j/1234...",
+    linkUrl: "https://zoom.us/j/1234",
+    highlighted: true,
+  },
+  {
+    id: "space-team-sync",
+    timeLabel: "Today · 12:00 PM",
+    title: "Space Team Sync",
+    tag: "Space Team",
+    recurrence: "Every Fri",
+    linkLabel: "zoom.us/j/2345...",
+    linkUrl: "https://zoom.us/j/2345",
+  },
+  {
+    id: "ux-ui-design-review",
+    timeLabel: "Mon Dec 7 · 11:00 AM",
+    title: "UX/UI Design Review",
+    tag: "UX Design",
+    recurrence: "Every Mon",
+    linkLabel: "zoom.us/j/3456...",
+    linkUrl: "https://zoom.us/j/3456",
+  },
+  {
+    id: "automation-standup",
+    timeLabel: "Tue Dec 8 · 2:00 PM",
+    title: "Automation Stand-up",
+    tag: "Automation",
+    recurrence: "Every Tue",
+    linkLabel: "zoom.us/j/4567...",
+    linkUrl: "https://zoom.us/j/4567",
+  },
+];
 
 export const TEAM_COLORS: Record<MeetingTeam, string> = {
   Robotics: "#8b5cf6",
@@ -30,7 +72,7 @@ export const MOCK_MEETING_LIST: readonly MeetingListItem[] = [
     action: "join",
   },
   {
-    id: MOCK_MEETING_ROOM.id,
+    id: "ux-ui-design-weekly",
     timeLabel: "11:00",
     title: "UX/UI Design Meeting",
     team: "UX Design",

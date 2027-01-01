@@ -1,5 +1,6 @@
 import * as Sentry from "@sentry/nextjs";
 import { getSentryClientOptions } from "@/lib/sentry/config";
+import { redactAccessTokens } from "@/lib/sentry/redact";
 
 Sentry.init({
   ...getSentryClientOptions(),
@@ -8,6 +9,7 @@ Sentry.init({
       maskAllText: true,
       maskAllInputs: true,
       blockAllMedia: true,
+      beforeAddRecordingEvent: (event) => redactAccessTokens(event),
     }),
   ],
   replaysSessionSampleRate: process.env.NODE_ENV === "development" ? 0 : 0.1,

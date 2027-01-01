@@ -84,9 +84,8 @@ function isWaitingRoomApi(value: unknown): value is WaitingRoomApi {
 export type UseWaitingRoomOptions = {
   meetingId: string;
   occurrenceStart: string;
-  /** Fallback shown until the API answers (also used by the mock screens). */
+  /** Shown until the first answer arrives. */
   initial: WaitingRoomInfo;
-  /** Only numeric ids exist on the backend; legacy mock slugs stay local. */
   enabled: boolean;
 };
 

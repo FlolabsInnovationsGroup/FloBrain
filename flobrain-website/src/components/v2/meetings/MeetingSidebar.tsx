@@ -1,14 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import type { MeetingRoomData, MeetingRoomState } from "./meetingTypes";
+import type { MeetingRoomInfo, MeetingRoomState } from "./meetingTypes";
 import { PlusIcon } from "./MeetingIcons";
 import { MeetingUpcomingList } from "./MeetingUpcomingList";
 
 type MeetingSidebarProps = {
   state: MeetingRoomState;
-  room: MeetingRoomData;
-  onEnterRooms: () => void;
+  room: MeetingRoomInfo;
+  /** Left out during a call; the button is then disabled. */
+  onEnterRooms?: () => void;
 };
 
 export function MeetingSidebar({ state, room, onEnterRooms }: MeetingSidebarProps) {
@@ -18,8 +19,8 @@ export function MeetingSidebar({ state, room, onEnterRooms }: MeetingSidebarProp
     <aside className="fb-meeting-sidebar" aria-label="Meetings sidebar">
       {!isWaiting ? (
         <div className="fb-meeting-sidebar-header">
-          <h1 className="fb-meeting-sidebar-title">{room.sidebarTitle}</h1>
-          <p className="fb-meeting-sidebar-date">{room.sidebarDateLabel}</p>
+          <h1 className="fb-meeting-sidebar-title">{room.title}</h1>
+          <p className="fb-meeting-sidebar-date">{room.dateLabel}</p>
         </div>
       ) : null}
 
@@ -39,6 +40,7 @@ export function MeetingSidebar({ state, room, onEnterRooms }: MeetingSidebarProp
           <button
             type="button"
             className="fb-meeting-sidebar-btn fb-meeting-sidebar-btn--primary"
+            disabled={!onEnterRooms}
             onClick={onEnterRooms}
           >
             Enter Rooms

@@ -7,7 +7,6 @@ import {
   MicIcon,
   MoreDotsIcon,
   MutedMicIcon,
-  RecordControlIcon,
   ScreenShareIcon,
   VideoIcon,
 } from "./MeetingIcons";
@@ -18,17 +17,28 @@ type MeetingControlsProps = {
   cameraOn: boolean;
   onToggleMicrophone: () => void;
   onToggleCamera: () => void;
+  screenShareOn?: boolean;
+  /** Left out where there is no call to share into; the button is then disabled. */
+  onToggleScreenShare?: () => void;
+  settingsOpen?: boolean;
+  /** Left out where there are no in-call settings; the button is then disabled. */
+  onToggleSettings?: () => void;
   onLeave?: () => void;
   /** Replaces the Leave button on the right, e.g. Cancel + Join Meeting on the join screens. */
   actions?: ReactNode;
 };
 
+/** Bottom bar. Recording has no button until the backend can start and stop one. */
 export function MeetingControls({
   state,
   microphoneOn,
   cameraOn,
   onToggleMicrophone,
   onToggleCamera,
+  screenShareOn = false,
+  onToggleScreenShare,
+  settingsOpen = false,
+  onToggleSettings,
   onLeave,
   actions,
 }: MeetingControlsProps) {
@@ -62,29 +72,31 @@ export function MeetingControls({
       <div className="fb-meeting-controls-center">
         <button
           type="button"
-          className="fb-meeting-round-btn fb-meeting-round-btn--navy"
-          aria-label="Share screen"
+          className={`fb-meeting-round-btn ${
+            screenShareOn ? "fb-meeting-round-btn--accent" : "fb-meeting-round-btn--navy"
+          }`}
+          aria-label={screenShareOn ? "Stop sharing screen" : "Share screen"}
+          aria-pressed={screenShareOn}
+          disabled={!onToggleScreenShare}
+          onClick={onToggleScreenShare}
         >
           <ScreenShareIcon size={18} />
         </button>
         <button
           type="button"
-          className="fb-meeting-round-btn fb-meeting-round-btn--record"
-          aria-label="Record meeting"
-        >
-          <RecordControlIcon size={22} />
-        </button>
-        <button
-          type="button"
           className="fb-meeting-round-btn fb-meeting-round-btn--navy"
           aria-label="Toggle chat"
+          disabled
         >
           <ChatBubbleIcon size={18} />
         </button>
         <button
           type="button"
           className="fb-meeting-round-btn fb-meeting-round-btn--navy"
-          aria-label="More options"
+          aria-label={onToggleSettings ? "Device settings" : "More options"}
+          aria-expanded={onToggleSettings ? settingsOpen : undefined}
+          disabled={!onToggleSettings}
+          onClick={onToggleSettings}
         >
           <MoreDotsIcon size={18} />
         </button>
