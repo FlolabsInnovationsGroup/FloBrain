@@ -1,9 +1,7 @@
 import type { ReactNode } from "react";
-import { notFound } from "next/navigation";
 
 import { MeetingLobbyLayout } from "@/components/v2/meetings/lobby/MeetingLobbyLayout";
-import { MeetingLobbyProvider } from "@/components/v2/meetings/lobby/MeetingLobbyProvider";
-import { getMockMeetingLobby } from "@/components/v2/meetings/lobby/lobbyMockData";
+import { MeetingLobbyLoader } from "@/components/v2/meetings/lobby/MeetingLobbyLoader";
 
 type MeetingJoinLayoutProps = {
   children: ReactNode;
@@ -16,13 +14,9 @@ type MeetingJoinLayoutProps = {
  */
 export default async function MeetingJoinLayout({ children, params }: MeetingJoinLayoutProps) {
   const { meetingId } = await params;
-  // TODO(api): fetch the meeting, recordings, devices and waiting room.
-  const lobby = getMockMeetingLobby(decodeURIComponent(meetingId));
-  if (!lobby) notFound();
-
   return (
-    <MeetingLobbyProvider lobby={lobby}>
+    <MeetingLobbyLoader meetingId={decodeURIComponent(meetingId)}>
       <MeetingLobbyLayout>{children}</MeetingLobbyLayout>
-    </MeetingLobbyProvider>
+    </MeetingLobbyLoader>
   );
 }

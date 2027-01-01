@@ -3,7 +3,9 @@
 import { usePathname, useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 
+import { CallNotices } from "../CallNotice";
 import { MeetingControls } from "../MeetingControls";
+import { MEETINGS_HOME } from "../meetingPaths";
 import { formatLongDate, formatTime } from "./lobbyFormat";
 import { LobbySidebar } from "./LobbySidebar";
 import { useMeetingLobby } from "./MeetingLobbyProvider";
@@ -11,28 +13,25 @@ import { useMeetingLobby } from "./MeetingLobbyProvider";
 // Shared meeting classes and --fb-meeting-* colours; join-screen styles are in globals.css.
 import "../meetings.css";
 
-/** Where Cancel, Back to meetings, Leave and (mock) admission go. */
-export const MEETINGS_HOME = "/meetings";
-
 /**
  * Shared frame for the join screens: heading, meeting title and time, the sidebar,
  * the preview area (`children`) and the bottom bar with Cancel / Join Meeting.
  */
 export function MeetingLobbyLayout({ children }: { children: ReactNode }) {
-  const { lobby, preferences, updatePreferences, basePath } = useMeetingLobby();
+  const { lobby, preferences, updatePreferences, waitingPath, enterRoom, isEntering, enterError } =
+    useMeetingLobby();
   const router = useRouter();
   const pathname = usePathname();
   const { meeting, waitingRoom } = lobby;
-  const inWaitingRoom = pathname === `${basePath}/waiting`;
+  const inWaitingRoom = pathname.endsWith("/waiting");
 
   function handleJoin() {
-    // UI only: while the previous meeting runs you wait; otherwise (or once in the
-    // waiting room) the mock lets you straight into the meeting room.
+    // While the previous meeting runs you wait for it; the waiting room can skip ahead.
     if (!inWaitingRoom && waitingRoom.currentMeeting) {
-      router.push(`${basePath}/waiting`);
+      router.push(waitingPath);
       return;
     }
-    router.push(`${basePath}`);
+    enterRoom();
   }
 
   return (
@@ -57,7 +56,14 @@ export function MeetingLobbyLayout({ children }: { children: ReactNode }) {
 
         <div className="fb-meeting-lobby-body">
           <LobbySidebar />
-          <div className="fb-meeting-lobby-stage">{children}</div>
+          <div className="fb-meeting-lobby-stage relative">
+            {children}
+            <CallNotices
+              notices={
+                enterError ? [{ id: "join", tone: "error", message: enterError }] : []
+              }
+            />
+          </div>
         </div>
 
         <MeetingControls
@@ -82,9 +88,10 @@ export function MeetingLobbyLayout({ children }: { children: ReactNode }) {
               <button
                 type="button"
                 className="fb-meeting-lobby-btn fb-meeting-lobby-btn--primary"
+                disabled={isEntering}
                 onClick={handleJoin}
               >
-                Join Meeting
+                {isEntering ? "Joining…" : "Join Meeting"}
               </button>
             </div>
           }

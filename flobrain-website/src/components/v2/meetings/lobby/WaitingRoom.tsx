@@ -6,22 +6,21 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef } from "react";
 
 import { useWaitingRoom } from "@/hooks/useWaitingRoom";
-import { MEETINGS_HOME } from "./MeetingLobbyLayout";
+import { MEETINGS_HOME } from "../meetingPaths";
 import { useMeetingLobby } from "./MeetingLobbyProvider";
 import { RoomStatusCard } from "./RoomStatusCard";
 
 /** Meeting Still in Progress: you wait here until the previous meeting ends. */
 export function WaitingRoom() {
-  const { lobby, basePath } = useMeetingLobby();
+  const { lobby, joinPath, enterRoom } = useMeetingLobby();
   const router = useRouter();
   const { meeting } = lobby;
-  const remoteEnabled = /^\d+$/.test(meeting.id);
   const occurrenceStart = meeting.startsAt;
   const { waitingRoom, leave } = useWaitingRoom({
     meetingId: meeting.id,
     occurrenceStart,
     initial: lobby.waitingRoom,
-    enabled: remoteEnabled,
+    enabled: true,
   });
   const current = waitingRoom.currentMeeting;
   const previousCurrent = useRef(current);
@@ -30,16 +29,10 @@ export function WaitingRoom() {
     const previous = previousCurrent.current;
     previousCurrent.current = current;
     // The earlier meeting ended while this tab was open: go straight in.
-    if (remoteEnabled && previous && !current) {
-      router.push(basePath);
-    }
-  }, [current, remoteEnabled, router, basePath]);
+    if (previous && !current) enterRoom();
+  }, [current, enterRoom]);
 
   function handleLeave() {
-    if (!remoteEnabled) {
-      router.push(MEETINGS_HOME);
-      return;
-    }
     void leave().then(() => router.push(MEETINGS_HOME));
   }
 
@@ -63,7 +56,7 @@ export function WaitingRoom() {
 
         <div className="fb-meeting-lobby-waiting-actions">
           <Link
-            href={`${basePath}/join`}
+            href={joinPath}
             className="fb-meeting-lobby-btn fb-meeting-lobby-btn--dark"
           >
             Test mic &amp; camera

@@ -1,7 +1,6 @@
 /**
  * Data for the pre-join screens (Join Preview and Meeting Still in Progress).
- * Times are local wall-clock ISO strings ("2026-12-04T11:00") so they never shift
- * with the viewer's time zone. Swap the mock for API data without touching the UI.
+ * Built from the API by MeetingLobbyLoader.
  */
 import type { MeetingUpcoming } from "../meetingTypes";
 
@@ -13,7 +12,7 @@ export type MeetingHost = {
 export type MeetingDetails = {
   id: string;
   title: string;
-  /** Scheduled start, e.g. "2026-12-04T11:00". */
+  /** Scheduled start with its offset, e.g. "2026-12-04T11:00:00+00:00". */
   startsAt: string;
   host: MeetingHost;
 };
@@ -21,7 +20,7 @@ export type MeetingDetails = {
 export type MeetingRecording = {
   id: string;
   title: string;
-  /** Date the recording was made, e.g. "2026-12-03". */
+  /** When the recording was made. */
   recordedOn: string;
   /** Length shown as mm:ss, e.g. "48:13". */
   durationLabel: string;
@@ -30,6 +29,7 @@ export type MeetingRecording = {
 export type MediaDeviceKind = "microphone" | "speaker" | "camera";
 
 export type MediaDeviceOption = {
+  /** Browser device id; "" is the system default. */
   id: string;
   kind: MediaDeviceKind;
   label: string;
@@ -60,7 +60,7 @@ export type WaitingParticipant = {
 };
 
 export type WaitingRoomInfo = {
-  /** Clock the waiting room is measured against. Mock data pins it; the API sends server time. */
+  /** Server time the waiting room is measured against. */
   now: string;
   /** Null when the room is free, so Join goes straight in. */
   currentMeeting: CurrentRoomMeeting | null;
@@ -73,11 +73,13 @@ export type WaitingRoomInfo = {
 
 export type MeetingLobbyData = {
   meeting: MeetingDetails;
-  currentUser: { id: string; name: string };
+  /** From the address; null when the link doesn't say which session. */
+  at: string | null;
+  /** Empty while the profile loads. */
+  currentUserName: string;
   upcomingCount: number;
   upcomingMeetings: readonly MeetingUpcoming[];
   recordings: readonly MeetingRecording[];
-  devices: readonly MediaDeviceOption[];
   defaultPreferences: DevicePreferences;
   waitingRoom: WaitingRoomInfo;
 };

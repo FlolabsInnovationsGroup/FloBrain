@@ -1,5 +1,6 @@
-// Formatting for the join screens. Inputs are local wall-clock ISO strings
-// ("2026-12-04T11:00" or "2026-12-04"), parsed by hand so time zones never shift them.
+// Formatting for the meeting screens. API times carry a UTC offset and are shown in the
+// viewer's own time zone. Values without one ("2026-12-04T11:00" or "2026-12-04") are
+// wall-clock times, parsed by hand so time zones never shift them.
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -7,6 +8,16 @@ const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 type Parts = { year: number; month: number; day: number; hour: number; minute: number };
 
 function parse(iso: string): Parts {
+  if (iso.includes("T") && hasZone(iso)) {
+    const local = new Date(iso);
+    return {
+      year: local.getFullYear(),
+      month: local.getMonth(),
+      day: local.getDate(),
+      hour: local.getHours(),
+      minute: local.getMinutes(),
+    };
+  }
   const [date, time = "00:00"] = iso.split("T");
   const [year, month, day] = date.split("-").map(Number);
   const [hour, minute] = time.split(":").map(Number);
