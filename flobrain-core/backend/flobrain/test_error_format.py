@@ -237,8 +237,11 @@ class UsageAndDashboardErrorFormatTests(_Base):
     def test_usage_401(self):
         self.assertDetail(self.anon.get("/api/usage/quota/"), 401, AUTH_DETAIL)
 
-    def test_usage_quota_404(self):
-        self.assertDetail(self.client.get("/api/usage/quota/"), 404)
+    def test_usage_quota_returns_default_quota(self):
+        response = self.client.get("/api/usage/quota/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["plan_id"], "personal")
 
     def test_dashboard_401(self):
         self.assertDetail(self.anon.get("/api/dashboard/memory-activity/"), 401, AUTH_DETAIL)

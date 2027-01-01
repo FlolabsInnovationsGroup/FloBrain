@@ -79,6 +79,32 @@ def _format_messages_as_prompt(messages: list[dict]) -> str:
     return "\n\n".join(parts)
 
 
+def _get_error_code(error: urllib.error.HTTPError) -> str | None:
+    """Extract an error code from an HTTP error response safely."""
+    try:
+        response_body = error.read().decode("utf-8")
+        error_data = json.loads(response_body)
+    except (UnicodeDecodeError, json.JSONDecodeError, OSError):
+        return None
+
+    if not isinstance(error_data, dict):
+        return None
+
+    code = error_data.get("code") or error_data.get("error_code")
+
+    if isinstance(code, str):
+        return code
+
+    nested_error = error_data.get("error")
+
+    if isinstance(nested_error, dict):
+        code = nested_error.get("code") or nested_error.get("error_code")
+        if isinstance(code, str):
+            return code
+
+    return None
+
+
 # ---------------------------------------------------------------------------
 # Exceptions
 # ---------------------------------------------------------------------------
@@ -111,8 +137,6 @@ def _do_request(
     Refuses to send requests over plain HTTP unless the destination is
     explicitly permitted by credentials_allowed().
     """
-    # Prompts and uploads are private too, not only the key: never plain http to a
-    # public host, with or without an Authorization header.
     if not credentials_allowed(url):
         raise InsecureTransportError(INSECURE_TRANSPORT_MESSAGE)
 
@@ -143,7 +167,10 @@ class MultimodalLLMAdapter:
     When USE_CREDENTIALED_LLM is False (default), it calls the legacy
     /process endpoint.
 
-    When True, it calls /invoke with a signed request token.
+    When True, it calls /provider/invoke with a signed request token.
+
+    If a user has an active customer credential, that credential is used
+    instead of the platform credential.
     """
 
     def __init__(self) -> None:
@@ -167,19 +194,52 @@ class MultimodalLLMAdapter:
         self,
         messages: list[dict],
         model: str | None = None,
+        user=None,
     ) -> LLMResult:
 
         if not self._base_url:
             logger.error("MULTIMODAL_SERVICE_URL is not configured")
-
             raise MultimodalServiceError(
                 "The AI service is not configured.",
                 status_code=503,
             )
 
+        # Prefer the user's active customer key when one exists.
+        customer_credential = None
+
+        if user is not None:
+            from keys.models import ProviderCredential
+
+            customer_credentials = (
+                ProviderCredential.objects.filter(
+                    user=user,
+                    source=ProviderCredential.SOURCE_CUSTOMER,
+                    provider=ProviderCredential.PROVIDER_OPENAI,
+                )
+                .prefetch_related("versions")
+                .order_by("-created_at")
+            )
+
+            for credential in customer_credentials:
+                if credential.active_version():
+                    customer_credential = credential
+                    break
+
+        # Customer credentials always use the credentialed endpoint.
+        # If this request fails, the exception is propagated. There is
+        # deliberately no fallback to a platform or legacy credential.
+        if customer_credential is not None:
+            return self._generate_credentialed(
+                messages,
+                model,
+                credential=customer_credential,
+            )
+
+        # Use the platform credential only when credentialed mode is enabled.
         if self._use_credentialed:
             return self._generate_credentialed(messages, model)
 
+        # Legacy path.
         return self._generate_legacy(messages, model)
 
     # -----------------------------------------------------------------------
@@ -324,40 +384,41 @@ class MultimodalLLMAdapter:
         return bool(self._get_api_key())
 
     # -----------------------------------------------------------------------
-    # Credentialed path: POST /invoke
+    # Credentialed path: POST /provider/invoke
     # -----------------------------------------------------------------------
 
     def _generate_credentialed(
         self,
         messages: list[dict],
         model: str | None,
+        credential=None,
     ) -> LLMResult:
         """
-        Calls POST /invoke with a signed request token.
+        Calls POST /provider/invoke with a signed request token.
 
         The multimodal service verifies the token, fetches the key from
         the credential endpoint, and calls the provider.
 
-        There is no silent fallback to the legacy path.
+        Customer-key failures are propagated without platform-key fallback.
         """
         from keys.token_service import issue_token
         from keys.models import ProviderCredential
 
-        # Resolve the platform credential.
-        cred = (
-            ProviderCredential.objects.filter(
-                source=ProviderCredential.SOURCE_PLATFORM,
-                provider=ProviderCredential.PROVIDER_OPENAI,
+        # Use the supplied customer credential, or resolve the platform one.
+        if credential is None:
+            cred = (
+                ProviderCredential.objects.filter(
+                    source=ProviderCredential.SOURCE_PLATFORM,
+                    provider=ProviderCredential.PROVIDER_OPENAI,
+                )
+                .prefetch_related("versions")
+                .first()
             )
-            .prefetch_related("versions")
-            .first()
-        )
+        else:
+            cred = credential
 
         if not cred:
-            logger.error(
-                "No platform OpenAI credential configured"
-            )
-
+            logger.error("No platform OpenAI credential configured")
             raise MultimodalServiceError(
                 "The AI provider is not configured.",
                 status_code=503,
@@ -367,30 +428,37 @@ class MultimodalLLMAdapter:
 
         if not active:
             logger.error(
-                "Platform credential %s has no active version",
+                "Credential %s has no active version",
                 cred.id,
             )
-
             raise MultimodalServiceError(
                 "The AI provider credential is not active.",
                 status_code=503,
             )
 
-        resolved_model = model or "gpt-4o-mini"
+        resolved_model = model or "gpt-6-luna"
+
+        permitted_targets = active.permitted_targets or []
 
         targets = [
             target
-            for target in active.permitted_targets
-            if target.get("model") == resolved_model
+            for target in permitted_targets
+            if isinstance(target, dict)
+            and target.get("operation") == "generate_text"
+            and target.get("model") == resolved_model
         ]
 
+        # Never create a target that the credential does not permit.
         if not targets:
-            targets = [
-                {
-                    "operation": "generate_text",
-                    "model": resolved_model,
-                }
-            ]
+            logger.warning(
+                "Model %s is not permitted for credential %s",
+                resolved_model,
+                cred.id,
+            )
+            raise MultimodalServiceError(
+                "The requested AI model is not permitted for this API key.",
+                status_code=403,
+            )
 
         try:
             token = issue_token(
@@ -411,7 +479,7 @@ class MultimodalLLMAdapter:
                 status_code=503,
             ) from exc
 
-        url = f"{self._base_url}/invoke"
+        url = f"{self._base_url}/provider/invoke"
 
         payload_json = json.dumps(
             {
@@ -443,11 +511,20 @@ class MultimodalLLMAdapter:
             ) from exc
 
         except urllib.error.HTTPError as exc:
+            error_code = _get_error_code(exc)
+
             logger.error(
-                "Credentialed multimodal HTTP %s at %s",
+                "Credentialed multimodal HTTP %s at %s; error_code=%s",
                 exc.code,
                 url,
+                error_code,
             )
+
+            if exc.code == 403 and error_code == "CREDENTIAL_REJECTED":
+                raise MultimodalServiceError(
+                    "Your API key was rejected.",
+                    status_code=403,
+                ) from exc
 
             raise MultimodalServiceError(
                 "The AI service returned an error.",
@@ -503,6 +580,9 @@ class MultimodalLLMAdapter:
 
         try:
             total_tokens = int(data.get("total_tokens") or 0)
+            prompt_tokens = int(data.get("prompt_tokens") or 0)
+            completion_tokens = int(data.get("completion_tokens") or 0)
+
         except (TypeError, ValueError) as exc:
             logger.error(
                 "Invalid token usage in credentialed multimodal response at %s",
@@ -510,7 +590,7 @@ class MultimodalLLMAdapter:
             )
 
             raise MultimodalServiceError(
-                "The AI service returned an invalid response.",
+                "The AI service returned invalid token usage.",
                 status_code=502,
             ) from exc
 
@@ -519,5 +599,8 @@ class MultimodalLLMAdapter:
             model=data.get("model") or resolved_model,
             file_type=data.get("file_type") or "text",
             total_tokens=total_tokens,
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
             provider_request_id=data.get("provider_request_id"),
+            credential_source=cred.source,
         )

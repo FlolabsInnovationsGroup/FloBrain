@@ -68,7 +68,7 @@ class CredentialVersion(models.Model):
     state = models.CharField(
         max_length=16, choices=STATE_CHOICES, default=STATE_PENDING, db_index=True
     )
-    # [{operation: "generate_text"|"transcribe_audio", model: "gpt-4o-mini"}]
+    # [{operation: "generate_text", model: "gpt-6-luna"}]
     permitted_targets = models.JSONField(default=list)
     activated_at = models.DateTimeField(null=True, blank=True)
     disabled_at = models.DateTimeField(null=True, blank=True)

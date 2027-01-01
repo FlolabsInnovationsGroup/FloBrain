@@ -85,6 +85,26 @@ def _get_user_or_401(request):
     return user, None
 
 
+def _has_active_customer_credential(user) -> bool:
+    """Check whether the user has an active personal OpenAI API key."""
+    from keys.models import ProviderCredential
+
+    credentials = (
+        ProviderCredential.objects.filter(
+            user=user,
+            source=ProviderCredential.SOURCE_CUSTOMER,
+            provider=ProviderCredential.PROVIDER_OPENAI,
+        )
+        .prefetch_related("versions")
+        .order_by("-created_at")
+    )
+
+    return any(
+        credential.active_version()
+        for credential in credentials
+    )
+
+
 def _history_entry(msg: Message) -> dict | None:
     """Convert a saved chat message into an LLM history entry.
 
@@ -537,26 +557,30 @@ class SendMessageView(APIView):
                 }
             )
 
-        # Check the user's configured monthly limits before processing.
-        try:
-            check_user_quota(user)
+        # Determine credential source before applying platform quota limits.
+        # Customer-key chats are not charged against platform monthly quotas.
+        has_customer_key = _has_active_customer_credential(user)
 
-        except UsageLimitExceeded as exc:
-            limit_name = (
-                "monthly token limit"
-                if exc.limit_type == "token"
-                else "monthly request limit"
-            )
+        if not has_customer_key:
+            try:
+                check_user_quota(user)
 
-            return Response(
-                {
-                    "detail": (
-                        f"You have reached your {limit_name}. "
-                        "Please try again after your quota resets."
-                    )
-                },
-                status=status.HTTP_429_TOO_MANY_REQUESTS,
-            )
+            except UsageLimitExceeded as exc:
+                limit_name = (
+                    "monthly token limit"
+                    if exc.limit_type == "token"
+                    else "monthly request limit"
+                )
+
+                return Response(
+                    {
+                        "detail": (
+                            f"You have reached your {limit_name}. "
+                            "Please try again after your quota resets."
+                        )
+                    },
+                    status=status.HTTP_429_TOO_MANY_REQUESTS,
+                )
 
         # Verify attachment ownership and supported file extensions first.
         attachments, attachment_error = _get_user_attachments(
@@ -613,11 +637,13 @@ class SendMessageView(APIView):
         if memory_message:
             llm_messages.insert(1, memory_message)
 
-        # Call the AI service. Do not save an assistant message if it fails.
+        # Pass the user so the adapter can use their active customer key.
+        # Customer-key failures must not fall back to the platform key.
         try:
             llm_result = get_llm_adapter().generate(
                 llm_messages,
                 model=model,
+                user=user,
             )
 
         except MultimodalServiceError as exc:
@@ -627,8 +653,14 @@ class SendMessageView(APIView):
                 exc.status_code,
             )
 
+            error_message = (
+                str(exc)
+                if exc.status_code == status.HTTP_403_FORBIDDEN
+                else "The AI service is unavailable. Please try again."
+            )
+
             return error_response(
-                "The AI service is unavailable. Please try again.",
+                error_message,
                 exc.status_code,
             )
 
@@ -654,6 +686,17 @@ class SendMessageView(APIView):
                 status.HTTP_503_SERVICE_UNAVAILABLE,
             )
 
+        # Normalize the token counts returned by the AI service.
+        # Missing token values are stored as zero.
+        prompt_tokens = int(llm_result.prompt_tokens or 0)
+        completion_tokens = int(llm_result.completion_tokens or 0)
+        total_tokens = int(llm_result.total_tokens or 0)
+
+        credential_source = (
+            getattr(llm_result, "credential_source", "platform")
+            or "platform"
+        )
+
         # Save the assistant message and usage record together.
         # If usage recording fails, the assistant message is rolled back too.
         try:
@@ -661,7 +704,9 @@ class SendMessageView(APIView):
                 assistant_message = Message.objects.create(
                     chat=chat,
                     role=Message.ROLE_ASSISTANT,
-                    text=llm_result.generated_response,
+                    text=generated_response,
+                    prompt_tokens=prompt_tokens,
+                    completion_tokens=completion_tokens,
                 )
 
                 record_chat_usage(
@@ -669,7 +714,10 @@ class SendMessageView(APIView):
                     chat=chat,
                     message=assistant_message,
                     model=llm_result.model,
-                    total_tokens=llm_result.total_tokens,
+                    total_tokens=total_tokens,
+                    prompt_tokens=prompt_tokens,
+                    completion_tokens=completion_tokens,
+                    credential_source=credential_source,
                 )
 
         except Exception:
@@ -690,7 +738,9 @@ class SendMessageView(APIView):
         chat.save(update_fields=["updated_at"])
 
         usage_payload = {
-            "total_tokens": llm_result.total_tokens,
+            "total_tokens": total_tokens,
+            "prompt_tokens": prompt_tokens,
+            "completion_tokens": completion_tokens,
             "model": llm_result.model,
             "file_type": llm_result.file_type,
         }
