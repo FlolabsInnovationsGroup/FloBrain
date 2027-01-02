@@ -68,6 +68,7 @@ INSTALLED_APPS = [
     "drf_spectacular",
     "rest_framework.authtoken",
     "rewards.apps.RewardsConfig",
+    "leaderboard.apps.LeaderboardConfig",
     "meetings.apps.MeetingsConfig",
 
     "channels",
