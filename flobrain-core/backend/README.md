@@ -25,6 +25,27 @@ backend/
 
 This is the Django + PostgreSQL backend for the FloBrain application. It is fully containerized using Docker to ensure a consistent development environment.
 
+## Leaderboard API
+
+Signed-in users can read `/api/leaderboard/overview/`, `/api/leaderboard/rankings/`, `/api/leaderboard/badges/` and `/api/leaderboard/challenges/`. Team leads and admins can `POST /api/leaderboard/points/` with a required `reason`. Response examples for the frontend are in [`docs/features/LEADERBOARD_API.md`](../../docs/features/LEADERBOARD_API.md).
+
+### Point rules
+
+Totals always come from the points ledger. The same task, time entry, masterclass, badge or challenge cannot pay a user twice.
+
+| Event | Points |
+|---|---|
+| Task marked done | 25 |
+| Each full hour on a completed time entry | 10 |
+| Masterclass finished | 100 |
+| Badge unlocked | the badge's bonus points |
+| Challenge completed | the challenge's bonus points |
+| Lead or admin adjustment | any non-zero integer, reason required |
+
+Partial hours round down. **This week** is the report week (`WEEK_START_DAY` / `REPORT_TIMEZONE`). **This term** is the calendar year, matching Flo-Cash. Interns see the full ranking. The Overview mock currently says hours never feed the ranking; this API awards hour points because the Leaderboard task asked for them. Confirm with the PM if that copy should win.
+
+Badges and challenges are edited in the Django admin.
+
 ## Model Registry API
 
 The authenticated Model Registry CRUD API is available at `/api/model-registry/`. It stores the provider, provider type, supported inputs, and capabilities for each AI model available to FloBrain. This change provides the backend API and Django admin integration; the website interface is deferred. See [`docs/features/MODEL_REGISTRY.md`](../../docs/features/MODEL_REGISTRY.md) for the schema, endpoints, validation rules, migration command, and authorization behavior.
