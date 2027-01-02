@@ -1,6 +1,7 @@
 export type AvailabilityStatus = "online" | "away" | "leave" | "hidden";
 export type MembershipStatus = "active" | "inactive";
 export type TeamTone = "blue" | "purple";
+export type InactiveReason = "Graduated" | "Offboarding" | "Terminated";
 
 export type TeamAssignment = {
   id: string;
@@ -10,6 +11,29 @@ export type TeamAssignment = {
   product: string;
   isPrimary?: boolean;
 };
+
+export type LeavePeriod = {
+  /** ISO date, e.g. "2026-12-29". */
+  from: string;
+  /** ISO date, e.g. "2027-01-05". */
+  until: string;
+  note: string;
+};
+
+export type DueTask = {
+  id: string;
+  title: string;
+  /** Short due label, e.g. "Dec 31". */
+  dueLabel: string;
+};
+
+export type LeaveFormValues = {
+  from: string;
+  until: string;
+  note: string;
+};
+
+export type LeaveFormErrors = Partial<Record<"from" | "until", string>>;
 
 /**
  * Shape returned by a future member-profile endpoint. The current UI reads it
@@ -38,6 +62,8 @@ export type MemberProfile = {
   /** Used when membership is inactive. */
   inactiveSince: string;
   inactiveReason: string;
+  leave: LeavePeriod | null;
+  dueWhileAway: DueTask[];
 };
 
 export type ProfileFormValues = {

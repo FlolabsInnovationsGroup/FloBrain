@@ -44,13 +44,13 @@ export function ProfileBreadcrumb({ items }: { items: readonly BreadcrumbItem[] 
   );
 }
 
-const AVAILABILITY_META: Record<
+export const AVAILABILITY_META: Record<
   AvailabilityStatus,
-  { label: string; tone: "green" | "orange" | "neutral"; showDot: boolean }
+  { label: string; tone: "green" | "orange" | "purple" | "neutral"; showDot: boolean }
 > = {
   online: { label: "Online", tone: "green", showDot: true },
   away: { label: "Away", tone: "orange", showDot: true },
-  leave: { label: "Leave", tone: "orange", showDot: true },
+  leave: { label: "Leave", tone: "purple", showDot: true },
   hidden: { label: "Not shown", tone: "neutral", showDot: false },
 };
 
@@ -59,7 +59,7 @@ export function StatusPill({
   showDot = false,
   children,
 }: {
-  tone: "green" | "orange" | "neutral";
+  tone: "green" | "orange" | "purple" | "neutral";
   showDot?: boolean;
   children: ReactNode;
 }) {
@@ -134,6 +134,8 @@ export type ProfileHeaderProps = {
   avatarSrc?: string | null;
   avatarMuted?: boolean;
   availabilityHelper?: ReactNode;
+  availabilityControl?: ReactNode;
+  availabilityLabel?: string;
   membershipHelper?: ReactNode;
   actions?: ReactNode;
   actionsHelper?: ReactNode;
@@ -149,6 +151,8 @@ export function ProfileHeader({
   avatarSrc,
   avatarMuted = false,
   availabilityHelper,
+  availabilityControl,
+  availabilityLabel,
   membershipHelper,
   actions,
   actionsHelper,
@@ -176,9 +180,11 @@ export function ProfileHeader({
         <div className="mp-header-meta">
           <div className="mp-meta-item">
             <span className="mp-meta-label">Availability</span>
-            <StatusPill tone={availabilityMeta.tone} showDot={availabilityMeta.showDot}>
-              {availabilityMeta.label}
-            </StatusPill>
+            {availabilityControl ?? (
+              <StatusPill tone={availabilityMeta.tone} showDot={availabilityMeta.showDot}>
+                {availabilityLabel ?? availabilityMeta.label}
+              </StatusPill>
+            )}
             {availabilityHelper ? (
               <span className="mp-meta-helper">{availabilityHelper}</span>
             ) : null}
@@ -240,19 +246,23 @@ export function RoleAndTeamsCard({ profile }: { profile: MemberProfile }) {
         <span>Assigned teams</span>
         <span className="mp-teams-count">{profile.teams.length}</span>
       </div>
-      <ul className="mp-teams-list" aria-label="Assigned teams">
-        {profile.teams.map((team) => (
-          <li key={team.id} className="mp-team-row">
-            <span className={cn("mp-team-dot", `mp-team-dot-${team.tone}`)} aria-hidden="true" />
-            <span className="mp-team-name">{team.name}</span>
-            <span className="mp-team-lead">Team lead: {team.teamLead}</span>
-            <span className="mp-team-product">
-              {team.product}
-              {team.isPrimary ? " · Primary" : ""}
-            </span>
-          </li>
-        ))}
-      </ul>
+      {profile.teams.length === 0 ? (
+        <p className="mp-teams-empty">No teams assigned</p>
+      ) : (
+        <ul className="mp-teams-list" aria-label="Assigned teams">
+          {profile.teams.map((team) => (
+            <li key={team.id} className="mp-team-row">
+              <span className={cn("mp-team-dot", `mp-team-dot-${team.tone}`)} aria-hidden="true" />
+              <span className="mp-team-name">{team.name}</span>
+              <span className="mp-team-lead">Team lead: {team.teamLead}</span>
+              <span className="mp-team-product">
+                {team.product}
+                {team.isPrimary ? " · Primary" : ""}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
@@ -297,10 +307,21 @@ export function AlertBanner({
   );
 }
 
-export function ProfileToast({ toast }: { toast: ToastMessage }) {
+export function ProfileToast({
+  toast,
+  tone = "success",
+}: {
+  toast: ToastMessage;
+  tone?: "success" | "error";
+}) {
+  const Icon = tone === "error" ? AlertTriangle : CheckCircle2;
   return (
-    <div className="mp-toast" role="status" aria-live="polite">
-      <CheckCircle2 size={17} aria-hidden="true" className="mp-toast-icon" />
+    <div
+      className={tone === "error" ? "mp-toast mp-toast-error" : "mp-toast"}
+      role={tone === "error" ? "alert" : "status"}
+      aria-live="polite"
+    >
+      <Icon size={17} aria-hidden="true" className="mp-toast-icon" />
       <div>
         <p className="mp-toast-title">{toast.title}</p>
         <p className="mp-toast-description">{toast.description}</p>

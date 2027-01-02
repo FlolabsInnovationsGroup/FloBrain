@@ -75,6 +75,7 @@ export function showLeadershipSearch(pathname: string): boolean {
 /** Title shown on the workspace tab above the center panel. */
 export function workspaceTabLabel(pathname: string): string {
   if (isLeadershipSection(pathname)) return "Leadership";
+  if (pathname === "/my-profile/status-rules") return "Status rules";
   if (isPathActive("/my-profile", pathname)) return "My Profile";
   if (isPathActive("/team-directory", pathname)) return "Team Directory";
   if (isPathActive("/tasks", pathname)) return "My Tasks";

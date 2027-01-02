@@ -14,14 +14,28 @@ export default async function TeamDirectoryMemberPage({
   searchParams,
 }: {
   params: Promise<{ memberId: string }>;
-  searchParams: Promise<{ membership?: string }>;
+  searchParams: Promise<{
+    membership?: string;
+    assignWarning?: string;
+    inactiveDialog?: string;
+    inactiveFailed?: string;
+  }>;
 }) {
   const { memberId } = await params;
   const member = getTeamDirectoryMember(memberId);
   if (!member) notFound();
 
-  const { membership } = await searchParams;
-  const initialMembership: MembershipStatus = membership === "inactive" ? "inactive" : "active";
+  const query = await searchParams;
+  const initialMembership: MembershipStatus =
+    query.membership === "inactive" ? "inactive" : "active";
 
-  return <TeamDirectoryScreen member={member} initialMembership={initialMembership} />;
+  return (
+    <TeamDirectoryScreen
+      member={member}
+      initialMembership={initialMembership}
+      initialAssignWarning={query.assignWarning === "1"}
+      initialInactiveDialog={query.inactiveDialog === "1"}
+      initialInactiveFailed={query.inactiveFailed === "1"}
+    />
+  );
 }
