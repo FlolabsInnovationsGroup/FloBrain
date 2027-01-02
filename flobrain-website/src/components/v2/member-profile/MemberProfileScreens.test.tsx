@@ -7,11 +7,15 @@ import { renderWithProviders } from "@/test/render";
 import { EditProfileScreen } from "./EditProfileScreen";
 import { MemberProfileScreen } from "./MemberProfileScreen";
 import {
+  LEAVE_DATE_ERROR,
+  LEAVE_PROFILE_DATA,
   MY_PROFILE_DATA,
   PROFILE_SAVE_ERROR_MESSAGE,
   PROFILE_UPDATED_TOAST,
+  getMyProfileMock,
   getTeamDirectoryMember,
 } from "./mockData";
+import { StatusRulesScreen } from "./StatusRulesScreen";
 import { TeamDirectoryScreen } from "./TeamDirectoryScreen";
 
 const push = vi.fn();
@@ -38,7 +42,8 @@ describe("My Profile view", () => {
 
     expect(screen.getByRole("heading", { level: 1, name: "Alex Morgan" })).toBeInTheDocument();
     expect(screen.getByText("Product Designer · Intern · Joined Sep 8, 2026")).toBeInTheDocument();
-    expect(screen.getByText("Online")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Online" })).toBeInTheDocument();
+    expect(screen.getByText("You can change this")).toBeInTheDocument();
     expect(screen.getByText("Active member")).toBeInTheDocument();
     expect(screen.getByText("Set by your team lead or an admin")).toBeInTheDocument();
 
@@ -207,6 +212,13 @@ describe("Team Directory member profile", () => {
       target: { value: "inactive" },
     });
 
+    expect(screen.getByRole("dialog", { name: "Make Alex Morgan inactive?" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Make inactive" }));
+    expect(
+      screen.getByText("Couldn't change Alex's membership. Nothing changed. Try again.")
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+
     expect(screen.getByText("Alex is inactive since Dec 1, 2026 (Graduated).")).toBeInTheDocument();
     expect(screen.getByText("Not shown")).toBeInTheDocument();
     expect(screen.getByText("Hidden while membership is inactive")).toBeInTheDocument();
@@ -267,5 +279,124 @@ describe("Member profile shell integration", () => {
 
     expect(document.querySelector(".fb-v2-workspace-tab")).toHaveTextContent("Team Directory");
     expect(screen.getByRole("region", { name: "Team Directory" })).toBeInTheDocument();
+  });
+});
+
+describe("Working status rules", () => {
+  it("renders the two-status table, change rules, and leave warning assumption", () => {
+    render(<StatusRulesScreen />);
+
+    expect(screen.getByRole("heading", { name: "Two separate statuses" })).toBeInTheDocument();
+    expect(screen.getByText("On leave · until Jan 5")).toBeInTheDocument();
+    expect(screen.getByText("Yes, after a warning*")).toBeInTheDocument();
+    expect(
+      screen.getByText("The member, from their own profile (Online, Away, Leave)")
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "*Assumption to confirm with the TL: members on leave can still be given tasks, after a warning."
+      )
+    ).toBeInTheDocument();
+  });
+});
+
+describe("Availability and leave", () => {
+  beforeEach(() => {
+    push.mockReset();
+    mockRouter();
+  });
+
+  it("opens the availability picker with Online, Away, and Leave", () => {
+    render(<MemberProfileScreen profile={MY_PROFILE_DATA} initialPickerOpen />);
+
+    expect(screen.getByRole("listbox", { name: "Availability" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /Online/ })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText("Around and available for work and messages.")).toBeInTheDocument();
+    expect(
+      screen.getByText("Stepped out for a while. Your team can still assign work.")
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Off for a set period. You'll pick the dates next.")
+    ).toBeInTheDocument();
+  });
+
+  it("opens the leave dialog, shows due tasks, and rejects an end date before the start", () => {
+    render(<MemberProfileScreen profile={MY_PROFILE_DATA} initialLeaveDialog />);
+
+    expect(screen.getByRole("dialog", { name: "Set leave" })).toBeInTheDocument();
+    expect(screen.getByLabelText("From")).toHaveValue("Dec 29, 2026");
+    expect(screen.getByLabelText("Until")).toHaveValue("Jan 5, 2027");
+    expect(screen.getByText("Weekly report")).toBeInTheDocument();
+    expect(screen.getByText("Brand review")).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Until"), { target: { value: "Dec 27, 2026" } });
+    fireEvent.click(screen.getByRole("button", { name: "Set leave" }));
+
+    expect(screen.getByText(LEAVE_DATE_ERROR)).toBeInTheDocument();
+    expect(screen.queryByText("Weekly report")).not.toBeInTheDocument();
+  });
+
+  it("shows the leave-saved toast", () => {
+    render(<MemberProfileScreen profile={LEAVE_PROFILE_DATA} initialToast="leave-saved" />);
+
+    expect(screen.getByRole("button", { name: "On leave · until Jan 5" })).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("You're on leave from Dec 29 to Jan 5");
+    expect(screen.getByRole("status")).toHaveTextContent("Your team leads can see this.");
+  });
+
+  it("shows the availability failure toast", () => {
+    render(<MemberProfileScreen profile={MY_PROFILE_DATA} initialToast="availability-failed" />);
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Couldn't update your availability");
+    expect(screen.getByRole("alert")).toHaveTextContent("You still show as Online. Try again.");
+  });
+
+  it("renders empty and long-name profile mocks", () => {
+    const { unmount } = render(<MemberProfileScreen profile={getMyProfileMock("empty")} />);
+    expect(screen.getByRole("heading", { name: "Empty Member" })).toBeInTheDocument();
+    expect(screen.getByText("No teams assigned")).toBeInTheDocument();
+    unmount();
+
+    render(<MemberProfileScreen profile={getMyProfileMock("long")} />);
+    expect(
+      screen.getByRole("heading", {
+        name: "Alexandria Morgan-Whitfield the Third of Product Design",
+      })
+    ).toBeInTheDocument();
+  });
+});
+
+describe("Team Directory leave and inactive dialogs", () => {
+  const leaveMember = getTeamDirectoryMember("alex-morgan-leave")!;
+
+  beforeEach(() => {
+    push.mockReset();
+    mockRouter();
+  });
+
+  it("warns before assigning a task to a member on leave", () => {
+    render(<TeamDirectoryScreen member={leaveMember} />);
+
+    expect(screen.getByText("On leave · Dec 29 to Jan 5")).toBeInTheDocument();
+    expect(screen.getByText("Set by Alex")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Assign task" }));
+    expect(screen.getByRole("alertdialog")).toHaveTextContent("Alex is on leave until Jan 5");
+    expect(screen.getByRole("button", { name: "Assign anyway" })).toBeInTheDocument();
+  });
+
+  it("opens the make-inactive dialog and keeps the failure state on retry", () => {
+    render(
+      <TeamDirectoryScreen member={getTeamDirectoryMember("alex-morgan")!} initialInactiveFailed />
+    );
+
+    expect(screen.getByRole("dialog", { name: "Make Alex Morgan inactive?" })).toBeInTheDocument();
+    expect(screen.getByText("Finished the internship")).toBeInTheDocument();
+    expect(screen.getByText("Leaving, handover in progress")).toBeInTheDocument();
+    expect(screen.getByText("Membership ended")).toBeInTheDocument();
+    expect(
+      screen.getByText("Couldn't change Alex's membership. Nothing changed. Try again.")
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
 });

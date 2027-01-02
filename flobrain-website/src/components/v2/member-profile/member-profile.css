@@ -1,7 +1,12 @@
 /* Member profile + Team Directory member view.
    Frames: My profile 1270:3782 / edit 1281:4042 / validation 1281:4301 /
    save failure 1281:4834 / updated toast 1281:5101 /
-   Team Directory active 1281:5371 / inactive 1281:5631 */
+   Team Directory active 1281:5371 / inactive 1281:5631 /
+   status rules 1608:1611 / availability picker 1608:1890 /
+   leave dates 1608:2165 / leave error 1608:2445 /
+   availability saved 1608:2718 / availability failed 1608:2982 /
+   leave assign warning 1608:3246 / make inactive 1608:3518 /
+   make inactive failed 1608:3810 */
 
 .light .fb-v2-content:has(> .fb-v2-member-profile) {
   background: #ececec;
@@ -33,12 +38,16 @@
   --mp-avatar-muted-bg: #6c6c6c;
   --mp-online: #22c55e;
   --mp-away: #f5a623;
+  --mp-leave: #8b5cf6;
   --mp-green-text: #3ddc4a;
   --mp-green-bg: rgba(61, 220, 74, 0.13);
   --mp-green-border: rgba(61, 220, 74, 0.42);
   --mp-orange-text: #f5b83d;
   --mp-orange-bg: rgba(245, 184, 61, 0.13);
   --mp-orange-border: rgba(245, 184, 61, 0.42);
+  --mp-purple-text: #c4b5fd;
+  --mp-purple-bg: rgba(139, 92, 246, 0.16);
+  --mp-purple-border: rgba(139, 92, 246, 0.45);
   --mp-neutral-text: #d4d4d4;
   --mp-neutral-bg: rgba(212, 212, 212, 0.08);
   --mp-neutral-border: #6a6a6a;
@@ -107,12 +116,16 @@
   --mp-avatar-muted-bg: #9a9a9a;
   --mp-online: #16a34a;
   --mp-away: #d97706;
+  --mp-leave: #7c3aed;
   --mp-green-text: #15803d;
   --mp-green-bg: rgba(22, 163, 74, 0.1);
   --mp-green-border: rgba(22, 163, 74, 0.4);
   --mp-orange-text: #b45309;
   --mp-orange-bg: rgba(217, 119, 6, 0.1);
   --mp-orange-border: rgba(217, 119, 6, 0.4);
+  --mp-purple-text: #6d28d9;
+  --mp-purple-bg: rgba(124, 58, 237, 0.1);
+  --mp-purple-border: rgba(124, 58, 237, 0.4);
   --mp-neutral-text: #4b5563;
   --mp-neutral-bg: rgba(75, 85, 99, 0.08);
   --mp-neutral-border: #b8b8b8;
@@ -255,9 +268,12 @@
   box-shadow: 0 0 0 3px var(--mp-card-bg);
 }
 
-.mp-avatar[data-availability="away"] .mp-avatar-dot,
-.mp-avatar[data-availability="leave"] .mp-avatar-dot {
+.mp-avatar[data-availability="away"] .mp-avatar-dot {
   background: var(--mp-away);
+}
+
+.mp-avatar[data-availability="leave"] .mp-avatar-dot {
+  background: var(--mp-leave);
 }
 
 .mp-header-body {
@@ -348,6 +364,12 @@
   color: var(--mp-orange-text);
 }
 
+.mp-pill-purple {
+  border-color: var(--mp-purple-border);
+  background: var(--mp-purple-bg);
+  color: var(--mp-purple-text);
+}
+
 .mp-pill-neutral {
   border-color: var(--mp-neutral-border);
   background: var(--mp-neutral-bg);
@@ -412,6 +434,15 @@
 
 .mp-btn-primary:hover:not(:disabled) {
   background: var(--mp-accent-hover);
+}
+
+.mp-btn-danger {
+  background: #d14343;
+  color: #ffffff;
+}
+
+.mp-btn-danger:hover:not(:disabled) {
+  background: #b53636;
 }
 
 .mp-btn-ghost {
@@ -932,6 +963,362 @@
   overflow-wrap: anywhere;
 }
 
+/* Availability picker */
+.mp-availability {
+  position: relative;
+}
+
+.mp-availability-trigger {
+  cursor: pointer;
+  border-radius: 999px;
+}
+
+.mp-availability-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 8;
+  width: min(280px, 80vw);
+  padding: 6px;
+  border: 1px solid var(--mp-card-border);
+  border-radius: 8px;
+  background: #2f2f2f;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35);
+}
+
+.light .mp-availability-menu {
+  background: #ffffff;
+}
+
+.mp-availability-option {
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr) 16px;
+  gap: 8px;
+  width: 100%;
+  padding: 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--mp-text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.mp-availability-option-selected {
+  background: rgba(41, 98, 255, 0.22);
+}
+
+.mp-availability-option-dot {
+  width: 8px;
+  height: 8px;
+  margin-top: 5px;
+  border-radius: 50%;
+}
+
+.mp-availability-option-dot-green {
+  background: var(--mp-online);
+}
+
+.mp-availability-option-dot-orange {
+  background: var(--mp-away);
+}
+
+.mp-availability-option-dot-purple {
+  background: var(--mp-leave);
+}
+
+.mp-availability-option-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mp-availability-option-label {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.mp-availability-option-description {
+  color: var(--mp-text-muted);
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+.mp-availability-check {
+  margin-top: 3px;
+  color: var(--mp-accent);
+}
+
+.mp-availability-footnote {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 6px 4px 2px;
+  padding-top: 8px;
+  border-top: 1px solid var(--mp-divider);
+  color: var(--mp-text-muted);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+/* Dialogs */
+.mp-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.mp-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(460px, 100%);
+  padding: 18px 18px 16px;
+  border: 1px solid var(--mp-card-border);
+  border-radius: 10px;
+  background: var(--mp-card-bg);
+  color: var(--mp-text);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.4);
+}
+
+.mp-dialog-wide {
+  width: min(460px, 100%);
+}
+
+.mp-dialog-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.mp-dialog-copy {
+  margin: 0;
+  color: var(--mp-text-secondary);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.mp-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.mp-leave-dates {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.mp-due-away ul,
+.mp-what-changes ul,
+.mp-status-rules-list {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mp-due-away li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--mp-card-border);
+  background: var(--mp-input-bg);
+}
+
+.mp-due-away li + li {
+  border-top: 0;
+}
+
+.mp-due-away-helper {
+  margin: 6px 0 0;
+  color: var(--mp-text-muted);
+  font-size: 11.5px;
+}
+
+.mp-reason-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.mp-reason-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--mp-card-border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.mp-reason-option-selected {
+  border-color: var(--mp-accent);
+  background: var(--mp-accent-subtle);
+}
+
+.mp-reason-title,
+.mp-reason-description {
+  display: block;
+}
+
+.mp-reason-title {
+  font-weight: 600;
+}
+
+.mp-reason-description {
+  color: var(--mp-text-muted);
+  font-size: 12px;
+}
+
+.mp-what-changes li {
+  position: relative;
+  padding-left: 14px;
+  color: var(--mp-text-secondary);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.mp-what-changes li::before {
+  content: "•";
+  position: absolute;
+  left: 0;
+}
+
+.mp-assign-wrap {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.mp-assign-warning {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 9;
+  width: min(320px, 80vw);
+  padding: 12px;
+  border: 1px solid #c9a227;
+  border-radius: 8px;
+  background: #3a3424;
+  color: var(--mp-text);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35);
+}
+
+.light .mp-assign-warning {
+  background: #fff8e8;
+}
+
+.mp-assign-warning-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.mp-assign-warning-copy {
+  margin: 6px 0 10px;
+  color: var(--mp-text-secondary);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+/* Status rules */
+.mp-status-rules {
+  padding: 16px;
+}
+
+.mp-status-rules-title {
+  margin: 0 0 12px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.mp-status-table-wrap {
+  overflow-x: auto;
+}
+
+.mp-status-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+
+.mp-status-table th,
+.mp-status-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--mp-divider);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.mp-status-table th {
+  color: var(--mp-text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.mp-status-rules-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: 16px;
+  margin-top: 16px;
+}
+
+.mp-status-rules-list li {
+  position: relative;
+  padding-left: 14px;
+  color: var(--mp-text-secondary);
+  line-height: 1.5;
+}
+
+.mp-status-rules-list li::before {
+  content: "•";
+  position: absolute;
+  left: 0;
+}
+
+.mp-status-warn {
+  color: #f5b83d;
+  font-weight: 600;
+}
+
+.mp-status-no {
+  color: #ff7b7b;
+  font-weight: 600;
+}
+
+.mp-teams-empty {
+  margin: 0;
+  padding: 12px 14px;
+  color: var(--mp-text-muted);
+  font-size: 12.5px;
+}
+
+.mp-toast-error {
+  border-color: var(--mp-alert-border);
+}
+
+.mp-toast-error .mp-toast-icon {
+  color: var(--mp-error-text);
+}
+
 /* Toast */
 .mp-toast {
   position: absolute;
@@ -972,7 +1359,8 @@
 
 /* Responsive */
 @container fb-member-profile (max-width: 760px) {
-  .mp-grid {
+  .mp-grid,
+  .mp-status-rules-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 
@@ -996,6 +1384,10 @@
 }
 
 @container fb-member-profile (max-width: 500px) {
+  .mp-leave-dates {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .mp-header-card {
     grid-template-columns: minmax(0, 1fr);
     padding: 16px;
